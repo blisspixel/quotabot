@@ -384,6 +384,33 @@ final class InstallerInvocation {
   });
 }
 
+/// Module path for a Windows PowerShell 5.1 child process.
+///
+/// A parent pwsh session puts PowerShell 7's Modules directory on
+/// PSModulePath. If that value is inherited, 5.1 can load
+/// Microsoft.PowerShell.Archive 1.2.x, whose Expand-Archive -Force path
+/// calls a three-argument ExtractToDirectory overload that .NET Framework
+/// does not have. Keep only the default 5.1 module locations.
+String windowsPowerShell51ModulePath({
+  required String systemRoot,
+  String? userProfile,
+  String? programFiles,
+}) {
+  final parts = <String>[];
+  final profile = userProfile?.trim();
+  if (profile != null && profile.isNotEmpty) {
+    parts.add('$profile\\Documents\\WindowsPowerShell\\Modules');
+  }
+  final files = programFiles?.trim();
+  if (files != null && files.isNotEmpty) {
+    parts.add('$files\\WindowsPowerShell\\Modules');
+  }
+  parts.add(
+    '$systemRoot\\System32\\WindowsPowerShell\\v1.0\\Modules',
+  );
+  return parts.join(';');
+}
+
 InstallerInvocation packagedInstallerInvocation({
   required String currentExecutable,
   required String operatingSystem,
@@ -429,6 +456,11 @@ InstallerInvocation packagedInstallerInvocation({
     if (localAppData == null || localAppData.trim().isEmpty) {
       throw const QuotabotUpdateException('LOCALAPPDATA is unavailable');
     }
+    childEnvironment['PSModulePath'] = windowsPowerShell51ModulePath(
+      systemRoot: systemRoot,
+      userProfile: environment['USERPROFILE'],
+      programFiles: environment['ProgramFiles'],
+    );
     return InstallerInvocation(
       executable: powershell.path,
       arguments: [

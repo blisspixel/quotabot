@@ -7,6 +7,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -614,6 +615,79 @@ foreach ($release in @('0.11.15', '0.11.15-rc.1')) {
                     script.index('cat > "$wrapper_tmp"'),
                     script.index('mv -f "$wrapper_tmp"'),
                 )
+
+    def test_windows_installer_extracts_without_expand_archive(self) -> None:
+        script = (ROOT / "install.ps1").read_text(encoding="utf-8")
+
+        self.assertIn("function Expand-QuotabotArchive", script)
+        self.assertIn(
+            "[System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $destination)",
+            script,
+        )
+        self.assertNotIn("ExtractToDirectory($archive, $destination, ", script)
+        self.assertIn(
+            "Expand-QuotabotArchive -LiteralPath $downloadPath -DestinationPath $extractPath",
+            script,
+        )
+        self.assertIn(
+            "Expand-QuotabotArchive -LiteralPath $desktopDownload -DestinationPath $desktopExtract",
+            script,
+        )
+        self.assertNotIn("Expand-Archive -LiteralPath", script)
+
+    def test_windows_installer_extract_helper_restores_archive_entries(self) -> None:
+        pwsh = shutil.which("pwsh")
+        if pwsh is None:
+            self.skipTest("PowerShell is unavailable")
+
+        command = r"""
+param([string]$Installer, [string]$Archive, [string]$Destination)
+$ErrorActionPreference = 'Stop'
+$tokens = $null
+$errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($Installer, [ref]$tokens, [ref]$errors)
+if ($errors.Count -gt 0) { throw 'Installer parse failed' }
+$function = $ast.Find({ param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+    $node.Name -eq 'Expand-QuotabotArchive'
+}, $true)
+if (-not $function) { throw 'Expand-QuotabotArchive was not found' }
+Invoke-Expression $function.Extent.Text
+Expand-QuotabotArchive -LiteralPath $Archive -DestinationPath $Destination
+if (-not (Test-Path -LiteralPath (Join-Path $Destination 'hello.txt') -PathType Leaf)) {
+    throw 'Extracted archive is missing hello.txt'
+}
+$actual = (Get-Content -LiteralPath (Join-Path $Destination 'hello.txt') -Raw).Trim()
+if ($actual -cne 'hello from quotabot') { throw "Unexpected extract contents: $actual" }
+"""
+        with tempfile.TemporaryDirectory(prefix="quotabot-extract-") as directory:
+            archive = Path(directory) / "payload.zip"
+            extracted = Path(directory) / "expanded"
+
+            with zipfile.ZipFile(archive, "w") as zipped:
+                zipped.writestr("hello.txt", "hello from quotabot\n")
+            fixture = Path(directory) / "check.ps1"
+            fixture.write_text(command, encoding="utf-8")
+            result = subprocess.run(
+                [
+                    pwsh,
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-File",
+                    str(fixture),
+                    str(ROOT / "install.ps1"),
+                    str(archive),
+                    str(extracted),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(
+                (extracted / "hello.txt").read_text(encoding="utf-8").strip(),
+                "hello from quotabot",
+            )
 
     def test_windows_installers_use_transactional_payload_replacement(self) -> None:
         for path in (ROOT / "install.ps1", ROOT / "tools" / "setup.ps1"):

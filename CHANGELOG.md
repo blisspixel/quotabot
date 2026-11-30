@@ -4,6 +4,16 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+- The Windows release installer extracts zips with the two-argument
+  `ZipFile.ExtractToDirectory` API instead of `Expand-Archive`. When
+  `quotabot update` launches Windows PowerShell 5.1 from a PowerShell 7
+  session, the child no longer inherits a PowerShell 7 `PSModulePath`.
+  That inherited path made `Expand-Archive -Force` call a three-argument
+  `ExtractToDirectory` overload that .NET Framework does not have, so a
+  forced self-update exited 74. A machine already on 0.11.20 still runs
+  the published updater until it is reinstalled once with the updated
+  `install.ps1`.
+
 ## 0.11.20 - 2026-11-17
 
 - The Antigravity catalog matches the model page and a live `agy models`

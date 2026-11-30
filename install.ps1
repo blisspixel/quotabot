@@ -42,6 +42,30 @@ function Test-QuotabotArchiveRequiresUpdater {
     return [int64]$parsed.Groups['rc'].Value -ge 16
 }
 
+function Expand-QuotabotArchive {
+    param(
+        [Parameter(Mandatory)][string]$LiteralPath,
+        [Parameter(Mandatory)][string]$DestinationPath
+    )
+
+    $archive = [IO.Path]::GetFullPath($LiteralPath)
+    $destination = [IO.Path]::GetFullPath($DestinationPath)
+    if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) {
+        throw "Archive not found: $archive"
+    }
+    if (Test-Path -LiteralPath $destination) {
+        Remove-Item -LiteralPath $destination -Recurse -Force
+    }
+    # Use the two-argument ZipFile.ExtractToDirectory overload, which
+    # exists on .NET Framework 4.x and modern .NET. Do not call
+    # Expand-Archive: when Windows PowerShell 5.1 inherits a PowerShell 7
+    # PSModulePath, it can load Microsoft.PowerShell.Archive 1.2.x, whose
+    # -Force path calls a three-argument ExtractToDirectory overload that
+    # .NET Framework does not have.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $destination)
+}
+
 function Get-QuotabotFileSha256 {
     param([Parameter(Mandatory)][string]$Path)
 
@@ -464,7 +488,7 @@ try {
     } finally {
         Remove-Item -LiteralPath $checksumPath -Force -ErrorAction SilentlyContinue
     }
-    Expand-Archive -LiteralPath $downloadPath -DestinationPath $extractPath -Force
+    Expand-QuotabotArchive -LiteralPath $downloadPath -DestinationPath $extractPath
     $downloadedExe = Join-Path $extractPath "bin\quotabot.exe"
     $downloadedSqlite = Join-Path $extractPath "lib\sqlite3.dll"
     $downloadedWindowsUpdater = Join-Path $extractPath "lib\install.ps1"
@@ -516,7 +540,7 @@ try {
         } finally {
             Remove-Item -LiteralPath $desktopChecksum -Force -ErrorAction SilentlyContinue
         }
-        Expand-Archive -LiteralPath $desktopDownload -DestinationPath $desktopExtract -Force
+        Expand-QuotabotArchive -LiteralPath $desktopDownload -DestinationPath $desktopExtract
         if (-not (Test-Path -LiteralPath (Join-Path $desktopExtract 'quotabot.exe') -PathType Leaf)) {
             throw 'Downloaded desktop archive did not contain quotabot.exe'
         }
