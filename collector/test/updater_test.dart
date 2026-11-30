@@ -354,8 +354,7 @@ void main() {
     });
   });
 
-  test('Windows PowerShell 5.1 module path excludes PowerShell 7 modules',
-      () {
+  test('Windows PowerShell 5.1 module path excludes PowerShell 7 modules', () {
     expect(
       windowsPowerShell51ModulePath(
         systemRoot: r'C:\Windows',
