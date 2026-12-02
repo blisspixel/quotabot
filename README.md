@@ -215,14 +215,14 @@ included quota; a harness chooses through its supported access under provider
 terms. Local-model suggestions are optional, and no integration overrides a
 provider limit or silently enables paid fallback.
 
-The [Omarchy widget](integrations/omarchy/) is a separate compact bar panel
-for Omarchy 4.0.4. The stable Agents collector cannot show remaining
-headroom, freshness, unknown quota, and a recommendation that includes a
-local runtime without writing a misleading usage record or switching an
-account. The widget reads `quotabot --json` and `quotabot suggest --json`
-and keeps credentials out of its display file. It is source in this
-repository, not a claim that an Omarchy desktop was installed or that a
-release archive was published.
+Omarchy 4.5's built-in Agents panel shows daily and seven-day token use,
+prompts, sessions, plan windows and account controls. The separate
+[quotabot widget](integrations/omarchy/) adds remaining quota, evidence
+freshness and the next recommended route, including local runtimes. It
+ships in the Linux CLI archive. Native panel compatibility was originally
+targeted at 4.0.4; the 4.5 archive check verifies the packaged files.
+See the [feature comparison](docs/research/2026-12-01-omarchy-activity.md)
+and [activity roadmap](ROADMAP.md#activity-and-quota).
 
 ## Privacy and trust boundary
 

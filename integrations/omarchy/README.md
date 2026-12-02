@@ -2,27 +2,22 @@
 
 quotabot can show remaining headroom, reset times, freshness, and one
 recommendation in the Omarchy bar. The widget is a third-party plugin for the
-stable Omarchy 4.0.4 shell (`c668141`, Quickshell 0.3.1). It is source in this
-repository. It is not part of the 0.11.8 release, and this checkout does not
-by itself prove an installed Omarchy desktop.
+Omarchy 4.0.4 shell (`c668141`, Quickshell 0.3.1). The published
+0.11.20 Linux x64 CLI includes the widget files. The December 1 inspection
+verified those files on Omarchy 4.5.0-3. Native rendering on that version
+has a separate acceptance check.
 
 ## Why this is a separate panel
 
-Omarchy 4.0.4 already ships `omarchy.agents`. Its collector writes one JSON
-record per agent into `~/.local/state/omarchy/agents/usage/<id>.json`, and the
-stock panel renders that directory. That record cannot carry this workflow:
-
-- A limit percent is amount used. quotabot headroom is amount remaining.
-  There is no unknown meter: a missing or negative percent drops the row.
-- `usageStatusText` replaces the plan line and opens an urgent card. It is
-  the wrong place for a routing recommendation.
-- The stable panel has no per-account rows and no per-provider freshness.
-- The unreleased quattro branch can show `accounts[]`, and those rows call
-  account-switch commands. Reading status must not switch a harness account.
-- One record's fullest window becomes the bar alarm. Putting every provider
-  on one record would mark the bar urgent because a spent account is full,
-  even when the recommendation is a healthy route.
-- A local runtime is not a prepaid balance or a rate limit.
+Omarchy 4.5's built-in Agents panel tracks usage, per-account plan limits,
+age and credit balances. It supports switching accounts and starting an
+agent. Its limit meters show the percentage used. quotabot surfaces the
+percentage remaining, an explicit unknown or drift state, and the preferred
+route across subscriptions and local runtimes. An exhausted account can
+coexist with a healthy next route. The independent panel preserves that
+meaning and keeps the act of reading status free of account changes.
+See the [dated comparison](../../docs/research/2026-12-01-omarchy-activity.md)
+for the per-provider inventory and release boundaries.
 
 The widget therefore does not write `claude.json`, `codex.json`, `grok.json`,
 `fireworks.json`, or any other file in the agents usage directory. Its id is

@@ -1,6 +1,6 @@
 # Roadmap
 
-Updated 2026-10-12. This file is the forward plan. It records brief shipped
+Updated 2026-12-01. This file is the forward plan. It records brief shipped
 prerequisites only where remaining work depends on them; full shipped work
 belongs in [CHANGELOG.md](CHANGELOG.md), implementation detail belongs in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the product reasoning behind
@@ -91,6 +91,23 @@ by being correct, quiet, and predictable, not by being large.
   packaging checks, and contract checks are release gates, not aspirations.
 
 ## Next
+
+### Activity and quota
+
+The [December comparison](docs/research/2026-12-01-omarchy-activity.md) covers
+Omarchy 4.5 stable, the 4.6 preview and quotabot 0.11.20. A daily token count
+answers how much work a source observed. Account headroom answers whether
+another request can run. Keep both units, their scopes and their clocks visible.
+
+| Wave | Outcome and completion evidence |
+|---|---|
+| 1. Establish the baseline ([#241](https://github.com/blisspixel/quotabot/issues/241)) | Correct the 4.0.4 description, inventory the 23 stable collectors, distinguish visible features from stored fields and record the limits of the installed Linux archive check. |
+| 2. Inspect reported activity ([#242](https://github.com/blisspixel/quotabot/issues/242)) | Add explicit CLI text and JSON for today's tokens and seven local dates from bounded, already-produced Omarchy summaries. Show source, scope, time, missing coverage and provider breakdown. Test rollover, malformed records, known zeros and partial coverage. Quota reads and routing continue independently. |
+| 3. Establish portable evidence ([#243](https://github.com/blisspixel/quotabot/issues/243)) | Check a supported metadata-only producer outside Omarchy against independent observed usage. Require time/identity semantics, overlap handling and native host evidence before widening support or exposing a desktop aggregate. Record missing evidence in the issue. |
+
+Each implementation wave lands through review and green CI on main. Keep the
+following account freshness, execution scope, harness and signing work on its
+existing acceptance gates.
 
 **First-run maintenance released:** [0.11.14](https://github.com/blisspixel/quotabot/releases/tag/v0.11.14)
 resolves [#166](https://github.com/blisspixel/quotabot/issues/166) and
@@ -385,19 +402,12 @@ pin `2024-11-05` through `2025-11-25`.
    status from primary sources before claiming support; model API compatibility
    alone is insufficient. Add only patterns that improve an explicit quotabot
    workflow and preserve the zero-inference collection contract.
-   Omarchy 4.0.4 (`c668141`, Quickshell 0.3.1) now has a source integration in
-   [integrations/omarchy](integrations/omarchy/). The stable `omarchy.agents`
-   collector cannot show multi-account remaining headroom, per-provider
-   freshness, unknown quota, and a local recommendation without a misleading
-   usage record or an account switch. The separate `blisspixel.quotabot` bar
-   widget reads a redacted display file produced from `quotabot --json` and
-   `quotabot suggest --json`. Fixture tests cover refresh, one provider
-   failure, a failed CLI read that keeps the previous snapshot, reload after
-   a process restart, and uninstall that leaves stock agent usage records in
-   place. A built Linux archive, an installed Omarchy shell, and a rendered
-   panel remain separate evidence. Do not treat this source increment as a
-   release or as a marketplace listing. The unreleased quattro agents panel
-   is not the contract: its account rows can switch the harness account.
+   The [Omarchy widget](integrations/omarchy/) originated on 4.0.4 and
+   ships in the Linux CLI archive. Omarchy 4.5 now supports per-account
+   limits, freshness, and account switching. The independent widget retains
+   quotabot's remaining-headroom, unknown/drift and local-route semantics.
+   Packaging and fixture checks cover different ground from native panel rendering.
+   See the [December comparison](docs/research/2026-12-01-omarchy-activity.md).
 8. **Broaden insights from demonstrated decisions.** Add shared local model
    comparisons, supported hardware evidence, and a bounded llama.cpp metadata
    adapter when the preceding steps show a real need. Passive availability and
