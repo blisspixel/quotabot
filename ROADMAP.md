@@ -96,7 +96,7 @@ by being correct, quiet, and predictable, not by being large.
 
 1. Resolve the Linux playtest findings in [#236](https://github.com/blisspixel/quotabot/issues/236). Test failed reads, hidden targets, filtered simulations and MCP capability descriptions through the normal command and protocol paths.
 2. Measure MCP discovery and preserve full call validation while reducing the default catalog size ([#237](https://github.com/blisspixel/quotabot/issues/237)). Evaluate a measured local-model hint only when fitr publishes a matching, versioned export ([#238](https://github.com/blisspixel/quotabot/issues/238)).
-3. Verify account attribution against the stable and preview Omarchy implementations. Keep device activity distinct from per-account limits. Portable signed-in checks and the desktop design have their own evidence requirements below.
+3. [Account attribution research](docs/research/2026-12-01-omarchy-activity.md#how-account-tracking-works) follows registration, identity, per-account probes and cross-device merging. Source adds `omarchy-accounts` for recent saved general windows. Keep device activity distinct from per-account limits. Portable signed-in checks and the desktop design have their own evidence requirements below.
 4. Publish the verified CLI and desktop archives, run the published installer and upgrade checks, then record the stable release and remaining evidence.
 
 ### Activity and quota

@@ -25,6 +25,50 @@ Sources: [stable panel implementation](https://github.com/omacom/omarchy/blob/ac
 [controls and sync](https://github.com/omacom/omarchy/blob/ac2690cd7be4f47e4a255f5e2e78d904d436b068/shell/plugins/agents/README.md#L289-L359),
 [quotabot commands](../USAGE.md) and [data sources](../DATA_SOURCES.md).
 
+## How account tracking works
+
+Reviewed December 2 against the Omarchy 4.5 and 4.6 RC2 tags. The 23
+collectors are provider integrations. Only Claude, Codex and Grok have the
+built-in managed multi-login workflow in 4.5. The first login uses the
+normal client home. Omarchy starts additional logins in isolated homes,
+extracts a provider identity and checks for duplicates before registering
+the account. It compares Claude's account UUID, Codex's account ID or the
+ChatGPT account claim in its ID token, and Grok's user ID. The editable
+label, email and local command alias serve different purposes. Renaming
+an account can change its alias. [Account setup](https://github.com/omacom/omarchy/blob/ac2690cd7be4f47e4a255f5e2e78d904d436b068/manual/17-ai.md#L61-L75),
+[identity lookup](https://github.com/omacom/omarchy/blob/ac2690cd7be4f47e4a255f5e2e78d904d436b068/bin/omarchy-agent-account-state#L149-L194)
+and [registration](https://github.com/omacom/omarchy/blob/ac2690cd7be4f47e4a255f5e2e78d904d436b068/bin/omarchy-agent-account-state#L369-L409).
+
+Three different records explain what the panel can tell a user:
+
+| Record | How Omarchy obtains it | What it establishes |
+|---|---|---|
+| Account quota | Run each supported account's limits probe with that account's home. When at least two are registered, publish the rows in the summary's top-level `accounts[]`. The selected row's limits also appear at the top level. | A percentage used in a particular meter, on a particular account, at that row's `fetchedAt`. Counting the selected row twice would overstate coverage. |
+| Machine activity | Scan supported harness histories or session databases, distinguish a human turn from tool activity where possible, and attribute counters to the serving provider. Use per-source rules for repeated measurements, forks and cache tokens. | Usage observed on this machine. An account switch cannot assign the shared local history to either subscription retroactively. |
+| Cross-device activity | Exchange optional device summaries, then combine by provider. Device-scoped counters add, account-scoped counters take componentwise maxima, and active dates form a union. | A provider-level estimate. Two machines can use different accounts; copied histories can overlap. The merge has no proof of a shared principal or distinct events. |
+
+[Per-account probe](https://github.com/omacom/omarchy/blob/ac2690cd7be4f47e4a255f5e2e78d904d436b068/bin/omarchy-agent-usage-codex#L786-L859),
+[collector contracts](https://github.com/omacom/omarchy/blob/ac2690cd7be4f47e4a255f5e2e78d904d436b068/shell/plugins/agents/README.md#L98-L153)
+and [device merge](https://github.com/omacom/omarchy/blob/ac2690cd7be4f47e4a255f5e2e78d904d436b068/shell/plugins/agents/Main.qml#L644-L724).
+
+In 4.5 an account switch applies to future sessions. Automatic switching is
+optional. RC2 retains notifications and manual selection, and can change the
+credential used for the next message of a running Claude session. Codex and
+Grok sessions retain their original homes. quotabot profiles and exact-account
+filters select evidence for advice. quotabot leaves client credentials and
+running sessions under the host's control. [Preview manual](https://github.com/omacom/omarchy/blob/c3bc97e5a35245fc57e81048227e214a1ca64ee5/manual/17-ai.md#L60-L74)
+and [quotabot profile matching](../../collector/lib/profiles.dart).
+
+The source CLI can inspect the saved account rows with `quotabot omarchy-accounts`.
+The report keeps the original row time and the selection at capture. It omits
+a stale or expired percentage and limits that lack an explicit future UTC reset.
+This matters because Omarchy can convert an expired cached window to zero used
+and clear its reset. The report never uses that number as renewed capacity.
+Slots belong to a single snapshot. Opting into the local alias does not grant
+a durable account identity for history, cross-device comparison or routing.
+[Saved row contract](https://github.com/omacom/omarchy/blob/ac2690cd7be4f47e4a255f5e2e78d904d436b068/shell/plugins/agents/collectors.py#L3795-L3817)
+and [expired windows](https://github.com/omacom/omarchy/blob/ac2690cd7be4f47e4a255f5e2e78d904d436b068/shell/plugins/agents/collectors.py#L3420-L3447).
+
 ## Which providers contribute
 
 The release contains 23 collector IDs. A collector can report usage without

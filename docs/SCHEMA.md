@@ -347,6 +347,18 @@ code, responses, credentials, or exception messages.
 
 ## Single-provider answers
 
+`quotabot omarchy-accounts --json` emits `quotabot.omarchy_accounts.v1`.
+The `providers` map has one entry each for Claude, Codex and Grok. Each
+entry carries a state, an optional `record_updated_at` and an `accounts` array.
+Rows include a snapshot-local `slot`, `selected_at_capture`, `state`,
+optional `limits_as_of`, and general `windows` with `label`, `used_percent`
+and UTC `resets_at`. `omitted_windows` counts source windows that cannot be
+shown. Numerical windows require a non-stale observation at most 15 minutes old,
+a finite fraction in range, and an unexpired UTC reset. Per-model, spend and
+unrecognized windows stay out of this view. `--show-aliases` adds an optional
+bounded `omarchy_alias` that may change on rename. Missing or singleton
+registries do not imply an account count. The report never enters routing.
+
 CLI simulations whose single provider is filtered include an optional
 `simulation_notice` in versioned JSON output. The notice names the filter
 or the command to restore a durably hidden provider.

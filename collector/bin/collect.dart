@@ -27,6 +27,7 @@ import 'package:quotabot_collector/identifiers.dart';
 import 'package:quotabot_collector/labels.dart';
 import 'package:quotabot_collector/mcp_server_entrypoint.dart';
 import 'package:quotabot_collector/mcp_server_options.dart';
+import 'package:quotabot_collector/omarchy_accounts.dart';
 import 'package:quotabot_collector/provenance.dart';
 import 'package:quotabot_collector/provider_id_migration.dart';
 import 'package:quotabot_collector/provider_read_gate.dart';
@@ -43,7 +44,7 @@ import 'package:quotabot_collector/webhook.dart';
 /// Live reads may contact provider metadata endpoints and refresh bounded local
 /// state.
 
-const _version = '0.11.20';
+const _version = '0.11.21';
 
 /// Documented, stable CLI exit codes a shell or agent can branch on:
 /// 0 success; 64 usage error (bad arguments or an unknown provider); 65 a
@@ -594,6 +595,19 @@ Future<void> _runMain(List<String> rawArgs) async {
   _simulationNoticePending = _usingSimulation && !wantsJson && cmd != 'json';
 
   switch (cmd) {
+    case 'omarchy-accounts':
+      final accounts = readOmarchyAccounts(
+        now: DateTime.now(),
+        stateRoot:
+            Platform.isLinux ? activityStateRoot(Platform.environment) : null,
+        showAliases: flags.contains('--show-aliases'),
+      );
+      if (wantsJson) {
+        print(_jsonPretty(accounts.toJson()));
+      } else {
+        accounts.lines.forEach(_humanLine);
+      }
+      return;
     case 'activity':
       if (flags.contains('--codex-account')) {
         final account = await CodexAdapter().readAccountActivity();
@@ -1865,6 +1879,7 @@ const _valueOptions = {
 
 const _switchOptions = {
   '--codex-account',
+  '--show-aliases',
   '--fresh',
   '--allow-external',
   '--color',
@@ -1931,6 +1946,7 @@ String _optionName(String flag) {
 String? _commandOptionError(String command, Set<String> flags) {
   const jsonCommands = {
     'activity',
+    'omarchy-accounts',
     '',
     'status',
     'claude-status',
@@ -1953,6 +1969,7 @@ String? _commandOptionError(String command, Set<String> flags) {
   };
   final allowed = <String>{'color', 'no-color'};
   if (jsonCommands.contains(command)) allowed.add('json');
+  if (command == 'omarchy-accounts') allowed.add('show-aliases');
   if (command == 'activity') allowed.add('codex-account');
   if (command == 'claude-status') allowed.add('show');
   if (_usesQuotaRead(command)) {
@@ -2966,6 +2983,9 @@ void _printHelp([String? command]) {
   );
   _helpLine(
     '  doctor              same human view; JSON adds read_state and next_step',
+  );
+  _helpLine(
+    '  omarchy-accounts    inspect saved Omarchy account windows on Linux',
   );
   _helpLine(
     '  claude-status       project a Claude Code status line into local evidence',

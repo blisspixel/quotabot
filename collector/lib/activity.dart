@@ -1,8 +1,7 @@
 /// Activity is a projection of dated counters. It has no quota or routing inputs.
 library;
 
-import 'dart:convert';
-import 'dart:io';
+import 'omarchy_summaries.dart';
 
 /// Omarchy 4.5 collectors whose aggregate contract includes token counts.
 /// Grok Bot only supplies a limit.
@@ -31,7 +30,6 @@ const activityCollectorIds = [
   'zai',
 ];
 
-const _fileLimit = 256 * 1024;
 // Leave room for seven dates and every collector within JSON's exact integers.
 const _maxCount = (1 << 45) - 1;
 
@@ -51,21 +49,6 @@ List<String> _week(DateTime local) => [
 
 int? _count(Object? value) =>
     value is int && value >= 0 && value <= _maxCount ? value : null;
-
-// Omarchy emits UTC ISO timestamps. DateTime.tryParse alone normalizes invalid
-// calendar dates and clock fields instead of rejecting them.
-final _recordClock = RegExp(
-  r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$',
-);
-
-DateTime? _recordTime(Object? text) {
-  if (text is! String || !_recordClock.hasMatch(text)) return null;
-  final time = DateTime.tryParse(text);
-  return time != null &&
-          time.toIso8601String().startsWith(text.substring(0, 19))
-      ? time
-      : null;
-}
 
 class ActivityRow {
   final String provider;
@@ -102,17 +85,11 @@ class ActivityRow {
 typedef _Projection = ({ActivityRow? row, String status});
 
 _Projection _project(
-    String id, Object? value, List<String> week, DateTime now) {
-  if (value is! Map<String, dynamic> ||
-      value['schemaVersion'] is! int ||
-      value['schemaVersion'] != 1 ||
-      value['id'] != id) {
-    return (row: null, status: 'invalid_record');
-  }
+    String id, Map<String, dynamic> value, List<String> week, DateTime now) {
   if (value['hasLocalStats'] != true) {
     return (row: null, status: 'no_activity_evidence');
   }
-  final time = _recordTime(value['updatedAt']);
+  final time = omarchyUtcTime(value['updatedAt']);
   if (time == null || time.isAfter(now)) {
     return (row: null, status: 'invalid_record');
   }
@@ -184,32 +161,6 @@ _Projection _project(
   );
 }
 
-_Projection _read(File file, String id, List<String> week, DateTime now) {
-  try {
-    final type = FileSystemEntity.typeSync(file.path, followLinks: false);
-    if (type == FileSystemEntityType.notFound) {
-      return (row: null, status: 'missing');
-    }
-    if (type != FileSystemEntityType.file) {
-      return (row: null, status: 'invalid_record');
-    }
-    final handle = file.openSync();
-    try {
-      final length = handle.lengthSync();
-      if (length > _fileLimit) return (row: null, status: 'oversize');
-      final bytes = handle.readSync(length + 1);
-      if (bytes.length != length) return (row: null, status: 'invalid_record');
-      return _project(id, jsonDecode(utf8.decode(bytes)), week, now);
-    } finally {
-      handle.closeSync();
-    }
-  } on FileSystemException {
-    return (row: null, status: 'unreadable');
-  } on FormatException {
-    return (row: null, status: 'invalid_record');
-  }
-}
-
 class ActivityReport {
   final DateTime now;
   final List<ActivityRow> rows;
@@ -277,21 +228,13 @@ ActivityReport readActivity(
   final rows = <ActivityRow>[];
   final excluded = <String, String>{};
   final week = _week(now.toLocal());
-  String? directory = stateRoot;
-  if (directory != null) {
-    for (final part in ['omarchy', 'agents', 'usage']) {
-      directory = '$directory/$part';
-      if (FileSystemEntity.typeSync(directory, followLinks: false) !=
-          FileSystemEntityType.directory) {
-        directory = null;
-        break;
-      }
-    }
-  }
+  final directory = omarchyUsageDirectory(stateRoot);
   for (final id in activityCollectorIds) {
-    final result = directory == null
-        ? (row: null, status: 'missing')
-        : _read(File('$directory/$id.json'), id, week, now);
+    final source = readOmarchySummary(directory, id);
+    final record = source.record;
+    final result = record == null
+        ? (row: null, status: source.status)
+        : _project(id, record, week, now);
     final row = result.row;
     if (row != null) {
       rows.add(row);

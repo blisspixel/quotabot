@@ -29,6 +29,17 @@ weekly total requires seven consecutive observed dates and a response without
 a provider-reported error. The CLI shows the provider stats timestamp when
 available. Use your Codex account UI to cross-check the same provider date.
 
+## Inspect saved Omarchy accounts
+
+Run `quotabot omarchy-accounts` on Linux to inspect the latest saved Claude,
+Codex and Grok multi-account summaries. Each account lists its own observed
+UTC time, general windows, percentage used and future reset. `--json`
+also distinguishes missing files, a valid summary with no multi-account
+rows, and invalid records. Add `--show-aliases` to identify rows by the
+local Omarchy slug. These aliases can contain part of an email address.
+Selection and slot numbers describe the saved snapshot. A saved quota row
+does not establish how many tokens that account used on this machine.
+
 ## The desktop widget
 
 Version 0.11.11 shares recent provider-identified Claude captures across

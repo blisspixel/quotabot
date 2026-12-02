@@ -12,6 +12,7 @@ import 'top.dart';
 /// Commands `quotabot help` accepts. Empty means the default status view.
 const knownCliCommands = <String>{
   'activity',
+  'omarchy-accounts',
   'calibration',
   'check',
   'claude-status',
@@ -50,6 +51,14 @@ List<String>? focusedCommandHelp(String? command) {
   final palettes = paletteNames.join(', ');
   final states = simulationStates.join(', ');
   return switch (command) {
+    'omarchy-accounts' => const [
+        'quotabot omarchy-accounts [--json] [--show-aliases]',
+        '',
+        'Inspect recent general quota windows saved by Omarchy for Claude, Codex',
+        'and Grok. Multi-account summaries are available on Linux. Each slot and',
+        'selection belongs to that saved record. --show-aliases includes local',
+        'Omarchy aliases, which can contain part of an email address.',
+      ],
     'activity' => const [
         'quotabot activity [--json] [--codex-account]',
         '',
