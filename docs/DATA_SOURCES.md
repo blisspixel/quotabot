@@ -125,7 +125,7 @@ PROV-DM conformance.
 
 ## Codex (OpenAI)
 
-In source after 0.11.20, the `activity --codex-account` command is a separate account
+In 0.11.21, the `activity --codex-account` command is a separate account
 metadata read. It uses the configured file-backed ChatGPT login and its
 account selector for one bounded, redirect-disabled GET to
 `https://chatgpt.com/backend-api/wham/profiles/me`. It honors quotabot's

@@ -621,6 +621,12 @@ maintainer will consume it:
 10. From the exact clean source checkout, use the repository owner's existing
    human GitHub CLI login to run `python tools/publish_release.py --run-id RUN_ID
    --directory .agent/publish-vX.Y.Z`, choosing an empty download directory.
+   The current maintenance helper allows 20 minutes for the combined archive
+   download. For interrupted connections, the current helper also accepts
+   `--handoff-archive PATH` with the downloaded ZIP of the exact workflow's
+   release-handoff artifact. It matches the ZIP size and SHA-256 to GitHub
+   before extraction and runs the complete publication checks. The tagged
+   0.11.21 helper uses a five-minute download.
    The helper checks the successful workflow attempt, protected main and tag,
    attested handoff, all seven archive contracts and their provenance, and the
    exact fourteen-file inventory. It validates the owner-authored draft directly
@@ -695,14 +701,14 @@ check remain separate release-candidate requirements.
 
 ### Baseline release evidence
 
-The current verified baseline is [0.11.20](https://github.com/blisspixel/quotabot/releases/tag/v0.11.20),
-desktop build 75, from `d0c5e2722db3dd5a030fd8284429c665a68b3d37`. It passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/44184138903),
-[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/44192708464), and
-[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/44202370286).
+The current verified baseline is [0.11.21](https://github.com/blisspixel/quotabot/releases/tag/v0.11.21),
+desktop build 76, from `d09b5e54b0bbd6ff3f5a2cd69344a44bdc00b1b2`. It passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/46908909937),
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/46922704405), and
+[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/46940339580).
 The tagged workflow produced an attested handoff. Owner publication verified
 the exact fourteen assets, freshly downloaded every draft asset, checked
 checksum and provenance, and published immutably. Unpinned Latest smoke upgraded
-from 0.11.19 and covered clean install, persistent state, source setup, and
+from 0.11.20 and covered clean install, persistent state, source setup, and
 stable-channel resolution on Windows, macOS, and Linux. Desktop startup is
 checked on Windows/Linux; macOS verifies the installed bundle. Platform signing
 and interactive accessibility remain separate acceptance criteria.
