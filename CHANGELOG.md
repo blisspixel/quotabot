@@ -4,6 +4,9 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+- The optional TypeScript MCP example resolves cross-spawn 7.1.2 for the
+  Windows batch-file advisory and its follow-up compatibility fixes.
+
 - The maintainer publication helper allows 20 minutes to download a complete
   release handoff on slower connections. It can also verify a separately
   downloaded handoff ZIP against the exact GitHub workflow artifact.
