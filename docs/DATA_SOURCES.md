@@ -125,6 +125,16 @@ PROV-DM conformance.
 
 ## Codex (OpenAI)
 
+In source after 0.11.20, the `activity --codex-account` command is a separate account
+metadata read. It uses the configured file-backed ChatGPT login and its
+account selector for one bounded, redirect-disabled GET to
+`https://chatgpt.com/backend-api/wham/profiles/me`. It honors quotabot's
+disconnect marker and credential-scoped profile cooldown. A missing or expired
+login returns a diagnostic. The command never launches the host app or
+rotates its credentials. It extracts provider-dated daily token counts and
+the source stats timestamp. Those counts have no bearing on available quota.
+See the [source and validation record](research/2026-12-01-omarchy-activity.md#portable-producers-to-validate).
+
 - Source (authoritative, cross-device): `GET
   https://chatgpt.com/backend-api/wham/usage`, the same endpoint the CLI's own
   status view polls. Auth is tried in priority order: the OAuth access token

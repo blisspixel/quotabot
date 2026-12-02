@@ -103,7 +103,15 @@ another request can run. Keep both units, their scopes and their clocks visible.
 |---|---|
 | 1. Establish the baseline ([#241](https://github.com/blisspixel/quotabot/issues/241)) | Correct the 4.0.4 description, inventory the 23 stable collectors, distinguish visible features from stored fields and record the limits of the installed Linux archive check. |
 | 2. Inspect reported activity ([#242](https://github.com/blisspixel/quotabot/issues/242)) | Source after 0.11.20 adds explicit CLI text and JSON for today's tokens and seven local dates from bounded, already-produced Omarchy summaries. Show source, scope, time, missing coverage and provider breakdown. Test rollover, malformed records, known zeros and partial coverage. Quota reads and routing continue independently. |
-| 3. Establish portable evidence ([#243](https://github.com/blisspixel/quotabot/issues/243)) | Check a supported metadata-only producer outside Omarchy against independent observed usage. Require time/identity semantics, overlap handling and native host evidence before widening support or exposing a desktop aggregate. Record missing evidence in the issue. |
+| 3. Establish portable evidence ([#243](https://github.com/blisspixel/quotabot/issues/243)) | Source after 0.11.20 adds an explicit Codex account view on provider dates. Linux returned dated buckets and a source timestamp. Validate an independent dated figure and the native Windows/macOS account paths. Confirm provider day boundaries before comparing with local dates. Keep overlap, clock and coverage evidence visible before adding a desktop aggregate. |
+
+After the source comparison, [#245](https://github.com/blisspixel/quotabot/issues/245)
+tracks the desktop decision. Compare seven dates beside the existing route,
+keep fresh quota responsive without extra provider reads, and measure the
+time to answer both questions. Require native keyboard, large-text and
+Omarchy panel evidence. Same-period model totals need their own safe source.
+A cross-device leaderboard, account autoswitching and a general spend ledger
+stay outside this work.
 
 Each implementation wave lands through review and green CI on main. Keep the
 following account freshness, execution scope, harness and signing work on its

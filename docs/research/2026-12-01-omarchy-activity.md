@@ -32,12 +32,31 @@ a quota, or a limit without activity. The following groups describe the data
 the upstream collector can supply; individual credentials, plans and history
 determine which values are present.
 
-| Coverage | Omarchy collectors |
-|---|---|
-| Plan windows, caps or credits plus activity | Claude, Codex, Grok, Kimi, Cursor, Copilot, Muse, Antigravity, Kimchi, Devin, OpenCode, Z.ai, Ollama Cloud, MiniMax, Synthetic |
-| Paid balances and usage | OpenRouter, DeepSeek, Fireworks. Kimchi and Ollama Cloud can also have purchased credit. |
-| Activity only | Hermes, Mistral Vibe, Qwen, Local |
-| Limit only | Grok Bot via Cursor |
+| Collector | Stable Omarchy evidence | Corresponding quotabot 0.11.20 capability or gap |
+|---|---|---|
+| Claude | Five-hour, weekly and scoped limits; attributed transcript counters with a cache fallback. | Account quota, scoped gates, stale evidence and local fallback. No daily token view in the release. |
+| Codex | App-server rate windows and spend cap where supplied; local usage across supported harnesses. | Account-wide quota and model gates. Account token buckets are a distinct provider surface. |
+| Grok | Included credits and applicable monthly quota; finished-turn ledger with fork deduplication. | Live billing windows. No daily turn-ledger view. |
+| Kimi | Five-hour, weekly and monthly plan limits; native and compatible harness usage. | No built-in Kimi quota adapter. |
+| Cursor | Dashboard monthly pool, auto/named-model and on-demand meters; account-wide daily aggregates. | Passive plan detection in current Cursor. No equivalent current dashboard pool. |
+| Grok Bot | Weekly limit obtained through Cursor; no local activity count. | No separate Grok Bot adapter. |
+| Copilot | GitHub credit allowance or an estimate; CLI usage events and fallback history. | No built-in credit route. Plan, organization scope and continuation need separate evidence. |
+| Muse | Key-backed session/weekly meters when available; activity across Muse and compatible harnesses. | No built-in Muse adapter. |
+| Antigravity | Plan, quota windows and touched model allowances; local activity attribution. | Live model quotas and admission checks; zero-inference collection. |
+| Kimchi | Gateway credits, plan and configured spend budgets; routed pi activity. | No built-in Kimchi budget adapter. |
+| Hermes | Activity from local session databases for the supported route. | Harness setup is available. Hermes has no subscription quota adapter of its own. |
+| Devin | CLI-cached user status and session database metrics. | Windsurf/Devin desktop caches can supply measured windows. The CLI-only path primarily detects installation. |
+| Mistral Vibe | Retained Mistral-routed session activity. | No built-in Vibe activity source. |
+| Qwen | Billed responses attributable to supported Alibaba routes; no plan quota read. | No built-in Qwen quota adapter. |
+| OpenCode | OpenCode Go plan windows; Zen/Go usage from supported sessions. | OpenCode harness setup is available. Zen and Go have no first-party quotabot quota adapter. |
+| Z.ai | Coding-plan session/weekly monitor and usage across compatible harnesses. | GLM remains a candidate for typed-pool admission. |
+| Ollama Cloud | Cloud allowance or credits and cloud-tagged activity. | Local Ollama inventory already identifies cloud offload. Cloud allowance is a separate gap. |
+| MiniMax | Token Plan session/weekly windows and native/routed session activity. | No built-in MiniMax plan adapter. |
+| OpenRouter | Key limit, credit balance plus local history or account activity with appropriate credentials. | The roadmap distinguishes key spending controls from funded credit. No paid-default route. |
+| DeepSeek | Prepaid balance and routed activity. Funded/spent detail can be estimated. | No built-in prepaid-balance adapter. |
+| Fireworks | Account billing usage by day and model. An estimated balance can substitute when the ledger is unavailable. | No built-in Fireworks account adapter. |
+| Synthetic | Rolling request and weekly credit pools, hourly search and free-tool limits; routed activity. | No built-in Synthetic quota adapter. |
+| Local | Prior usage attributed to known runtime names, configuration or candidate network locations. | Ollama, LM Studio and Lemonade inventory, readiness, context and hardware fit support the next decision. A LAN endpoint alone cannot prove on-device execution. |
 
 There is direct provider overlap with quotabot for Claude, Codex, Grok and
 Antigravity. Cursor's account RPC meters exceed quotabot's passive detection;
@@ -65,7 +84,36 @@ The preview also retires automatic account switching. Runtime telemetry, host ma
 their own product justification. [Preview controls](https://github.com/omacom/omarchy/blob/c3bc97e5a35245fc57e81048227e214a1ca64ee5/shell/plugins/agents/README.md#L36-L102)
 and [Antigravity collector](https://github.com/omacom/omarchy/blob/c3bc97e5a35245fc57e81048227e214a1ca64ee5/shell/plugins/agents/README.md#L167-L189).
 
+## Linux comparison
+
+The source CLI matched the producer's same-capture today and dated token
+counts across seven reporting summaries on this host. The comparison read
+only existing aggregate files. No per-user counts were published. Cursor's
+daily activity request can fail independently of its quota read and leave
+a zero in today's date. Claude's fallback can fill a local date from a UTC
+cache that stops earlier. Sparse weeks retain corroborated current activity
+but cannot establish a seven-day total. [Cursor carry-forward](https://github.com/omacom/omarchy/blob/ac2690cd7be4f47e4a255f5e2e78d904d436b068/bin/omarchy-agent-usage-cursor#L224-L272)
+and [Claude fallback](https://github.com/omacom/omarchy/blob/ac2690cd7be4f47e4a255f5e2e78d904d436b068/bin/omarchy-agent-usage-claude#L174-L211).
+
 ## Portable producers to validate
+
+The first portable candidate is the account-level Codex `account/usage/read`
+contract. Its client calls `GET /backend-api/wham/profiles/me`. The account
+profile can contain optional dated token buckets, lifetime and peak counts,
+and unrelated identity or invocation metadata. An explicit activity read can
+project the dated buckets and original stats timestamp while keeping all other
+fields private. On this Linux host one bounded TLS request with the configured
+account login returned HTTP 200, dated buckets including a label matching the
+local date, a source timestamp and no partial-data flag. In a second check,
+the source CLI matched all seven daily counts and their sum against a
+separate read at the same provider stats timestamp. This checks the
+projection against its source. Provider day boundary,
+independent agreement with a displayed figure and native macOS/Windows
+account responses remain unverified. A matching date label alone cannot place
+those tokens inside the local midnight-to-midnight interval.
+[Official account contract](https://learn.chatgpt.com/docs/app-server#7-token-usage-chatgpt),
+[release client](https://github.com/openai/codex/blob/3d86e43b075adeba2193ec5c22ac92f55afd82e6/codex-rs/backend-client/src/client.rs#L573-L586)
+and [upstream partial response fixture](https://github.com/openai/codex/blob/3d86e43b075adeba2193ec5c22ac92f55afd82e6/codex-rs/backend-client/src/client/profile_tests.rs#L90-L114).
 
 Claude Code can export the OpenTelemetry counter `claude_code.token.usage`
 by disjoint input, output, cache-read and cache-creation categories. Its

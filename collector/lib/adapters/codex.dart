@@ -98,6 +98,70 @@ class CodexAdapter {
                   }
                 : () => OpenAiAuth(client: client).freshCredential());
 
+  /// Explicit account activity read. Never refresh credentials or fall back
+  /// to another principal in response to a missing or rejected host login.
+  Future<CodexAccountActivity> readAccountActivity() async {
+    if (_isDisconnected()) return const CodexAccountActivity('disconnected');
+    final host = _readHostCredentialFile(_authFile, requireAccountLogin: true);
+    if (host == null) return const CodexAccountActivity('no_account_login');
+    final result = await _readGate.run<
+        ({CodexAccountActivity activity, ProviderReadDisposition disposition})>(
+      provider: id,
+      credentialIdentity: host.credential.identity,
+      purpose: ProviderReadPurpose.profile,
+      attempt: (operation) async {
+        final response = await operation.track(sendMetadataRequest(
+          _http ?? sharedHttpClient,
+          Uri.https('chatgpt.com', '/backend-api/wham/profiles/me'),
+          headers: {
+            'Authorization': 'Bearer ${host.credential.accessToken}',
+            if (host.accountId != null) 'chatgpt-account-id': host.accountId!
+          },
+          timeout: const Duration(seconds: 15),
+          followRedirects: false,
+          maxResponseBytes: 256 * 1024,
+        ));
+        if (response.statusCode != 200) {
+          return (
+            activity: CodexAccountActivity(
+                response.statusCode == 401 ? 'auth_required' : 'unavailable'),
+            disposition: ProviderReadDisposition.httpFailure(
+                response.statusCode,
+                retryAfterSeconds:
+                    retryAfterSeconds(response.headers['retry-after']))
+          );
+        }
+        final CodexAccountActivity activity;
+        try {
+          activity = codexAccountActivity(
+              jsonDecode(utf8.decode(response.bodyBytes)), DateTime.now());
+        } on FormatException {
+          return (
+            activity: const CodexAccountActivity('invalid_profile'),
+            disposition: const ProviderReadDisposition.failed(
+                ProviderReadFailure.unavailable)
+          );
+        }
+        return (
+          activity: activity,
+          disposition: activity.state == 'invalid_profile'
+              ? const ProviderReadDisposition.failed(
+                  ProviderReadFailure.unavailable)
+              : const ProviderReadDisposition.completed()
+        );
+      },
+      classify: (result) => result.disposition,
+      deferred: (reason) => (
+        activity: CodexAccountActivity(
+            reason.reason == ProviderReadDeferralReason.failed
+                ? 'unavailable'
+                : 'deferred'),
+        disposition: const ProviderReadDisposition.completed()
+      ),
+    );
+    return result.activity;
+  }
+
   Future<ProviderQuota> collect() async {
     final asOf = nowEpoch();
     if (_isDisconnected()) return _disconnected(asOf);
@@ -471,16 +535,56 @@ class CodexAdapter {
     return found;
   }
 
-  static _HostCredential? _readHostCredentialFile(File authFile) {
+  static _HostCredential? _readHostCredentialFile(File authFile,
+      {bool requireAccountLogin = false}) {
     try {
       if (!authFile.existsSync()) return null;
-      final auth = jsonDecode(authFile.readAsStringSync());
-      if (auth is! Map) return null;
+      final Object? auth;
+      if (requireAccountLogin) {
+        if (FileSystemEntity.typeSync(authFile.path, followLinks: false) !=
+            FileSystemEntityType.file) {
+          return null;
+        }
+        final handle = authFile.openSync();
+        try {
+          final length = handle.lengthSync();
+          if (length > 128 * 1024) return null;
+          final bytes = handle.readSync(length + 1);
+          if (bytes.length != length) return null;
+          auth = jsonDecode(utf8.decode(bytes));
+        } finally {
+          handle.closeSync();
+        }
+      } else {
+        auth = jsonDecode(authFile.readAsStringSync());
+      }
+      if (auth is! Map<String, dynamic>) return null;
+      if (requireAccountLogin) {
+        final fields = auth;
+        final mode = fields['auth_mode'];
+        const competing = [
+          'personal_access_token',
+          'bedrock_api_key',
+          'bedrock_access_keys',
+          'OPENAI_API_KEY'
+        ];
+        if (mode != null && mode != 'chatgpt' ||
+            mode == null && competing.any((field) => fields[field] != null)) {
+          return null;
+        }
+      }
       final tokens = auth['tokens'];
       if (tokens is! Map) return null;
       final access = tokens['access_token'];
       if (access is! String || access.isEmpty) return null;
       final account = tokens['account_id'];
+      if (requireAccountLogin &&
+          account != null &&
+          (account is! String ||
+              account.length > 256 ||
+              !RegExp(r'^[A-Za-z0-9._:-]+$').hasMatch(account))) {
+        return null;
+      }
       final refresh = tokens['refresh_token'];
       final accountId =
           account is String && account.isNotEmpty ? account : null;

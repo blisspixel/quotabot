@@ -306,6 +306,8 @@ List<ProviderRuntimeAccess> defaultProviderRuntimeAccess({
       network: [
         _https('GET', 'chatgpt.com', '/backend-api/wham/usage',
             'Codex usage metadata'),
+        _https('GET', 'chatgpt.com', '/backend-api/wham/profiles/me',
+            'provider-dated account token counts for activity --codex-account'),
         _https('POST', 'auth.openai.com', '/oauth/token',
             'Codex OAuth token refresh',
             dataClass: 'credential_exchange'),

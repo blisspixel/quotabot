@@ -21,6 +21,14 @@ depends on what the upstream collectors attributed to the specified dates.
 An account service can supply its own day boundaries, and some session-based
 collectors assign usage to the day a session started.
 
+For portable Codex account totals, run `quotabot activity --codex-account`
+or add `--json`. This explicitly requests the account profile using the
+file-backed Codex login. It works independently of Omarchy. The view ends
+on the latest date the provider returned. Missing dates are unknown. A
+weekly total requires seven consecutive observed dates and a response without
+a provider-reported error. The CLI shows the provider stats timestamp when
+available. Use your Codex account UI to cross-check the same provider date.
+
 ## The desktop widget
 
 Version 0.11.11 shares recent provider-identified Claude captures across
