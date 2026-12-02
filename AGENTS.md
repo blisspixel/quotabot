@@ -260,6 +260,12 @@ for that surface.
   wall-clock read deadline, and never contain prompts or code. Rejected unread
   bodies are closed without waiting for the sender.
 
+Source after 0.11.20 adds `quotabot activity [--json]` for reported tokens
+today and over seven local dates. The explicit CLI read uses existing Omarchy
+aggregate records, keeps machine and account scopes separate, and skips
+unusable evidence. Its output is `quotabot.activity.v1`, outside quota
+collection, routing, MCP and analytics history.
+
 ## The routing contract
 
 Optional `request_admission` is distinct from measured quota. `denied` and

@@ -11,6 +11,7 @@ import 'top.dart';
 
 /// Commands `quotabot help` accepts. Empty means the default status view.
 const knownCliCommands = <String>{
+  'activity',
   'calibration',
   'check',
   'claude-status',
@@ -49,6 +50,14 @@ List<String>? focusedCommandHelp(String? command) {
   final palettes = paletteNames.join(', ');
   final states = simulationStates.join(', ');
   return switch (command) {
+    'activity' => const [
+        'quotabot activity [--json]',
+        '',
+        'Show reported tokens today and over seven local calendar dates.',
+        'Reads existing Omarchy Agents summary files on Linux. Includes per-source',
+        'record times and groups account and machine activity separately.',
+        '--json adds dated counts and reasons for missing coverage.',
+      ],
     'top' => _top(sorts, palettes, states),
     'doctor' => _doctor(states),
     'status' => _status(states),

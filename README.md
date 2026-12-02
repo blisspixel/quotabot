@@ -221,6 +221,9 @@ prompts, sessions, plan windows and account controls. The separate
 freshness and the next recommended route, including local runtimes. It
 ships in the Linux CLI archive. Native panel compatibility was originally
 targeted at 4.0.4; the 4.5 archive check verifies the packaged files.
+In source after 0.11.20, `quotabot activity` also shows reported tokens today
+and over seven local dates from existing Omarchy summaries. Use
+`quotabot activity --json` for dated counts and coverage.
 See the [feature comparison](docs/research/2026-12-01-omarchy-activity.md)
 and [activity roadmap](ROADMAP.md#activity-and-quota).
 

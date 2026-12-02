@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:quotabot_collector/activity.dart';
 import 'package:quotabot_collector/analysis.dart';
 import 'package:quotabot_collector/ansi.dart';
 import 'package:quotabot_collector/auth/anthropic_auth.dart';
@@ -566,6 +567,18 @@ Future<void> _runMain(List<String> rawArgs) async {
   _simulationNoticePending = _usingSimulation && !wantsJson;
 
   switch (cmd) {
+    case 'activity':
+      final report = readActivity(
+        now: DateTime.now(),
+        stateRoot:
+            Platform.isLinux ? activityStateRoot(Platform.environment) : null,
+      );
+      if (wantsJson) {
+        print(_jsonPretty(report.toJson()));
+      } else {
+        report.lines.forEach(_humanLine);
+      }
+      return;
     case 'update':
       await _runUpdate(flags, wantsJson);
       return;
@@ -1880,6 +1893,7 @@ String _optionName(String flag) {
 
 String? _commandOptionError(String command, Set<String> flags) {
   const jsonCommands = {
+    'activity',
     '',
     'status',
     'claude-status',
@@ -2907,6 +2921,8 @@ void _printHelp([String? command]) {
   _helpLine('  quotabot help <command>   options for that command');
   _helpLine('');
   _helpLine(head('SEE QUOTA'));
+  _helpLine(
+      '  activity            reported tokens today and over seven local dates');
   _helpLine(
     '  status              every provider, its windows and resets (default)',
   );

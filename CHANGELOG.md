@@ -4,6 +4,11 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+- `quotabot activity [--json]` shows today's reported tokens and seven local
+  dates from existing Omarchy Agents summaries. Account and machine counts
+  have separate subtotals. The report includes source coverage and record
+  times and reads only bounded summary files on explicit invocation.
+
 - The Windows release installer extracts zips with the two-argument
   `ZipFile.ExtractToDirectory` API instead of `Expand-Archive`. When
   `quotabot update` launches Windows PowerShell 5.1 from a PowerShell 7
