@@ -1,6 +1,6 @@
 # Roadmap
 
-Updated 2026-12-01. This file is the forward plan. It records brief shipped
+Updated 2026-12-02. This file is the forward plan. It records brief shipped
 prerequisites only where remaining work depends on them; full shipped work
 belongs in [CHANGELOG.md](CHANGELOG.md), implementation detail belongs in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the product reasoning behind
@@ -91,6 +91,13 @@ by being correct, quiet, and predictable, not by being large.
   packaging checks, and contract checks are release gates, not aspirations.
 
 ## Next
+
+### December release waves
+
+1. Resolve the Linux playtest findings in [#236](https://github.com/blisspixel/quotabot/issues/236). Test failed reads, hidden targets, filtered simulations and MCP capability descriptions through the normal command and protocol paths.
+2. Measure MCP discovery and preserve full call validation while reducing the default catalog size ([#237](https://github.com/blisspixel/quotabot/issues/237)). Evaluate a measured local-model hint only when fitr publishes a matching, versioned export ([#238](https://github.com/blisspixel/quotabot/issues/238)).
+3. Verify account attribution against the stable and preview Omarchy implementations. Keep device activity distinct from per-account limits. Portable signed-in checks and the desktop design have their own evidence requirements below.
+4. Publish the verified CLI and desktop archives, run the published installer and upgrade checks, then record the stable release and remaining evidence.
 
 ### Activity and quota
 

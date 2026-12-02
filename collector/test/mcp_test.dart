@@ -1111,6 +1111,24 @@ void main() {
           reason: name,
         );
       }
+      for (final name in [
+        'suggest_provider',
+        'decide_now',
+        'list_models',
+        'suggest_model'
+      ]) {
+        final properties =
+            byName[name]!.inputSchema.toJson()['properties'] as Map;
+        for (final flag in [
+          'require_tools',
+          'require_vision',
+          'require_reasoning'
+        ]) {
+          expect((properties[flag] as Map)['description'],
+              contains('False or omitted'),
+              reason: '$name.$flag');
+        }
+      }
       for (final name in ['reserve_provider', 'check_provider_availability']) {
         final properties = byName[name]!.inputSchema.toJson()['properties']
             as Map<String, dynamic>;

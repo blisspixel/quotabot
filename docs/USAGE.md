@@ -391,6 +391,10 @@ quotabot check claude --json --mock-provider=claude --state=blocked
 quotabot suggest --json --mock-provider claude --state healthy
 ```
 
+Simulations respect the active profile, exclusions and saved hidden providers.
+A filtered simulation explains the empty result. Versioned JSON includes
+`simulation_notice`. Run `quotabot unhide PROVIDER` to restore a hidden provider.
+
 Supported states are `healthy`, `low`, `exhausted`, `blocked`, `signed-out`,
 `stale`, `provider-drift`, and `metadata`. `blocked` is specifically for the
 binding-window rule: the short window looks healthy, but the longer window is

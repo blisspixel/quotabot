@@ -184,6 +184,29 @@ void main() {
     expect(show.stdout as String, contains('showing claude'));
   }, timeout: const Timeout(Duration(minutes: 1)));
 
+  test('hidden mock explains the empty status, suggestion and check', () async {
+    saveProfile(
+        const QuotaProfile(
+            name: defaultProfileName, hiddenProviders: {'claude'}),
+        dir: Directory('${temp.path}/quotabot/profiles'));
+    for (final command in [
+      <String>[],
+      ['suggest'],
+      ['check', 'claude']
+    ]) {
+      final result =
+          await runCli([...command, '--json', '--mock-provider=claude']);
+      expectExitCode(result, command.contains('check') ? 64 : 0);
+      final body = jsonDecode(result.stdout as String) as Map<String, dynamic>;
+      expect(body['simulation_notice'], contains('quotabot unhide claude'));
+    }
+    final live = await runCli(['check', 'claude', '--no-color']);
+    expectExitCode(live, 64);
+    expect(live.stderr, contains('quotabot unhide claude'));
+    final text = await runCli(['--mock-provider=claude', '--no-color']);
+    expect(text.stdout, contains('quotabot unhide claude'));
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
   test('hidden lists leftover desktop prefs until hide writes both stores',
       () async {
     final prefsDir = Directory('${temp.path}/quotabot/app')

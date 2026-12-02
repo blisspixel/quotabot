@@ -4,6 +4,10 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+- CLI checks show failed-read errors and name the command for a durably hidden
+  provider. Filtered simulations explain their empty result in text and versioned
+  JSON. MCP tool discovery describes all three capability requirements.
+
 - `quotabot activity --codex-account [--json]` shows account-wide token
   buckets on dates assigned by Codex. Its separate profile read keeps
   omitted dates unknown and exposes source time and partial data.

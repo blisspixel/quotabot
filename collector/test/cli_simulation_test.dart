@@ -88,6 +88,16 @@ void main() {
     });
   }
 
+  test('check prints the provider error on a failed read without a cache',
+      () async {
+    final result = await runCli(
+        ['check', 'claude', '--mock-provider=claude', '--state=signed-out']);
+    expectExitCode(result, 69);
+    expect(result.stdout,
+        contains('live read failed: simulated signed-out state'));
+    expect(result.stdout, isNot(contains('showing last-known quota')));
+  });
+
   test('doctor does not call temporary transport failures a login problem', () {
     const cases = [
       ('Claude usage read timed out', providerPipeHealthThrottled, null),

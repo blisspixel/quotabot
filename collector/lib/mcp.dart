@@ -1253,6 +1253,18 @@ JsonSchema _idempotencyKeyInputSchema(String description) => JsonSchema.string(
 
 /// Shared capability filter for `list_models` and `suggest_model`. quotabot never
 /// reads the task; the caller supplies the requirements it needs.
+final _capabilityFlags = {
+  for (final entry in const {
+    'require_tools': 'tool use',
+    'require_vision': 'vision',
+    'require_reasoning': 'reasoning',
+  }.entries)
+    entry.key: JsonSchema.boolean(
+      description:
+          'True requires ${entry.value} support. False or omitted leaves it unrestricted.',
+    ),
+};
+
 final Map<String, JsonSchema> _modelFilterInputProperties = {
   'profile': JsonSchema.string(
     description: 'Optional local named profile to filter providers/accounts.',
@@ -1267,9 +1279,7 @@ final Map<String, JsonSchema> _modelFilterInputProperties = {
   'min_context': JsonSchema.integer(
     description: 'Require a context window of at least this many tokens.',
   ),
-  'require_tools': JsonSchema.boolean(),
-  'require_vision': JsonSchema.boolean(),
-  'require_reasoning': JsonSchema.boolean(),
+  ..._capabilityFlags,
   'tier_floor': JsonSchema.string(
     description: 'Minimum provider tier: light, standard, or flagship.',
   ),
@@ -1351,9 +1361,7 @@ final _routingInputSchema = JsonSchema.object(
       description:
           'Require a provider with at least one model of this context.',
     ),
-    'require_tools': JsonSchema.boolean(),
-    'require_vision': JsonSchema.boolean(),
-    'require_reasoning': JsonSchema.boolean(),
+    ..._capabilityFlags,
     'tier_floor': JsonSchema.string(
       description: 'Minimum provider tier: light, standard, or flagship.',
     ),
@@ -2363,9 +2371,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
           description:
               'Require a provider with at least one model of this context.',
         ),
-        'require_tools': JsonSchema.boolean(),
-        'require_vision': JsonSchema.boolean(),
-        'require_reasoning': JsonSchema.boolean(),
+        ..._capabilityFlags,
         'tier_floor': JsonSchema.string(
           description: 'Minimum provider tier: light, standard, or flagship.',
         ),
