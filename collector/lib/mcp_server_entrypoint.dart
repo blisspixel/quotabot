@@ -184,6 +184,7 @@ Future<void> _runMain(
     try {
       token = await loadMcpBearerToken(options);
       server = buildQuotabotStreamableHttpServer(
+        compactDiscovery: !options.fullSchemas,
         config: QuotabotMcpHttpConfig(
           host: options.host,
           port: options.port,
@@ -232,6 +233,7 @@ Future<void> _runMain(
   }
 
   final server = buildQuotabotMcpServer(
+    compactDiscovery: !options.fullSchemas,
     snapshot: snapshot,
     burnByProvider: recentBurnStatsByQuota,
     cachedSnapshot: cachedDecisionSnapshot,

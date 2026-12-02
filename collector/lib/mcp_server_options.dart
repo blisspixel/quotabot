@@ -15,6 +15,7 @@ Usage:
   dart run bin/mcp_server.dart --http [--host 127.0.0.1] [--port 8722] [--path /mcp] [--token-file PATH]
 
 Options:
+  --full-schemas      Advertise the complete nested output schemas.
   --http              Run MCP Streamable HTTP instead of stdio.
   --host HOST         Loopback bind host: localhost, 127.0.0.1, or ::1.
   --port PORT         TCP port, 1..65535. Default: 8722.
@@ -32,6 +33,7 @@ use each MCP tool's profile and account arguments to scope its request.
 
 class McpServerCliOptions {
   final bool http;
+  final bool fullSchemas;
   final bool help;
   final String host;
   final int port;
@@ -42,6 +44,7 @@ class McpServerCliOptions {
 
   const McpServerCliOptions({
     required this.http,
+    this.fullSchemas = false,
     required this.help,
     required this.host,
     required this.port,
@@ -53,6 +56,7 @@ class McpServerCliOptions {
 
   factory McpServerCliOptions.parse(List<String> args) {
     var http = false;
+    var fullSchemas = false;
     var help = false;
     var host = defaultMcpHttpHost;
     var port = defaultMcpHttpPort;
@@ -69,6 +73,8 @@ class McpServerCliOptions {
       final arg = args[i];
       if (arg == '--help' || arg == '-h') {
         help = true;
+      } else if (arg == '--full-schemas') {
+        fullSchemas = true;
       } else if (arg == '--http') {
         http = true;
       } else if (arg == '--host' || arg.startsWith('--host=')) {
@@ -138,6 +144,7 @@ class McpServerCliOptions {
 
     return McpServerCliOptions(
       http: http,
+      fullSchemas: fullSchemas,
       help: help,
       host: host,
       port: port,

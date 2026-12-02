@@ -211,6 +211,7 @@ void main() {
         'method': 'notifications/initialized',
       }));
       final tools = await request('tools/list');
+      expect(utf8.encode(jsonEncode(tools)).length, lessThan(22 * 1024));
       final listing = (tools['tools'] as List)
           .cast<Map<String, dynamic>>()
           .singleWhere((tool) => tool['name'] == 'list_quotas');

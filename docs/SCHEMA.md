@@ -351,6 +351,14 @@ CLI simulations whose single provider is filtered include an optional
 `simulation_notice` in versioned JSON output. The notice names the filter
 or the command to restore a durably hidden provider.
 
+MCP discovery advertises compact top-level output schemas by default.
+Use `quotabot mcp --full-schemas` on stdio or HTTP for all nested fields.
+Both modes validate calls against the complete schemas and return identical data.
+On December 2 the nine-tool `tools/list` result used 20,528 UTF-8 bytes
+on legacy stdio and 20,312 on modern stdio. Full discovery used 70,308
+and 70,092 bytes respectively. These sizes measure compact JSON before
+JSON-RPC framing. Tokenization depends on the client and model.
+
 `quotabot check <provider> --json` and MCP `check_provider_availability` emit
 `quotabot.check.v1`: `schema`, `as_of`, `provider`, then either `found: false`
 (CLI, with `reason` set to `filtered`, `account_not_found`,
