@@ -4,6 +4,10 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+- `quotabot activity --codex-account [--json]` shows account-wide token
+  buckets on dates assigned by Codex. Its separate profile read keeps
+  omitted dates unknown and exposes source time and partial data.
+
 - `quotabot activity [--json]` shows today's reported tokens and seven local
   dates from existing Omarchy Agents summaries. Account and machine counts
   have separate subtotals. The report includes source coverage and record

@@ -412,3 +412,158 @@ int? codexResetCredits(Map<String, dynamic>? resp) {
   // Real counts are single digits; the ceiling only guards against garbage.
   return boundedIntFromWire(credits['available_count'], min: 0, max: 1000);
 }
+
+/// Token counts on dates assigned by the Codex account service. This type
+/// carries neither a host-local day boundary nor subscription capacity.
+class CodexAccountActivity {
+  final String state;
+  final String? statsAsOf;
+  final Map<String, int?> dates;
+
+  const CodexAccountActivity(this.state,
+      {this.statsAsOf, this.dates = const {}});
+
+  int? get week {
+    if (dates.length != 7 ||
+        dates.values.contains(null) ||
+        state != 'reported') {
+      return null;
+    }
+    return dates.values.fold<int>(0, (sum, count) => sum + count!);
+  }
+
+  Map<String, Object?> toJson(DateTime fetchedAt) => {
+        'schema': 'quotabot.account_activity.v1',
+        'source': 'codex_account_profile',
+        'scope': 'account',
+        'date_basis': 'provider_date',
+        'timezone': null,
+        'generated_at': fetchedAt.toUtc().toIso8601String(),
+        'state': state,
+        if (statsAsOf != null) 'stats_as_of': statsAsOf,
+        'tokens_by_date': dates,
+        'seven_day_tokens': week,
+      };
+
+  Iterable<String> get lines sync* {
+    yield 'Codex account activity (provider dates)';
+    if (dates.isEmpty) {
+      yield switch (state) {
+        'disconnected' => 'Codex is disconnected in quotabot.',
+        'no_account_login' =>
+          'No supported file-backed Codex account login was found.',
+        'auth_required' => 'The account login needs attention in Codex.',
+        'deferred' => 'The account read is temporarily deferred.',
+        'no_buckets' => 'The account service supplied no daily token counts.',
+        _ => 'Daily activity is unavailable ($state).',
+      };
+      return;
+    }
+    if (statsAsOf != null) yield 'Provider stats as of $statsAsOf';
+    if (state == 'partial') yield 'Daily activity is partial.';
+    for (final row in dates.entries) {
+      yield '${row.key}  ${row.value == null ? "unknown" : "${row.value} tokens"}';
+    }
+    if (week != null) yield 'Seven reported dates: $week tokens';
+  }
+}
+
+final _providerDatePattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
+DateTime? _profileDate(Object? raw) {
+  if (raw is! String || !_providerDatePattern.hasMatch(raw)) return null;
+  final day = DateTime.tryParse('${raw}T00:00:00Z');
+  return day != null && day.toIso8601String().startsWith(raw) ? day : null;
+}
+
+/// Retain only the last seven provider date labels and integer token counts.
+/// A missing date is unknown. The profile also carries identity and invocation
+/// fields, which never enter this result or diagnostics.
+CodexAccountActivity codexAccountActivity(Object? raw, DateTime now) {
+  const invalid = CodexAccountActivity('invalid_profile');
+  if (raw is! Map<String, dynamic>) return invalid;
+  final stats = raw['stats'];
+  if (stats is! Map<String, dynamic>) return invalid;
+  final metadata = raw['metadata'];
+  if (metadata != null && metadata is! Map<String, dynamic>) return invalid;
+  final meta = metadata as Map<String, dynamic>?;
+  final utc = now.toUtc();
+  // The provider timezone is unknown. The furthest civil date in use is UTC+14.
+  final latestPossible =
+      utc.add(const Duration(hours: 14)).toIso8601String().substring(0, 10);
+  var lastObservedDate = latestPossible;
+  final asOf = meta?['stats_as_of'];
+  String? sourceTime;
+  if (asOf != null) {
+    if (asOf is! String ||
+        asOf.length > 40 ||
+        asOf.length < 10 ||
+        _profileDate(asOf.substring(0, 10)) == null) {
+      return invalid;
+    }
+    if (asOf.length == 10) {
+      if (asOf.compareTo(latestPossible) > 0) return invalid;
+      lastObservedDate = asOf;
+      sourceTime = asOf;
+    } else {
+      final stamp = DateTime.tryParse(asOf);
+      if (stamp == null ||
+          !stamp.isUtc ||
+          stamp.isAfter(utc) ||
+          !RegExp(r'^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$')
+              .hasMatch(asOf)) {
+        return invalid;
+      }
+      lastObservedDate = stamp
+          .add(const Duration(hours: 14))
+          .toIso8601String()
+          .substring(0, 10);
+      sourceTime = asOf;
+    }
+  }
+  final error = meta?['stats_error'];
+  if (error != null && error is! String) return invalid;
+  var partial = error is String && error.isNotEmpty;
+  final buckets = stats['daily_usage_buckets'];
+  if (buckets == null || buckets is List && buckets.isEmpty) {
+    return CodexAccountActivity(partial ? 'partial' : 'no_buckets',
+        statsAsOf: sourceTime);
+  }
+  if (buckets is! List || buckets.length > 4096) return invalid;
+  final counts = <String, int>{};
+  for (final item in buckets) {
+    if (item is! Map<String, dynamic>) return invalid;
+    final date = item['start_date'];
+    final count = item['tokens'];
+    if (date is! String ||
+        date.compareTo('2000-01-01') < 0 ||
+        _profileDate(date) == null ||
+        date.compareTo(latestPossible) > 0 ||
+        counts.containsKey(date) ||
+        count is! int ||
+        count < 0 ||
+        count > (1 << 50)) {
+      return invalid;
+    }
+    counts[date] = count;
+  }
+  if (counts.keys.any((date) => date.compareTo(lastObservedDate) > 0)) {
+    partial = true;
+    counts.removeWhere((date, _) => date.compareTo(lastObservedDate) > 0);
+  }
+  if (counts.isEmpty) {
+    return CodexAccountActivity('partial', statsAsOf: sourceTime);
+  }
+  final latest =
+      DateTime.parse('${(counts.keys.toList()..sort()).last}T00:00:00Z');
+  final series = <String, int?>{};
+  for (var offset = 6; offset >= 0; offset--) {
+    final date = latest
+        .subtract(Duration(days: offset))
+        .toIso8601String()
+        .substring(0, 10);
+    series[date] = counts[date];
+  }
+  return CodexAccountActivity(partial ? 'partial' : 'reported',
+      statsAsOf: sourceTime, dates: series);
+}

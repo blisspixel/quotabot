@@ -264,7 +264,10 @@ Source after 0.11.20 adds `quotabot activity [--json]` for reported tokens
 today and over seven local dates. The explicit CLI read uses existing Omarchy
 aggregate records, keeps machine and account scopes separate, and skips
 unusable evidence. Its output is `quotabot.activity.v1`, outside quota
-collection, routing, MCP and analytics history.
+collection, routing, MCP and analytics history. The explicit
+`activity --codex-account` view instead returns `quotabot.account_activity.v1`
+on provider date labels using the file-backed Codex account login. Keep its
+account-wide series separate from machine activity.
 
 ## The routing contract
 

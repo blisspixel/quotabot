@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:quotabot_collector/activity.dart';
+import 'package:quotabot_collector/adapters/codex.dart' show CodexAdapter;
 import 'package:quotabot_collector/analysis.dart';
 import 'package:quotabot_collector/ansi.dart';
 import 'package:quotabot_collector/auth/anthropic_auth.dart';
@@ -568,6 +569,15 @@ Future<void> _runMain(List<String> rawArgs) async {
 
   switch (cmd) {
     case 'activity':
+      if (flags.contains('--codex-account')) {
+        final account = await CodexAdapter().readAccountActivity();
+        if (wantsJson) {
+          print(_jsonPretty(account.toJson(DateTime.now())));
+        } else {
+          account.lines.forEach(_humanLine);
+        }
+        return;
+      }
       final report = readActivity(
         now: DateTime.now(),
         stateRoot:
@@ -1828,6 +1838,7 @@ const _valueOptions = {
 };
 
 const _switchOptions = {
+  '--codex-account',
   '--fresh',
   '--allow-external',
   '--color',
@@ -1916,6 +1927,7 @@ String? _commandOptionError(String command, Set<String> flags) {
   };
   final allowed = <String>{'color', 'no-color'};
   if (jsonCommands.contains(command)) allowed.add('json');
+  if (command == 'activity') allowed.add('codex-account');
   if (command == 'claude-status') allowed.add('show');
   if (_usesQuotaRead(command)) {
     allowed.addAll(const {'profile', 'exclude'});

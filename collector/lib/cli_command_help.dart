@@ -51,12 +51,14 @@ List<String>? focusedCommandHelp(String? command) {
   final states = simulationStates.join(', ');
   return switch (command) {
     'activity' => const [
-        'quotabot activity [--json]',
+        'quotabot activity [--json] [--codex-account]',
         '',
         'Show reported tokens today and over seven local calendar dates.',
         'Reads existing Omarchy Agents summary files on Linux. Includes per-source',
         'record times and groups account and machine activity separately.',
         '--json adds dated counts and reasons for missing coverage.',
+        '--codex-account reads provider-dated counts from ChatGPT using the',
+        'saved file-backed Codex account login, independently of Omarchy.',
       ],
     'top' => _top(sorts, palettes, states),
     'doctor' => _doctor(states),

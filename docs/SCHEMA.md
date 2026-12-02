@@ -851,6 +851,24 @@ weekly row and scope totals null while retaining today's count. Older records, u
 invalid counts cannot contribute. Model names, account labels and source
 diagnostics are omitted. The report has no quota, spend or admission fields.
 
+## `quotabot.account_activity.v1` (source after 0.11.20)
+
+`activity --codex-account --json` returns `source: codex_account_profile`,
+`scope: account`, `date_basis: provider_date`, `timezone: null`,
+`generated_at` in UTC, and optional provider `stats_as_of`. On a successful
+read, `tokens_by_date` covers up to seven provider date labels ending on the
+latest reported date. An absent date within the series has a null value.
+An empty series has no usable buckets. A provider-reported zero stays zero.
+`seven_day_tokens` is null when a date is absent or the provider flagged
+partial data. Date labels later than a known observation are withheld and
+the result is marked partial.
+
+`state` can be `reported`, `partial`, `no_buckets`, `invalid_profile`,
+`disconnected`, `no_account_login`, `auth_required`, `unavailable` or
+`deferred`. The profile's identity, invocation statistics and raw diagnostics
+stay out of output. This series is independent of local-machine subtotals,
+subscription percentages, leases and routing history.
+
 ## `quotabot.routed_requests.v1`
 
 The desktop analytics screen uses this local summary shape for LiteLLM proxy
