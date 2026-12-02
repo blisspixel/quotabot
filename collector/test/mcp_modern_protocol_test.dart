@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:mcp_dart/mcp_dart.dart';
 import 'package:quotabot_collector/mcp.dart';
@@ -20,6 +21,18 @@ ProviderQuota _quota() => ProviderQuota(
         ),
       ],
     );
+
+class _InvalidQuotaOutput extends ProviderQuota {
+  _InvalidQuotaOutput()
+      : super(
+            provider: 'claude',
+            displayName: 'Claude',
+            account: 'acct',
+            asOf: _now);
+
+  @override
+  Map<String, dynamic> toJson() => {...super.toJson(), 'windows': 'invalid'};
+}
 
 class _PairedTransport implements Transport {
   _PairedTransport? peer;
@@ -74,6 +87,42 @@ void main() {
     expect(tools.cacheScope, CacheScope.private);
     expect(tools.ttlMs, 0);
   });
+
+  for (final protocol in [McpProtocol.legacy, McpProtocol.require2026]) {
+    test('compact discovery preserves $protocol calls and listing metadata',
+        () async {
+      final full = await _connect(protocol);
+      addTearDown(full.close);
+      final compact = await _connect(protocol, compact: true);
+      addTearDown(compact.close);
+      final detailed = await full.client.listTools();
+      final small = await compact.client.listTools();
+      expect(small.cacheScope, detailed.cacheScope);
+      expect(small.ttlMs, detailed.ttlMs);
+      expect(
+          utf8.encode(jsonEncode(small.toJson())).length, lessThan(22 * 1024));
+      expect(small.tools.length, detailed.tools.length);
+      for (var i = 0; i < small.tools.length; i++) {
+        final a = small.tools[i].toJson();
+        final b = detailed.tools[i].toJson();
+        expect(a.remove('outputSchema'), isNotNull);
+        expect(b.remove('outputSchema'), isNotNull);
+        expect(a, b);
+      }
+      const request = CallToolRequest(name: 'list_quotas');
+      final result = await compact.client.callTool(request);
+      final reference = await full.client.callTool(request);
+      expect(result.structuredContent, reference.structuredContent);
+      expect(jsonDecode((result.content.single as TextContent).text),
+          result.structuredContent);
+
+      final invalid =
+          await _connect(protocol, compact: true, quota: _InvalidQuotaOutput());
+      addTearDown(invalid.close);
+      await expectLater(
+          invalid.client.callTool(request), throwsA(isA<McpError>()));
+    });
+  }
 
   test('an unsupported protocol version is rejected before tool work',
       () async {
@@ -159,7 +208,8 @@ class _Opened {
   }
 }
 
-Future<_Opened> _connect(McpProtocol protocol) async {
+Future<_Opened> _connect(McpProtocol protocol,
+    {bool compact = false, ProviderQuota? quota}) async {
   final serverTransport = _PairedTransport();
   final clientTransport = _PairedTransport();
   serverTransport.peer = clientTransport;
@@ -176,7 +226,8 @@ Future<_Opened> _connect(McpProtocol protocol) async {
   );
   final hub = registerQuotabotTools(
     server,
-    snapshot: () async => [_quota()],
+    compactDiscovery: compact,
+    snapshot: () async => [quota ?? _quota()],
     burnByProvider: (providers, now) => const <String, BurnStat>{},
     enableSubscriptionTimers: false,
     now: () => _now,

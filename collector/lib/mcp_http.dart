@@ -559,6 +559,7 @@ class QuotabotStreamableHttpServer {
 }
 
 QuotabotStreamableHttpServer buildQuotabotStreamableHttpServer({
+  bool compactDiscovery = false,
   required QuotabotMcpHttpConfig config,
   required SnapshotProvider snapshot,
   required BurnProvider burnByProvider,
@@ -626,6 +627,7 @@ QuotabotStreamableHttpServer buildQuotabotStreamableHttpServer({
     maxSessions: config.maxSessions,
     maxConcurrentRequests: config.maxConcurrentRequests,
     serverFactory: (_) => buildQuotabotMcpServer(
+      compactDiscovery: compactDiscovery,
       snapshot: snapshot,
       burnByProvider: burnByProvider,
       cachedSnapshot: cachedSnapshot,

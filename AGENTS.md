@@ -134,6 +134,10 @@ for that surface.
   Version 0.11.13 also caps incoming stdio messages at 256 KiB of UTF-8 before
   each newline, closing on overflow even when the newline never arrives.
   Schema-invalid tool arguments return `isError: true` before handler work.
+  MCP discovery advertises compact top-level output schemas by default.
+  Use `quotabot mcp --full-schemas` on stdio or HTTP for all nested fields.
+  Both modes validate calls against the complete schemas and return identical data.
+
   Tools:
   - `list_quotas` - full normalized snapshot for every provider.
   - `suggest_provider` - the provider to use next, with ranked alternatives and a

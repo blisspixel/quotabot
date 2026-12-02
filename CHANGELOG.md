@@ -4,6 +4,10 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+- The MCP CLI advertises compact output schemas by default. Use
+  `--full-schemas` for detailed discovery. Calls retain full validation,
+  structured results and JSON text in both modes.
+
 - CLI checks show failed-read errors and name the command for a durably hidden
   provider. Filtered simulations explain their empty result in text and versioned
   JSON. MCP tool discovery describes all three capability requirements.

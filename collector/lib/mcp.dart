@@ -1475,6 +1475,7 @@ typedef BurnProvider = Map<String, BurnStat> Function(
 );
 
 McpServer buildQuotabotMcpServer({
+  bool compactDiscovery = false,
   required SnapshotProvider snapshot,
   required BurnProvider burnByProvider,
   CachedSnapshotProvider cachedSnapshot = emptyCachedSnapshot,
@@ -1501,6 +1502,7 @@ McpServer buildQuotabotMcpServer({
 
   registerQuotabotTools(
     server,
+    compactDiscovery: compactDiscovery,
     snapshot: snapshot,
     burnByProvider: burnByProvider,
     cachedSnapshot: cachedSnapshot,
@@ -2154,6 +2156,7 @@ Map<String, dynamic> _modelSuggestionError(int now, String error) => {
 /// overridden in tests for determinism.
 QuotaResourceSubscriptionHub registerQuotabotTools(
   McpServer server, {
+  bool compactDiscovery = false,
   required SnapshotProvider snapshot,
   required BurnProvider burnByProvider,
   CachedSnapshotProvider cachedSnapshot = emptyCachedSnapshot,
@@ -2187,7 +2190,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     },
   );
 
-  server.registerTool(
+  final listQuotasTool = server.registerTool(
     'list_quotas',
     title: 'List quotas',
     description:
@@ -2212,7 +2215,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     },
   );
 
-  server.registerTool(
+  final providerWithMostHeadroomTool = server.registerTool(
     'provider_with_most_headroom',
     title: 'Provider with most headroom',
     description:
@@ -2236,7 +2239,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     },
   );
 
-  server.registerTool(
+  final suggestProviderTool = server.registerTool(
     'suggest_provider',
     title: 'Suggest provider',
     description:
@@ -2319,7 +2322,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     },
   );
 
-  server.registerTool(
+  final decideNowTool = server.registerTool(
     'decide_now',
     title: 'Decide now from cache',
     description:
@@ -2475,7 +2478,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     },
   );
 
-  server.registerTool(
+  final reserveProviderTool = server.registerTool(
     'reserve_provider',
     title: 'Reserve provider',
     description:
@@ -2696,7 +2699,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     },
   );
 
-  server.registerTool(
+  final releaseProviderTool = server.registerTool(
     'release_provider',
     title: 'Release provider reservation',
     description:
@@ -2740,7 +2743,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     },
   );
 
-  server.registerTool(
+  final listModelsTool = server.registerTool(
     'list_models',
     title: 'List models',
     description:
@@ -2789,7 +2792,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     },
   );
 
-  server.registerTool(
+  final suggestModelTool = server.registerTool(
     'suggest_model',
     title: 'Suggest model',
     description:
@@ -2849,7 +2852,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     },
   );
 
-  server.registerTool(
+  final checkProviderAvailabilityTool = server.registerTool(
     'check_provider_availability',
     title: 'Check provider availability',
     description:
@@ -2949,11 +2952,93 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
       ],
     ),
   );
+  if (compactDiscovery) {
+    _registerCompactDiscovery(server, [
+      listQuotasTool,
+      providerWithMostHeadroomTool,
+      suggestProviderTool,
+      decideNowTool,
+      reserveProviderTool,
+      releaseProviderTool,
+      listModelsTool,
+      suggestModelTool,
+      checkProviderAvailabilityTool,
+    ]);
+  }
   _registerQuotaResourceSubscriptions(server, subscriptionHub);
   if (_serverAcceptsStatelessSubscriptions(server)) {
     _registerModernQuotaSubscriptions(server, subscriptionHub);
   }
   return subscriptionHub;
+}
+
+// Only the standalone server opts into this discovery view. The original
+// registrations still validate both arguments and structured results on calls.
+void _registerCompactDiscovery(
+    McpServer server, List<RegisteredTool> registered) {
+  List<Tool> definitions({required bool modern}) {
+    final tools = [
+      for (final tool in registered)
+        Tool(
+          name: tool.name,
+          title: tool.title,
+          description: tool.description,
+          inputSchema: tool.inputSchema!,
+          outputSchema: _compactOutput(tool.outputSchema!),
+          annotations: tool.annotations,
+          execution: modern ? null : tool.execution,
+        ),
+    ];
+    if (modern) tools.sort((a, b) => a.name.compareTo(b.name));
+    return List.unmodifiable(tools);
+  }
+
+  final legacyTools = definitions(modern: false);
+  final modernTools = definitions(modern: true);
+  server.server.setRequestHandler<JsonRpcListToolsRequest>(
+    Method.toolsList,
+    (request, extra) async {
+      final version = request.meta?[McpMetaKey.protocolVersion];
+      final modern = version is String && isStatelessProtocolVersion(version);
+      return ListToolsResult(tools: modern ? modernTools : legacyTools);
+    },
+    (id, params, meta) => JsonRpcListToolsRequest.fromJson({
+      'jsonrpc': jsonRpcVersion,
+      'id': id,
+      'method': Method.toolsList,
+      'params': params,
+      if (meta != null) '_meta': meta,
+    }),
+  );
+}
+
+JsonObject _compactOutput(JsonObject full) {
+  const decisionFields = {
+    'provider',
+    'available',
+    'headroom_percent',
+    'resets_at',
+    'next_step',
+    'recommended',
+    'error',
+  };
+  return JsonSchema.object(
+    properties: {
+      for (final field in full.properties!.entries)
+        if ((full.required?.contains(field.key) ?? false) ||
+            decisionFields.contains(field.key))
+          field.key: _advertisedType(field.value),
+    },
+    required: full.required,
+  );
+}
+
+JsonSchema _advertisedType(JsonSchema schema) {
+  if (schema is JsonUnion) {
+    return JsonSchema.union(schema.schemas.map(_advertisedType).toList());
+  }
+  final type = schema.toJson()['type'];
+  return JsonSchema.fromJson({if (type != null) 'type': type});
 }
 
 /// Legacy profiles reject the stateless acknowledgment notification. Stable
