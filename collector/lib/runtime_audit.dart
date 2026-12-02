@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'activity.dart';
 import 'adapters/codex.dart' show codexHostAuthFile;
 import 'litellm_metrics.dart';
 import 'local_runtime_config.dart';
@@ -534,6 +535,10 @@ List<RuntimeAccessRecord> _sharedReads(
         'local analytics history updates'),
     _file(join(h, '.quotabot/$litellmMetricsFileName'),
         'local LiteLLM routed-request metadata'),
+    if (operatingSystem == 'linux')
+      if (activityStateRoot(env) case final String root)
+        _file(join(root, 'omarchy/agents/usage/<collector>.json'),
+            'fixed Omarchy summary records for the explicit activity command'),
     ..._localHardwareAccess(env, operatingSystem),
   ];
 }

@@ -3,6 +3,24 @@
 The widget, the CLI, and the machine interfaces in one place. For first-time
 setup see [SETUP.md](SETUP.md); for agent integration see [../AGENTS.md](../AGENTS.md).
 
+## Reported activity (source after 0.11.20)
+
+Run `quotabot activity` to see reported tokens today and over the last seven
+local calendar dates. Each row gives the source's record time and, where
+available, today's prompts and sessions. Machine and account rows have their
+own subtotals. For a day-by-day breakdown or the reason a source is absent,
+run `quotabot activity --json`. A same-day record may reuse older activity. A zero says the source reported
+no tokens for that date; some sources fill unobserved dates with zeros.
+
+The Linux reader opens fixed, existing Omarchy Agents summaries in
+`$XDG_STATE_HOME/omarchy/agents/usage` (default `~/.local/state` for the
+state root). It runs on explicit invocation and reads no transcripts. On a
+host without summaries it returns an empty report. Quota percentages, burn
+and routing remain available through the usual commands. Activity coverage
+depends on what the upstream collectors attributed to the specified dates.
+An account service can supply its own day boundaries, and some session-based
+collectors assign usage to the day a session started.
+
 ## The desktop widget
 
 Version 0.11.11 shares recent provider-identified Claude captures across

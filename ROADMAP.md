@@ -102,7 +102,7 @@ another request can run. Keep both units, their scopes and their clocks visible.
 | Wave | Outcome and completion evidence |
 |---|---|
 | 1. Establish the baseline ([#241](https://github.com/blisspixel/quotabot/issues/241)) | Correct the 4.0.4 description, inventory the 23 stable collectors, distinguish visible features from stored fields and record the limits of the installed Linux archive check. |
-| 2. Inspect reported activity ([#242](https://github.com/blisspixel/quotabot/issues/242)) | Add explicit CLI text and JSON for today's tokens and seven local dates from bounded, already-produced Omarchy summaries. Show source, scope, time, missing coverage and provider breakdown. Test rollover, malformed records, known zeros and partial coverage. Quota reads and routing continue independently. |
+| 2. Inspect reported activity ([#242](https://github.com/blisspixel/quotabot/issues/242)) | Source after 0.11.20 adds explicit CLI text and JSON for today's tokens and seven local dates from bounded, already-produced Omarchy summaries. Show source, scope, time, missing coverage and provider breakdown. Test rollover, malformed records, known zeros and partial coverage. Quota reads and routing continue independently. |
 | 3. Establish portable evidence ([#243](https://github.com/blisspixel/quotabot/issues/243)) | Check a supported metadata-only producer outside Omarchy against independent observed usage. Require time/identity semantics, overlap handling and native host evidence before widening support or exposing a desktop aggregate. Record missing evidence in the issue. |
 
 Each implementation wave lands through review and green CI on main. Keep the

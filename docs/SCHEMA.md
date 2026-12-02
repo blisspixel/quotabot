@@ -824,6 +824,33 @@ above.
 Alert payloads are metadata only. They never contain prompts, generated text, or
 source code. The contract is additive; consumers should ignore unknown fields.
 
+## `quotabot.activity.v1` (source after 0.11.20)
+
+`activity --json` projects counts reported by Omarchy Agents v1 summaries.
+`source` is `omarchy_agents`. `generated_at` is the report time in UTC;
+`local_date` identifies today's local calendar bucket. `coverage` is
+`reported_sources_only`. Each provider row has a fixed `provider` id,
+`scope` of `machine` or `account`, UTC `record_updated_at`, `today_tokens`,
+`seven_day_tokens`, and up to seven ordered `tokens_by_date` entries. Optional
+`today_prompts` and `today_sessions` retain provider-specific counting
+semantics. Record time measures the summary write, potentially after reuse
+of earlier observations. Per-scope token sums in `totals_by_scope` cover
+only the listed providers. An empty scope has no total. `zero_means` states
+that a zero date has no reported tokens and unknown coverage. A row's
+`today_evidence` is `positive_reported` or `zero_reported_coverage_unknown`.
+For example, Cursor can fill today's date with zero when its daily stats
+RPC fails independently of the limit probe. `account_probe_stale: true`
+flags an account row whose limit probe has stale or missing freshness.
+
+`excluded` maps recognized IDs to `missing`, `no_activity_evidence`,
+`previous_day`, `incomplete_week`, `invalid_record`, `oversize` or
+`unreadable`. A zero-only week needs positive evidence of retained token
+reporting. Dates must be unique within the requested week and today's bucket
+must agree with the reported today total. Missing interior days leave the
+weekly row and scope totals null while retaining today's count. Older records, unknown schemas and
+invalid counts cannot contribute. Model names, account labels and source
+diagnostics are omitted. The report has no quota, spend or admission fields.
+
 ## `quotabot.routed_requests.v1`
 
 The desktop analytics screen uses this local summary shape for LiteLLM proxy
