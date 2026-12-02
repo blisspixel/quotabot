@@ -354,6 +354,23 @@ void main() {
     });
   });
 
+  test('Windows PowerShell 5.1 module path excludes PowerShell 7 modules', () {
+    expect(
+      windowsPowerShell51ModulePath(
+        systemRoot: r'C:\Windows',
+        userProfile: r'C:\Users\runner',
+        programFiles: r'C:\Program Files',
+      ),
+      'C:\\Users\\runner\\Documents\\WindowsPowerShell\\Modules;'
+      'C:\\Program Files\\WindowsPowerShell\\Modules;'
+      'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules',
+    );
+    expect(
+      windowsPowerShell51ModulePath(systemRoot: r'C:\Windows'),
+      r'C:\Windows\System32\WindowsPowerShell\v1.0\Modules',
+    );
+  });
+
   test('Windows invocation uses only the bundled installer and exact tag',
       () async {
     if (!Platform.isWindows) return;
@@ -385,6 +402,10 @@ void main() {
       environment: {
         'SystemRoot': systemRoot.path,
         'LOCALAPPDATA': localAppData,
+        'USERPROFILE': r'C:\Users\runner',
+        'ProgramFiles': r'C:\Program Files',
+        'PSModulePath':
+            r'C:\Program Files\PowerShell\7\Modules;C:\Windows\System32\WindowsPowerShell\v1.0\Modules',
       },
     );
 
@@ -394,6 +415,14 @@ void main() {
     expect(invocation.environment['QUOTABOT_VERSION'], 'v0.10.0-rc.16');
     expect(invocation.environment['QUOTABOT_REPO'], 'blisspixel/quotabot');
     expect(invocation.installedExecutable, endsWith('bin\\quotabot.exe'));
+    expect(
+      invocation.environment['PSModulePath'],
+      isNot(contains(r'PowerShell\7\Modules')),
+    );
+    expect(
+      invocation.environment['PSModulePath'],
+      contains(r'System32\WindowsPowerShell\v1.0\Modules'),
+    );
   });
 
   test('POSIX invocation uses only the bundled installer and exact tag',
