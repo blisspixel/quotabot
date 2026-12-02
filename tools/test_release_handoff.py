@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -30,6 +32,70 @@ def metadata() -> dict:
 
 
 class HandoffTests(unittest.TestCase):
+    def test_downloaded_archive_is_bound_to_the_run_and_exact_inventory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root / "handoff.zip"
+            expected = handoff.ASSETS | {"release-handoff.json"}
+
+            def write(names):
+                with zipfile.ZipFile(archive, "w") as bundle:
+                    for name in names:
+                        bundle.writestr(name, b"fixture")
+                return {
+                    "name": "release-handoff",
+                    "expired": False,
+                    "workflow_run": {"id": 123},
+                    "size_in_bytes": archive.stat().st_size,
+                    "digest": "sha256:"
+                    + hashlib.sha256(archive.read_bytes()).hexdigest(),
+                }
+
+            artifact = write(expected)
+            out = root / "out"
+            out.mkdir()
+            with patch.object(
+                publisher, "api", return_value={"artifacts": [artifact]}
+            ) as get:
+                publisher.extract_handoff("example/repo", 123, archive, out)
+                self.assertEqual({p.name for p in out.iterdir()}, expected)
+                self.assertTrue(
+                    all(p.read_bytes() == b"fixture" for p in out.iterdir())
+                )
+                get.assert_called_once_with(
+                    "repos/example/repo/actions/runs/123/artifacts?name=release-handoff&per_page=100"
+                )
+            for bad, error in [
+                (artifact | {"digest": "sha256:" + "0" * 64}, "digest"),
+                (artifact | {"workflow_run": {"id": 42}}, "one regular handoff"),
+                (artifact | {"size_in_bytes": 0}, "size"),
+                (artifact | {"expired": True}, "one regular handoff"),
+            ]:
+                with (
+                    self.subTest(error=error),
+                    patch.object(publisher, "api", return_value={"artifacts": [bad]}),
+                    self.assertRaisesRegex(ValueError, error),
+                ):
+                    publisher.extract_handoff("example/repo", 123, archive, out)
+            extra = write([*expected, "../outside"])
+            with (
+                patch.object(publisher, "api", return_value={"artifacts": [extra]}),
+                self.assertRaisesRegex(ValueError, "inventory"),
+            ):
+                publisher.extract_handoff("example/repo", 123, archive, out)
+            self.assertFalse((root / "outside").exists())
+
+    def test_handoff_download_has_a_separate_transfer_deadline(self):
+        with patch.object(handoff.subprocess, "run") as run:
+            for arguments, seconds in (
+                (("run", "download", "123", "--name", "release-handoff"), 1200),
+                (("api", "user"), 300),
+            ):
+                handoff.gh(*arguments)
+                self.assertEqual(run.call_args.args[0], ["gh", *arguments])
+                self.assertEqual(run.call_args.kwargs["timeout"], seconds)
+                self.assertTrue(run.call_args.kwargs["check"])
+
     def test_current_release_changelog_is_publishable(self):
         version = next(
             line.removeprefix("version:").strip()

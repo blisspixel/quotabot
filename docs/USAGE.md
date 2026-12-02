@@ -3,7 +3,7 @@
 The widget, the CLI, and the machine interfaces in one place. For first-time
 setup see [SETUP.md](SETUP.md); for agent integration see [../AGENTS.md](../AGENTS.md).
 
-## Reported activity (source after 0.11.20)
+## Reported activity (0.11.21)
 
 Run `quotabot activity` to see reported tokens today and over the last seven
 local calendar dates. Each row gives the source's record time and, where

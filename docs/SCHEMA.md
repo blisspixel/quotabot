@@ -848,7 +848,7 @@ above.
 Alert payloads are metadata only. They never contain prompts, generated text, or
 source code. The contract is additive; consumers should ignore unknown fields.
 
-## `quotabot.activity.v1` (source after 0.11.20)
+## `quotabot.activity.v1` (0.11.21)
 
 `activity --json` projects counts reported by Omarchy Agents v1 summaries.
 `source` is `omarchy_agents`. `generated_at` is the report time in UTC;
@@ -875,7 +875,7 @@ weekly row and scope totals null while retaining today's count. Older records, u
 invalid counts cannot contribute. Model names, account labels and source
 diagnostics are omitted. The report has no quota, spend or admission fields.
 
-## `quotabot.account_activity.v1` (source after 0.11.20)
+## `quotabot.account_activity.v1` (0.11.21)
 
 `activity --codex-account --json` returns `source: codex_account_profile`,
 `scope: account`, `date_basis: provider_date`, `timezone: null`,

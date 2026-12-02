@@ -47,7 +47,7 @@ def gh(*arguments: str, payload: object | None = None) -> str:
         encoding="utf-8",
         stdout=subprocess.PIPE,
         check=True,
-        timeout=300,
+        timeout=1200 if arguments[:2] == ("run", "download") else 300,
     ).stdout
 
 

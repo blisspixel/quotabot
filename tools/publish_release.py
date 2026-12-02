@@ -4,9 +4,13 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
+import shutil
 import subprocess
 import tempfile
+import zipfile
 from pathlib import Path
 
 if __package__:
@@ -156,23 +160,71 @@ def inventory_identity(assets: list) -> list:
     )
 
 
-def publish(repository: str, run_id: int, directory: Path) -> str:
+def extract_handoff(
+    repository: str, run_id: int, archive: Path, directory: Path
+) -> None:
+    listing = api(
+        f"repos/{repository}/actions/runs/{run_id}/artifacts"
+        "?name=release-handoff&per_page=100"
+    )
+    artifacts = [
+        item
+        for item in listing["artifacts"]
+        if item["name"] == "release-handoff"
+        and item["expired"] is False
+        and item["workflow_run"]["id"] == run_id
+    ]
+    if len(artifacts) != 1 or archive.is_symlink() or not archive.is_file():
+        raise ValueError("Expected one regular handoff archive for this release run")
+    artifact = artifacts[0]
+    expected = ASSETS | {"release-handoff.json"}
+    with archive.open("rb") as source:
+        if os.fstat(source.fileno()).st_size != artifact["size_in_bytes"]:
+            raise ValueError("Handoff archive size differs from the workflow artifact")
+        digest = hashlib.file_digest(source, "sha256").hexdigest()
+        if artifact["digest"] != f"sha256:{digest}":
+            raise ValueError(
+                "Handoff archive digest differs from the workflow artifact"
+            )
+        source.seek(0)
+        with zipfile.ZipFile(source) as bundle:
+            entries = bundle.infolist()
+            if len(entries) != len(expected) or set(bundle.namelist()) != expected:
+                raise ValueError("Unexpected handoff archive inventory")
+            if sum(entry.file_size for entry in entries) > 1024**3:
+                raise ValueError("Handoff archive expands beyond the 1 GiB limit")
+            if bundle.getinfo("release-handoff.json").file_size > 256 * 1024:
+                raise ValueError("Invalid handoff manifest file")
+            for entry in entries:
+                with (
+                    bundle.open(entry) as reader,
+                    (directory / entry.filename).open("xb") as writer,
+                ):
+                    shutil.copyfileobj(reader, writer)
+
+
+def publish(
+    repository: str, run_id: int, directory: Path, handoff_archive: Path | None = None
+) -> str:
     directory = directory.resolve()
     owner = require_owner(repository)
     if directory.exists() and any(directory.iterdir()):
         raise ValueError("Handoff download directory must be empty")
     directory.mkdir(parents=True, exist_ok=True)
-    gh(
-        "run",
-        "download",
-        str(run_id),
-        "--repo",
-        repository,
-        "--name",
-        "release-handoff",
-        "--dir",
-        str(directory),
-    )
+    if handoff_archive is not None:
+        extract_handoff(repository, run_id, handoff_archive, directory)
+    else:
+        gh(
+            "run",
+            "download",
+            str(run_id),
+            "--repo",
+            repository,
+            "--name",
+            "release-handoff",
+            "--dir",
+            str(directory),
+        )
     manifest_path = directory / "release-handoff.json"
     if manifest_path.is_symlink() or manifest_path.stat().st_size > 256 * 1024:
         raise ValueError("Invalid handoff manifest file")
@@ -305,10 +357,22 @@ def main() -> None:
     parser.add_argument("--repo", default="blisspixel/quotabot")
     parser.add_argument("--run-id", type=int, required=True)
     parser.add_argument("--directory", type=Path, required=True)
+    parser.add_argument(
+        "--handoff-archive",
+        type=Path,
+        help="Use an already downloaded ZIP of this run's release-handoff artifact",
+    )
     arguments = parser.parse_args()
     if arguments.run_id < 1:
         parser.error("--run-id must be positive")
-    print(publish(arguments.repo, arguments.run_id, arguments.directory))
+    print(
+        publish(
+            arguments.repo,
+            arguments.run_id,
+            arguments.directory,
+            arguments.handoff_archive,
+        )
+    )
 
 
 if __name__ == "__main__":

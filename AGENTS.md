@@ -33,7 +33,7 @@ instruction. Product use of the CLI and MCP surface is the rest of this guide.
 
 ## Project status
 
-The current verified stable release is 0.11.20. Callers should treat a snapshot
+The current verified stable release is 0.11.21. Callers should treat a snapshot
 with `drift_reason` as non-routable, keep measured percentages visible on
 admission denials, and use only the shipped policies `balanced`, `local_first`,
 and opt-in `quota_stretch`. Credit-backed balances still require typed-pool and
@@ -264,7 +264,7 @@ for that surface.
   wall-clock read deadline, and never contain prompts or code. Rejected unread
   bodies are closed without waiting for the sender.
 
-Source after 0.11.20 adds `quotabot activity [--json]` for reported tokens
+Version 0.11.21 adds `quotabot activity [--json]` for reported tokens
 today and over seven local dates. The explicit CLI read uses existing Omarchy
 aggregate records, keeps machine and account scopes separate, and skips
 unusable evidence. Its output is `quotabot.activity.v1`, outside quota
@@ -273,7 +273,7 @@ collection, routing, MCP and analytics history. The explicit
 on provider date labels using the file-backed Codex account login. Keep its
 account-wide series separate from machine activity.
 
-Source after 0.11.20 adds `quotabot omarchy-accounts [--json] [--show-aliases]`
+Version 0.11.21 adds `quotabot omarchy-accounts [--json] [--show-aliases]`
 for saved Claude, Codex and Grok multi-account windows on Linux. Per-row
 limits time governs the display. Slots and optional local aliases belong to the
 saved summary. They cannot select credentials, establish remaining headroom
