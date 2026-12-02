@@ -115,8 +115,11 @@ another request can run. Keep both units, their scopes and their clocks visible.
 After the source comparison, [#245](https://github.com/blisspixel/quotabot/issues/245)
 tracks the desktop decision. Compare seven dates beside the existing route,
 keep fresh quota responsive without extra provider reads, and measure the
-time to answer both questions. Require native keyboard, large-text and
-Omarchy panel evidence. Same-period model totals need their own safe source.
+time to answer both questions. The [Linux study and current source checks](docs/research/2026-12-02-activity-study.md)
+cover the proposed layout, Omarchy 4.6 RC3, portable provider dates and the
+fitr evidence contract. Keyboard trials passed at 100%, 150% and 200% text.
+Collect first-use human times before deciding on a production desktop view.
+Recheck the Omarchy panel focus observation under Hyprland. Same-period model totals need their own safe source.
 A cross-device leaderboard, account autoswitching and a general spend ledger
 stay outside this work.
 
