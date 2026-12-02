@@ -58,6 +58,7 @@ const int _exitIoError = 74;
 late AnsiStyle style;
 List<ProviderQuota>? _simulatedSnapshot;
 bool _simulationNoticePending = false;
+String? _simulationFilterNotice;
 bool _verboseProgress = false;
 
 /// Visible columns for human text. A pipe or a captured test stays unwrapped.
@@ -97,7 +98,14 @@ bool _useColor(Set<String> flags) {
   return stdout.hasTerminal;
 }
 
-String _jsonPretty(Object? o) => const JsonEncoder.withIndent('  ').convert(o);
+String _jsonPretty(Object? value) {
+  if (_simulationFilterNotice != null &&
+      value is Map<String, dynamic> &&
+      value['schema'] is String) {
+    value = {...value, 'simulation_notice': _simulationFilterNotice};
+  }
+  return const JsonEncoder.withIndent('  ').convert(value);
+}
 
 /// Runs [task] while showing a spinner on stderr, but only when stderr is a
 /// terminal, so piped or scripted output stays clean. The spinner line is
@@ -406,10 +414,25 @@ void _printSimulationNotice() {
   );
 }
 
+String? _mockFilterNotice(
+    ProviderQuota? mock, QuotaProfile? profile, Set<String> excluded) {
+  if (mock == null) return null;
+  final key = mock.provider;
+  if (excluded.contains(key)) return '$key is excluded by --exclude.';
+  final effective = _durableHiddenProfile(profile);
+  if (effective == null || effective.allows(mock)) return null;
+  if ((profile == null || profile.name == defaultProfileName) &&
+      hiddenTargetsQuota(effective.hiddenProviders, mock)) {
+    return '$key is hidden. Run quotabot unhide $key to include it.';
+  }
+  return '$key is filtered by profile "${effective.name}".';
+}
+
 void _printSimulationNoticeIfNeeded() {
   if (!_simulationNoticePending) return;
   _simulationNoticePending = false;
   _printSimulationNotice();
+  if (_simulationFilterNotice != null) _helpLine(_simulationFilterNotice);
 }
 
 Future<void> main(List<String> rawArgs) async {
@@ -433,6 +456,7 @@ Future<void> main(List<String> rawArgs) async {
 }
 
 Future<void> _runMain(List<String> rawArgs) async {
+  _simulationFilterNotice = null;
   final args = _normalizeArgs(rawArgs);
   final optionTerminator = args.indexOf('--');
   final flags = <String>{};
@@ -565,7 +589,9 @@ Future<void> _runMain(List<String> rawArgs) async {
     }
     excludedProviders = exclusionSelection.providers;
   }
-  _simulationNoticePending = _usingSimulation && !wantsJson;
+  _simulationFilterNotice = _mockFilterNotice(
+      simulationSelection.snapshot?.single, profile, excludedProviders);
+  _simulationNoticePending = _usingSimulation && !wantsJson && cmd != 'json';
 
   switch (cmd) {
     case 'activity':
@@ -3683,8 +3709,8 @@ Future<void> _check(
   final targetAdapter = _providerAdapterForName(name);
   final rawKey = name.trim().toLowerCase();
   final key = targetAdapter?.id ?? normalizeProviderId(name) ?? rawKey;
-  final allowedAdapterIds =
-      _adapterIdsForScope(_durableHiddenProfile(profile), excludedProviders);
+  final effective = _durableHiddenProfile(profile);
+  final allowedAdapterIds = _adapterIdsForScope(effective, excludedProviders);
   final targetAdapterIds = {
     if (targetAdapter != null && allowedAdapterIds.contains(targetAdapter.id))
       targetAdapter.id,
@@ -3713,6 +3739,10 @@ Future<void> _check(
     final hiddenByFilter = (targetAdapter != null &&
             !allowedAdapterIds.contains(targetAdapter.id)) ||
         (unfilteredMatches.isNotEmpty && matches.isEmpty);
+    final durablyHidden = hiddenByFilter &&
+        (profile == null || profile.name == defaultProfileName) &&
+        !excludedProviders.contains(key) &&
+        (effective?.hiddenProviders.contains(key) ?? false);
     final unavailableKnownProvider = targetAdapter != null &&
         !hiddenByFilter &&
         account == null &&
@@ -3735,6 +3765,8 @@ Future<void> _check(
         'snapshot_source': _usingSimulation ? 'simulation' : 'live',
         'runtime_access': read.runtimeAccess.toJson(),
       }));
+    } else if (durablyHidden) {
+      stderr.writeln('provider "$key" is hidden; run quotabot unhide $key');
     } else if (hiddenByFilter) {
       stderr.writeln(
         'provider "$name" is hidden by the current --exclude or profile '
@@ -3868,8 +3900,8 @@ Future<void> _check(
         '${_providerDriftEvidenceSummary(q)}',
       ),
     );
-  } else if (q.stale && q.error?.isNotEmpty == true) {
-    final evidence = q.hasWindows
+  } else if (!verification.liveReadSucceeded && q.error?.isNotEmpty == true) {
+    final evidence = q.stale && q.hasWindows
         ? 'showing last-known quota'
         : 'no current quota is available';
     _helpLine(

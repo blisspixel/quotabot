@@ -347,6 +347,10 @@ code, responses, credentials, or exception messages.
 
 ## Single-provider answers
 
+CLI simulations whose single provider is filtered include an optional
+`simulation_notice` in versioned JSON output. The notice names the filter
+or the command to restore a durably hidden provider.
+
 `quotabot check <provider> --json` and MCP `check_provider_availability` emit
 `quotabot.check.v1`: `schema`, `as_of`, `provider`, then either `found: false`
 (CLI, with `reason` set to `filtered`, `account_not_found`,
