@@ -273,6 +273,12 @@ collection, routing, MCP and analytics history. The explicit
 on provider date labels using the file-backed Codex account login. Keep its
 account-wide series separate from machine activity.
 
+Source after 0.11.20 adds `quotabot omarchy-accounts [--json] [--show-aliases]`
+for saved Claude, Codex and Grok multi-account windows on Linux. Per-row
+limits time governs the display. Slots and optional local aliases belong to the
+saved summary. They cannot select credentials, establish remaining headroom
+for routing, or attribute local token history to an account.
+
 ## The routing contract
 
 Optional `request_admission` is distinct from measured quota. `denied` and

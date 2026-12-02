@@ -4,6 +4,13 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+## 0.11.21 - 2026-12-02
+
+- `quotabot omarchy-accounts` inspects saved Claude, Codex and Grok account
+  windows on Linux. It shows selection at capture, used percentage and reset.
+  Stale, expired and ambiguous windows have no displayed balance. Local aliases
+  are opt-in. The command reads aggregate metadata and leaves routing alone.
+
 - The MCP CLI advertises compact output schemas by default. Use
   `--full-schemas` for detailed discovery. Calls retain full validation,
   structured results and JSON text in both modes.

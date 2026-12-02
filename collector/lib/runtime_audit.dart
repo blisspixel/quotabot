@@ -540,7 +540,7 @@ List<RuntimeAccessRecord> _sharedReads(
     if (operatingSystem == 'linux')
       if (activityStateRoot(env) case final String root)
         _file(join(root, 'omarchy/agents/usage/<collector>.json'),
-            'fixed Omarchy summary records for the explicit activity command'),
+            'fixed Omarchy summary records for activity and omarchy-accounts'),
     ..._localHardwareAccess(env, operatingSystem),
   ];
 }

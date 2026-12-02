@@ -98,6 +98,8 @@ void main() {
         await ready.future.timeout(const Duration(seconds: 15));
         child.stdin.writeln('synthetic');
         await child.stdin.flush();
+        // The closed control owns both ends of this synthetic pipe.
+        if (!active) await child.stdin.close();
         await returned.future.timeout(const Duration(seconds: 10));
         await expectLater(
             child.exitCode.timeout(const Duration(milliseconds: 200)),

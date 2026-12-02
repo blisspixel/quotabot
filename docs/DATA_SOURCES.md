@@ -1036,3 +1036,10 @@ Disconnect markers contain no credentials or account identifiers.
 Agnostic tools (Aider, Cline, etc.) typically use your existing API keys
 (Codex, Claude, etc.) so their usage is covered by the underlying provider
 adapters already present. Detection reports them as using tracked providers.
+
+
+The explicit `omarchy-accounts` command uses the same bounded saved summary
+reader as `activity`. It reads only Claude, Codex and Grok aggregate files.
+The nested account row provides the limits time. Neither the top-level
+active account duplicate nor the file modification time supplies a separate
+observation. [Account provenance and upstream sources](research/2026-12-01-omarchy-activity.md#how-account-tracking-works).

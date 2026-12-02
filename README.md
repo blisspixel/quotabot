@@ -11,6 +11,7 @@ models, loaded state, context, and available hardware evidence, so you can use
 on-device capacity directly or fall back when subscription caps are low.
 
 > **Current stable:** 0.11.20. quotabot remains under active 0.x development.
+> **Pending publication:** 0.11.21.
 > **Next:** installed harness proof, idle-machine account freshness, a positive
 > on-device producer, and a supported Claude quota integration remain open.
 > Native signing proceeds alongside product development and remains a 1.0
@@ -221,7 +222,8 @@ prompts, sessions, plan windows and account controls. The separate
 freshness and the next recommended route, including local runtimes. It
 ships in the Linux CLI archive. Native panel compatibility was originally
 targeted at 4.0.4; the 4.5 archive check verifies the packaged files.
-In source after 0.11.20, `quotabot activity` also shows reported tokens today
+In source after 0.11.20, `quotabot omarchy-accounts` inspects recent general
+quota windows for saved Omarchy accounts. `quotabot activity` also shows reported tokens today
 and over seven local dates from existing Omarchy summaries. Use
 `quotabot activity --json` for dated counts and coverage. Independently,
 `quotabot activity --codex-account` shows the Codex account's provider-dated
