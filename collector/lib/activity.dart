@@ -217,7 +217,7 @@ class ActivityReport {
             '${row.accountProbeStale ? "  account probe stale" : ""}';
       }
     }
-    yield 'Includes ${rows.length} reporting sources. Record times reflect summary writes.';
+    yield 'Includes ${rows.length} reporting ${rows.length == 1 ? 'source' : 'sources'}. Record times reflect summary writes.';
     yield 'Zero means no tokens reported for that date. Coverage can be incomplete.';
   }
 }

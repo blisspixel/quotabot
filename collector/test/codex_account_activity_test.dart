@@ -219,8 +219,14 @@ void main() {
             requests++;
             return http.Response('', 429, headers: {'retry-after': '120'});
           }));
-      expect((await reader.readAccountActivity()).state, 'unavailable');
-      expect((await reader.readAccountActivity()).state, 'deferred');
+      final first = await reader.readAccountActivity();
+      expect(first.state, 'unavailable');
+      expect(first.reason, 'http_429');
+      final deferred = await reader.readAccountActivity();
+      expect(deferred.state, 'deferred');
+      expect(deferred.reason, 'rate_limited');
+      expect(deferred.retryAfterSeconds, greaterThan(0));
+      expect(deferred.lines.join(' '), contains('Retry in'));
       expect(requests, 1);
     });
 

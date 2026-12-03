@@ -877,6 +877,11 @@ diagnostics are omitted. The report has no quota, spend or admission fields.
 
 ## `quotabot.account_activity.v1` (0.11.21)
 
+From 0.11.22 failed and deferred reads may add a bounded `reason` and
+`retry_after_seconds` when the provider or local read gate supplies a delay.
+The update error envelope also accepts an optional `retry_after_seconds`
+on a rate-limited GitHub release lookup.
+
 `activity --codex-account --json` returns `source: codex_account_profile`,
 `scope: account`, `date_basis: provider_date`, `timezone: null`,
 `generated_at` in UTC, and optional provider `stats_as_of`. On a successful

@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import 'util.dart' show retryAfterSeconds;
+
 const quotabotUpdateSchema = 'quotabot.update.v1';
 const quotabotReleaseRepository = 'blisspixel/quotabot';
 const _maxReleaseResponseBytes = 512 * 1024;
@@ -120,7 +122,9 @@ final class QuotabotUpdateCheck {
 final class QuotabotUpdateException implements Exception {
   final String message;
 
-  const QuotabotUpdateException(this.message);
+  final int? retryAfter;
+
+  const QuotabotUpdateException(this.message, {this.retryAfter});
 
   @override
   String toString() => message;
@@ -151,6 +155,26 @@ Future<({Object? decoded, int bytes})> _readReleaseDocument({
   if (response.statusCode != 200) {
     final subscription = response.stream.listen((_) {});
     await subscription.cancel();
+    if (response.statusCode == 429 ||
+        response.statusCode == 403 &&
+            (response.headers['x-ratelimit-remaining'] == '0' ||
+                response.headers.containsKey('retry-after'))) {
+      final now = DateTime.now();
+      final epoch = now.millisecondsSinceEpoch ~/ 1000;
+      final reset = int.tryParse(response.headers['x-ratelimit-reset'] ?? '');
+      final wait =
+          retryAfterSeconds(response.headers['retry-after'], now: epoch) ??
+              (reset == null ? null : reset - epoch);
+      final seconds =
+          wait != null && wait >= 0 && wait <= 7 * 86400 ? wait : null;
+      final when = seconds == null
+          ? 'later'
+          : 'at ${now.add(Duration(seconds: seconds)).toIso8601String().substring(0, 16).replaceFirst('T', ' ')} local time';
+      throw QuotabotUpdateException(
+        'GitHub release discovery is rate limited. Try again $when or rerun the README installer.',
+        retryAfter: seconds,
+      );
+    }
     if (response.statusCode == 404 && notFoundMessage != null) {
       throw QuotabotUpdateException(notFoundMessage);
     }

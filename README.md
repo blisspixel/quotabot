@@ -11,6 +11,7 @@ models, loaded state, context, and available hardware evidence, so you can use
 on-device capacity directly or fall back when subscription caps are low.
 
 > **Current stable:** 0.11.21. quotabot remains under active 0.x development.
+> **Pending publication:** 0.11.22.
 > **Next:** installed harness proof, idle-machine account freshness, a positive
 > on-device producer, and a supported Claude quota integration remain open.
 > Native signing proceeds alongside product development and remains a 1.0
@@ -112,6 +113,9 @@ rollback, and uninstall, use the [setup guide](docs/SETUP.md).
 | Goal | Command |
 |---|---|
 | Show the full quota snapshot | `quotabot` or `quotabot --json` |
+| See reported tokens today and over seven local dates | `quotabot activity` |
+| See Codex account tokens by provider date | `quotabot activity --codex-account` |
+| Inspect saved Omarchy account windows | `quotabot omarchy-accounts` |
 | Check one provider | `quotabot check claude` |
 | Recommend an account with usable quota | `quotabot suggest` |
 | Prefer a local runtime | `quotabot suggest --local-first` |
@@ -166,6 +170,9 @@ behavior, and limitations are in [Data sources](docs/DATA_SOURCES.md);
 provider-owned cross-checks are in [Provider CLIs](docs/PROVIDER_CLIS.md).
 
 ## Desktop app
+
+Outside testers can run the two-question activity trial in the 0.11.22 Linux
+desktop bundle. [Participant instructions](docs/ACTIVITY-TRIAL.md)
 
 Portable desktop bundles are published for Windows, macOS, and Linux alongside
 the CLI. The app is optional. Each local runtime's **Models** control opens its

@@ -1,8 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-
-import '../tool/activity_study.dart';
+import 'package:quotabot/activity_study.dart';
 
 void main() {
   test('study fixtures retain the CLI dates, coverage and separate scopes', () {

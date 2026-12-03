@@ -116,6 +116,19 @@ void main() {
     }
   }
 
+  test('first-run guidance honors a request exclusion', () async {
+    final result =
+        await invoke(false, ['suggest', '--exclude=claude', '--no-color']);
+    expectExitCode(result, 0);
+    expect(result.stdout, contains('no quota read yet; quotabot login codex'));
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('an absent Grok row offers its supported login', () async {
+    final result = await invoke(false, ['check', 'grok', '--no-color']);
+    expectExitCode(result, 69);
+    expect(result.stdout, contains('quotabot login grok'));
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
   test('first-run local route explains absent subscriptions in text and JSON',
       () async {
     final text = await invoke(true, ['suggest', '--no-color']);
@@ -145,6 +158,7 @@ void main() {
     for (final id in ['claude', 'codex']) {
       final row = rows.singleWhere((q) => q['provider'] == id);
       expect(row['read_state'], 'sign-in needed');
+      expect(row['next_step'], contains('quotabot login ${row['provider']}'));
       expect(row['ok'], isFalse);
       expect(row['windows'], isEmpty);
     }
