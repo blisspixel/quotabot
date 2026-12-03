@@ -119,7 +119,9 @@ time to answer both questions. The [Linux study and current source checks](docs/
 cover the proposed layout, Omarchy 4.6 RC3, portable provider dates and the
 fitr evidence contract. Keyboard trials passed at 100%, 150% and 200% text.
 Collect first-use human times before deciding on a production desktop view.
-Recheck the Omarchy panel focus observation under Hyprland. Same-period model totals need their own safe source.
+The published Omarchy widget also dismissed on Escape in four nested Hyprland
+trials at 100% and 150%. A physical-keyboard check remains open.
+Same-period model totals need their own safe source.
 A cross-device leaderboard, account autoswitching and a general spend ledger
 stay outside this work.
 

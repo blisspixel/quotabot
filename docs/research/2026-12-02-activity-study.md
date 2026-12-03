@@ -57,10 +57,16 @@ count and reported zero remained legible. The result screen scored both
 answers correctly on each run. Scripted timings include automation waits
 and supply no human first-answer measurements.
 
-The earlier [Omarchy panel run](https://github.com/blisspixel/quotabot/issues/245)
-exercised the shipped panel on an isolated Wayland display. A physical
-Hyprland keyboard observation for its 150% Escape behavior and human
-times for this desktop layout are outstanding.
+The earlier [Sway test of the released panel](https://github.com/blisspixel/quotabot/issues/245#issuecomment-7333977636)
+left it open after Escape at 150%. On December 2 the 0.11.21 widget ran
+on a separate 1280 x 720 virtual output owned by nested Hyprland 0.56.2-4.
+It used Omarchy 4.5.0-3's installed KeyboardPanel and bar facade, a synthetic
+display record and a virtual keyboard attached before each open. A separate
+window received Escape at each scale. At Qt scales 100% and 150%, Escape
+dismissed the widget twice at each scale. Its open state and screen captures
+agreed, with the percentage still visible in the bar. Physical keyboard
+behavior and first-use human times for the desktop trial remain unmeasured.
+[Hyprland results](https://github.com/blisspixel/quotabot/issues/245#issuecomment-7362680631).
 
 ### Run a first-use session
 
