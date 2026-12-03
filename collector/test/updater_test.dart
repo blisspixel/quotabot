@@ -320,13 +320,21 @@ void main() {
               .having((e) => e.message, 'hint', contains('README installer'))));
     });
 
+    test('a plain GitHub 403 keeps the generic HTTP error', () async {
+      await expectLater(
+          checkForQuotabotUpdate(
+            currentVersion: '0.11.21',
+            channel: UpdateChannel.stable,
+            client: MockClient((_) async => http.Response('', 403)),
+          ),
+          throwsA(isA<QuotabotUpdateException>()
+              .having((e) => e.message, 'message', contains('HTTP 403'))
+              .having((e) => e.retryAfter, 'retry seconds', isNull)));
+    });
+
     test('bounds status, structure, JSON, size, and timeout failures',
         () async {
       final cases = <({MockClient client, String message})>[
-        (
-          client: MockClient((_) async => http.Response('', 403)),
-          message: 'HTTP 403'
-        ),
         (
           client: MockClient((_) async => http.Response('', 503)),
           message: 'HTTP 503',
