@@ -10,20 +10,17 @@ and recommends where to send the next request. It also shows supported local
 models, loaded state, context, and available hardware evidence, so you can use
 on-device capacity directly or fall back when subscription caps are low.
 
-> **Current stable:** 0.11.21. quotabot remains under active 0.x development.
-> **Pending publication:** 0.11.22.
+> **Current stable:** 0.11.22. quotabot remains under active 0.x development.
 > **Next:** installed harness proof, idle-machine account freshness, a positive
 > on-device producer, and a supported Claude quota integration remain open.
 > Native signing proceeds alongside product development and remains a 1.0
 > release gate. See [roadmap Next](ROADMAP.md#next)
 > and the [documentation index](docs/README.md).
 
-The [October 11 quality review](docs/research/2026-10-11-next-quality-review.md)
-checks these priorities against current provider and runtime contracts. Version
-0.11.14 distinguishes absent subscription quota from measured low quota and
-reports doctor sign-in readiness without treating it as quota evidence. It
-includes the 0.11.13 bounded MCP stdio and owned Windows pipe cancellation
-while preserving legacy negotiation; modern protocol support retains a separate acceptance matrix.
+Use `quotabot suggest` to see which account can take the next request.
+Use `quotabot activity` to see how many tokens your sources reported today.
+Each total shows its coverage and scope. The [Omarchy feature comparison](docs/research/2026-12-01-omarchy-activity.md)
+explains how accounts, quota windows and activity counts are collected.
 
 Release notes state each artifact's Windows and macOS signing status. Current
 artifacts are unsigned; [signing readiness](docs/RELEASE-SIGNING.md) proceeds
@@ -260,19 +257,19 @@ adapter. The complete promises and verification methods are in
 
 ## Release and project status
 
-Version 0.11.21 adds daily and seven-day token reports, a separate Codex
-account report on provider dates and a Linux view of saved Omarchy account
-windows. It also explains hidden providers and failed quota checks, reduces
-the default MCP tool catalog and fixes Windows installer extraction.
-[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.11.21)
+Version 0.11.22 packages the two-question activity study in the Linux
+desktop download. Doctor and check give sign-in guidance on a fresh install,
+the next route honors provider exclusions, and account activity and rate-limited
+update checks explain available retry information.
+[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.11.22)
 
-The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/46908909937),
-[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/46922704405), and
-[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/46940339580).
+The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/47132773459),
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/47144722355), and
+[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/47160431829).
 The immutable fourteen-asset set contains four CLI and three desktop
 archive/checksum pairs. Publication verified exact workflow provenance and
 fresh downloads. Unpinned Latest smoke covers clean install, upgrade from
-0.11.20, persistent state, source setup, and stable-channel resolution on
+0.11.21, persistent state, source setup, and stable-channel resolution on
 Windows, macOS, and Linux. Desktop checks verify Windows/Linux startup and
 the installed macOS bundle.
 

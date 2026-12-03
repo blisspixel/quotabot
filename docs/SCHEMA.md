@@ -866,6 +866,12 @@ For example, Cursor can fill today's date with zero when its daily stats
 RPC fails independently of the limit probe. `account_probe_stale: true`
 flags an account row whose limit probe has stale or missing freshness.
 
+For Omarchy 4.5 summaries, Cursor and Fireworks declare `scope: "account"`.
+OpenRouter can supply either account or device activity. Other supported
+producers report device activity, which quotabot labels `machine`. A scope
+that conflicts with the producer is an `invalid_record`. The separate
+`activity --codex-account` command reads Codex's account profile directly.
+
 `excluded` maps recognized IDs to `missing`, `no_activity_evidence`,
 `previous_day`, `incomplete_week`, `invalid_record`, `oversize` or
 `unreadable`. A zero-only week needs positive evidence of retained token
