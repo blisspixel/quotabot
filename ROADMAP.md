@@ -1,6 +1,6 @@
 # Roadmap
 
-Updated 2026-12-02. This file is the forward plan. It records brief shipped
+Updated 2026-12-03. This file is the forward plan. It records brief shipped
 prerequisites only where remaining work depends on them; full shipped work
 belongs in [CHANGELOG.md](CHANGELOG.md), implementation detail belongs in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the product reasoning behind
@@ -94,9 +94,9 @@ by being correct, quiet, and predictable, not by being large.
 
 ### December release waves
 
-The 0.11.22 wave packages the fixture-only desktop trial for an outside
+The [0.11.22 release](#release-evidence-for-01122) packages the fixture-only desktop trial for an outside
 tester and addresses the five issues from the [0.11.21 Linux playtest](https://github.com/blisspixel/quotabot/issues/258).
-Record first exposure, input method and results in #245. Outside-agent
+The [first-use guide](docs/ACTIVITY-TRIAL.md) opens the study from the Linux archive. Record first exposure, input method and results in [#245](https://github.com/blisspixel/quotabot/issues/245). Outside-agent
 observations and human first-use times are distinct evidence.
 
 1. Completed the four [Linux playtest fixes](https://github.com/blisspixel/quotabot/issues/236) for failed quota reads, hidden targets, filtered simulations and MCP capability descriptions.
@@ -256,6 +256,17 @@ context, Lemonade composite exclusions, metadata deadlines and response bounds,
 and draft publication handling. These reproducible fixes do not supply native LM Link,
 forwarded-endpoint, idle-machine, or real-account proof. The second-round record
 is in the existing [code-quality review](docs/research/2026-09-30-code-quality.md#second-round-against-0117).
+
+<a id="release-evidence-for-01122"></a>
+
+[Version 0.11.22](https://github.com/blisspixel/quotabot/releases/tag/v0.11.22),
+desktop build 77, shipped from `7fda7b0b6b4ec121f60f2136a706ccfae470b0cd`. All fourteen immutable assets passed
+checksum and provenance verification. Published installations and upgrades from
+0.11.21 passed on Linux, macOS and Windows. The downloaded Linux desktop study
+also passed keyboard trials at normal and double text size.
+[Main CI](https://github.com/blisspixel/quotabot/actions/runs/47132773459),
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/47144722355) and
+[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/47160431829).
 
 <a id="release-evidence-for-01121"></a>
 
@@ -708,7 +719,7 @@ plan semantics remain uneven.
 
 ## Current state
 
-The current line, **0.11.21**, is the stable release version and includes the
+The current line, **0.11.22**, is the stable release version and includes the
 shipped hardening recorded in [CHANGELOG](CHANGELOG.md); [Next](#next) owns
 remaining work. The stable line contains the implemented core of the first three
 milestones below: the truthful substrate (0.6), one
@@ -747,16 +758,16 @@ milestone sections below.
 
 | Gate | State | Current evidence | What remains |
 |---|---|---|---|
-| Core contracts and automated quality | Stable 0.11.21 | Analysis, coverage, schema, security, and release-policy gates are automated; the routing-fallback, partial-cache, exact-identity, profile-isolation, Latest-release, and install-lifecycle regressions are covered; the 0.11.20 immutable release and unpinned three-OS Latest smoke passed; earlier live RC-to-stable evidence remains historical | Keep the current stable line green and resolve any new reproducible defect before signing activation |
-| Integration trust boundary | Stable 0.11.21 baseline | Loopback, exact-server authentication before bearer disclosure, pseudonymous unauthenticated account labels, request-body deadlines, bounded MCP requests and sessions, proxy-independent Python MCP transport, exact idempotency, LiteLLM reservation behavior, and reviewed optional dependency locks are enforced and tested | Keep packaged guidance and live integration smoke current while field testing continues |
+| Core contracts and automated quality | Stable 0.11.22 | Analysis, coverage, schema, security, and release-policy gates are automated; the routing-fallback, partial-cache, exact-identity, profile-isolation, Latest-release, and install-lifecycle regressions are covered; the 0.11.22 immutable release and unpinned three-OS Latest smoke passed; earlier live RC-to-stable evidence remains historical | Keep the current stable line green and resolve any new reproducible defect before signing activation |
+| Integration trust boundary | Stable 0.11.22 baseline | Loopback, exact-server authentication before bearer disclosure, pseudonymous unauthenticated account labels, request-body deadlines, bounded MCP requests and sessions, proxy-independent Python MCP transport, exact idempotency, LiteLLM reservation behavior, and reviewed optional dependency locks are enforced and tested | Keep packaged guidance and live integration smoke current while field testing continues |
 | Provider truth and drift handling | Partial | Drift fails closed; the existing Claude flow has technical live evidence, while current credential-policy compatibility is unresolved; token parsing, account cleanup, disconnect, parser, and cache provenance have deterministic coverage | Establish a supported Claude metadata path before further grant work; validate idle refresh through permitted paths, current Fable entitlement, Windows evidence, and remaining provider response shapes |
 | Native provider evidence | Partial | Windows has reported evidence; WSL covers truthful Linux failure behavior | Link dated Windows evidence and verify natural states on native macOS and Linux |
 | Provider-ID cache continuity | Stable 0.10.1 | The bounded coordinator, exact role validation, mixed-version locks, durable prepared receipts, crash recovery, branch-conflict quarantine, and empty shipped alias map passed [ordinary hosted CI](https://github.com/blisspixel/quotabot/actions/runs/33542805801), the immutable [candidate release](https://github.com/blisspixel/quotabot/releases/tag/v0.10.1-rc.1), and the complete [three-OS lifecycle](https://github.com/blisspixel/quotabot/actions/runs/33562140830) | Add an alias only for a real provider rename and retain the same fail-closed migration evidence when one exists |
-| Installation and update | Stable 0.11.21 | The immutable stable release, unpinned GitHub Latest smoke, three-OS stable-channel, clean install, prior-stable upgrade, persistence, source-setup, desktop installation, Windows/Linux startup, and macOS bundle checks passed; earlier releases retain a historical live RC-to-stable update record | Repeat the complete path on the signed rehearsal and frozen 1.0 candidate |
+| Installation and update | Stable 0.11.22 | The immutable stable release, unpinned GitHub Latest smoke, three-OS stable-channel, clean install, prior-stable upgrade, persistence, source-setup, desktop installation, Windows/Linux startup, and macOS bundle checks passed; earlier releases retain a historical live RC-to-stable update record | Repeat the complete path on the signed rehearsal and frozen 1.0 candidate |
 | Native signing | Repository-ready; inactive | Exact Windows PE and macOS Mach-O inventories and deltas, isolated signer jobs, protected nonpublishing rehearsal workflows, reviewed `main` and `v*` environment policies, deterministic policy and failure tests, credential-free packaging, bounded receipts, and exact draft-asset re-verification are implemented for CLI and desktop; current published artifacts remain unsigned | Provision both owner identities and the exact protected-environment values and secrets, pass native protected rehearsals, activate both modes, and retain one signed 0.x lifecycle record |
 | First-run and recommendation comprehension | Ready for evidence | `doctor`, desktop, `suggest`, and `top` share one explanation and decision receipt | Prove on native hosts that a new user understands the route, reason, evidence, spend class, and fallback |
 | Accessibility and operator diagnostics | Partial | Automated scaling, labels, targets, contrast, failure-state, and support-safe diagnostic coverage exists | Complete native keyboard and screen-reader smoke and verify every critical failure is actionable |
-| Release rehearsal | Stable 0.11.21 baseline complete | The stable release completed the tag, exact 14-asset set, checksum, provenance, fresh download, install, upgrade, state, exact self-update, source setup, immutable publication, unpinned Latest acquisition, and installed stable-channel assertion | Run a signed 0.x rehearsal, then repeat on the frozen 1.0 candidate with interactive provider and accessibility evidence |
+| Release rehearsal | Stable 0.11.22 baseline complete | The stable release completed the tag, exact 14-asset set, checksum, provenance, fresh download, install, upgrade, state, exact self-update, source setup, immutable publication, unpinned Latest acquisition, and installed stable-channel assertion | Run a signed 0.x rehearsal, then repeat on the frozen 1.0 candidate with interactive provider and accessibility evidence |
 
 Version numbers are not project phases. The logical 0.6 through 0.8 milestones
 shipped together in 0.8.0, and 0.9.0 followed. Use patches on the current stable

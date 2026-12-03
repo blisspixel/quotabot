@@ -33,7 +33,7 @@ instruction. Product use of the CLI and MCP surface is the rest of this guide.
 
 ## Project status
 
-The current verified stable release is 0.11.21. Callers should treat a snapshot
+The current verified stable release is 0.11.22. Callers should treat a snapshot
 with `drift_reason` as non-routable, keep measured percentages visible on
 admission denials, and use only the shipped policies `balanced`, `local_first`,
 and opt-in `quota_stretch`. Credit-backed balances still require typed-pool and
@@ -97,7 +97,7 @@ end users who just want the prebuilt CLI, the one-line installers in the README
 download a release binary instead. Build details and prerequisites:
 [docs/BUILDING.md](docs/BUILDING.md).
 
-Version 0.11.22 source adds optional bounded failure reasons and retry delays
+Version 0.11.22 adds optional bounded failure reasons and retry delays
 to the Codex account activity view and retry guidance for rate-limited updates.
 The Linux desktop first-use trial uses synthetic fixture data.
 
