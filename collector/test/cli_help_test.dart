@@ -415,7 +415,7 @@ void main() {
     expectExitCode(open, 0);
     expect(
       open.stdout as String,
-      contains('no quota read yet; quotabot login claude'),
+      contains('no quota read yet; quotabot login codex'),
     );
 
     final account = await runCli([
@@ -441,9 +441,9 @@ void main() {
         stillAccount.stdout as String, contains('claude|someone@example.com'));
     final accountFleet = await runCli([
       'suggest',
-      '--mock-provider=claude',
+      '--mock-provider=codex',
       '--state=healthy',
-      '--exclude=claude',
+      '--exclude=codex',
     ]);
     expect(
       accountFleet.stdout as String,

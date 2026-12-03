@@ -30,6 +30,7 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'activity_study.dart';
 import 'chrome_controls.dart';
 import 'demo.dart';
 import 'desktop_analytics.dart';
@@ -341,7 +342,11 @@ final SingleInstanceGuard _singleInstance =
     ? SingleInstanceGuard.ephemeral()
     : SingleInstanceGuard();
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
+  if (args.isNotEmpty && args.first == '--activity-study') {
+    runActivityStudy(args.skip(1).toList());
+    return;
+  }
   WidgetsFlutterBinding.ensureInitialized();
   await loadBundledThemeAssets(rootBundle.loadString);
   await windowManager.ensureInitialized();

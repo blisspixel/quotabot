@@ -4,6 +4,18 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+## 0.11.22 - 2026-12-03
+
+- The Linux desktop archive opens a fixture-only first-use study with
+  `./quotabot --activity-study`. It needs no subscription or source checkout.
+  [Outside tester instructions](https://github.com/blisspixel/quotabot/blob/v0.11.22/docs/ACTIVITY-TRIAL.md)
+- Doctor JSON supplies structured help on first-run sign-in rows. Empty-fleet
+  guidance honors exclusions and profile filters. Missing Grok and Antigravity
+  quota rows name the available login command.
+- Codex account activity reports bounded failure reasons and retry delays when
+  known. A rate-limited GitHub update check gives retry and installer guidance.
+  Activity and saved account summaries use singular labels for single items.
+
 - The optional TypeScript MCP example resolves cross-spawn 7.1.2 for the
   Windows batch-file advisory and its follow-up compatibility fixes.
 

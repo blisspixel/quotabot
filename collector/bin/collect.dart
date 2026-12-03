@@ -44,7 +44,7 @@ import 'package:quotabot_collector/webhook.dart';
 /// Live reads may contact provider metadata endpoints and refresh bounded local
 /// state.
 
-const _version = '0.11.21';
+const _version = '0.11.22';
 
 /// Documented, stable CLI exit codes a shell or agent can branch on:
 /// 0 success; 64 usage error (bad arguments or an unknown provider); 65 a
@@ -367,6 +367,16 @@ Future<_VerifiedRead> _collectProfiledForVerify(
     collected.runtimeAccess,
     unfilteredResults: collected.providers,
   );
+}
+
+Set<String> _routeHintHiddenTargets(
+    QuotaProfile? requested, Set<String> excluded) {
+  final allowed =
+      _adapterIdsForScope(_durableHiddenProfile(requested), excluded);
+  return {
+    for (final entry in kProviderAdapterRegistry)
+      if (!allowed.contains(entry.id)) entry.id
+  };
 }
 
 Set<String> _adapterIdsForScope(
@@ -787,7 +797,7 @@ Future<void> _runMain(List<String> rawArgs) async {
             : _printSuggest(
                 s,
                 hiddenTargets:
-                    profile?.hiddenProviders ?? loadDurableHiddenTargets(),
+                    _routeHintHiddenTargets(profile, excludedProviders),
               );
       }
       return;
@@ -922,8 +932,7 @@ Future<void> _runMain(List<String> rawArgs) async {
             results,
             preferenceOrder: profile?.preferenceOrder ?? const [],
             analyticsIncidentInventory: incidentInventory,
-            hiddenTargets:
-                profile?.hiddenProviders ?? loadDurableHiddenTargets(),
+            hiddenTargets: _routeHintHiddenTargets(profile, excludedProviders),
           );
     return;
   }
@@ -1062,7 +1071,7 @@ Future<void> _runUpdate(Set<String> flags, bool wantsJson) async {
       stdout.writeln('Run "quotabot doctor" to verify provider readiness.');
     }
   } on QuotabotUpdateException catch (error) {
-    _printUpdateError(wantsJson, error.message);
+    _printUpdateError(wantsJson, error.message, retryAfter: error.retryAfter);
   } on ProcessException {
     _printUpdateError(wantsJson, 'the packaged installer could not be started');
   } on TimeoutException {
@@ -1070,13 +1079,14 @@ Future<void> _runUpdate(Set<String> flags, bool wantsJson) async {
   }
 }
 
-void _printUpdateError(bool wantsJson, String message) {
+void _printUpdateError(bool wantsJson, String message, {int? retryAfter}) {
   if (wantsJson) {
     stdout.writeln(
       _jsonPretty({
         'schema': quotabotUpdateSchema,
         'ok': false,
         'error': message,
+        if (retryAfter != null) 'retry_after_seconds': retryAfter,
       }),
     );
   } else {
@@ -2459,9 +2469,7 @@ Future<void> _runTop(
     sort = parsed;
   }
 
-  final durableHidden = <String>{
-    ...(profile?.hiddenProviders ?? loadDurableHiddenTargets()),
-  };
+  final routeHintHidden = _routeHintHiddenTargets(profile, excludedProviders);
 
   if (!stdout.hasTerminal) {
     final data =
@@ -2483,7 +2491,7 @@ Future<void> _runTop(
       applyPalette: applyPalette,
       updated: _usingSimulation ? 'SIMULATION' : '',
       sort: sort == TopSort.defaultOrder ? '' : sort.label,
-      hiddenTargets: durableHidden,
+      hiddenTargets: routeHintHidden,
     );
     stdout.writeln(lines.join('\n'));
     if (!anyProviderUsable(data, now)) exitCode = _exitUnavailable;
@@ -2557,7 +2565,7 @@ Future<void> _runTop(
         width: _termCols(),
         color: color,
         clock: _clock(),
-        hiddenTargets: {...durableHidden, ...hidden},
+        hiddenTargets: {...routeHintHidden, ...hidden},
         depth: depth,
         palette: palette,
         applyPalette: applyPalette,
@@ -3799,8 +3807,12 @@ Future<void> _check(
     } else if (unavailableKnownProvider) {
       _helpLine(
         '${style.bold(targetAdapter.displayName)}: ${style.red('unavailable')} '
-        '${style.dim('(adapter returned no current row)')}',
+        '${style.dim(_loginProviders.contains(targetAdapter.id) ? '(no current quota observation)' : '(adapter returned no current row)')}',
       );
+      if (_loginProviders.contains(targetAdapter.id)) {
+        _helpLine(
+            '  To connect this provider, run: quotabot login ${targetAdapter.id}');
+      }
     } else if (targetAdapter != null) {
       stderr.writeln('provider "$name" returned no row in the current view');
     } else {
@@ -5749,11 +5761,12 @@ String _hourLabel(int hour24) {
   return '$h$ampm';
 }
 
+const _loginProviders = {'grok', 'antigravity', 'claude', 'codex'};
+
 /// A next-step suggestion for a provider row, or null when none applies.
 /// Turns the status table into a guided setup: cached providers that support a
 /// login are pointed at it; providers with no data are pointed at their app.
 String? doctorRecoveryHint(ProviderQuota q, String state) {
-  const canLogin = {'grok', 'antigravity', 'claude', 'codex'};
   if (state == 'PROVIDER DRIFT') {
     return 'run: quotabot verify  (${_providerDriftEvidenceSummary(q)})';
   }
@@ -5770,16 +5783,17 @@ String? doctorRecoveryHint(ProviderQuota q, String state) {
       q.pipeHealth != providerPipeHealthThrottled &&
       q.pipeHealth != providerPipeHealthDegraded) {
     final error = q.error ?? '';
-    if (canLogin.contains(q.provider) &&
-        _looksLikeCredentialFailure(error) &&
-        !error.toLowerCase().contains('quotabot login')) {
+    if (_loginProviders.contains(q.provider) &&
+        (state == 'sign-in needed' ||
+            _looksLikeCredentialFailure(error) &&
+                !error.toLowerCase().contains('quotabot login'))) {
       return 'run: quotabot login ${q.provider} '
           '(adds a refreshable path; retry after signing in)';
     }
   }
   if (state == 'cached' && q.error?.isNotEmpty == true) {
     final error = q.error!;
-    if (canLogin.contains(q.provider) &&
+    if (_loginProviders.contains(q.provider) &&
         _looksLikeCredentialFailure(error) &&
         !error.toLowerCase().contains('quotabot login')) {
       return '$error; run: quotabot login ${q.provider} '
@@ -5787,7 +5801,7 @@ String? doctorRecoveryHint(ProviderQuota q, String state) {
     }
     return error;
   }
-  if (state == 'cached' && canLogin.contains(q.provider)) {
+  if (state == 'cached' && _loginProviders.contains(q.provider)) {
     return 'run: quotabot login ${q.provider}  '
         '(adds a refreshable path; retry after signing in)';
   }
@@ -5797,7 +5811,7 @@ String? doctorRecoveryHint(ProviderQuota q, String state) {
     if (q.provider == 'nvidia') {
       return 'set NVIDIA_API_KEY (or nvapi) to check free-trial access';
     }
-    if (canLogin.contains(q.provider)) {
+    if (_loginProviders.contains(q.provider)) {
       return 'open the ${q.displayName} app on this machine, '
           'or run: quotabot login ${q.provider}';
     }

@@ -97,6 +97,10 @@ end users who just want the prebuilt CLI, the one-line installers in the README
 download a release binary instead. Build details and prerequisites:
 [docs/BUILDING.md](docs/BUILDING.md).
 
+Version 0.11.22 source adds optional bounded failure reasons and retry delays
+to the Codex account activity view and retry guidance for rate-limited updates.
+The Linux desktop first-use trial uses synthetic fixture data.
+
 ## How to call it
 
 From version 0.11.11, successful provider-identified Claude captures are

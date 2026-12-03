@@ -83,7 +83,9 @@ class OmarchyAccountsReport {
         for (final window in row.windows) {
           yield '    ${window.label}: ${window.usedPercent.toStringAsFixed(1)}% used, resets ${window.resetsAt.toIso8601String()}';
         }
-        if (row.omitted > 0) yield '    ${row.omitted} windows omitted';
+        if (row.omitted > 0) {
+          yield '    ${row.omitted} ${row.omitted == 1 ? 'window' : 'windows'} omitted';
+        }
       }
     }
   }

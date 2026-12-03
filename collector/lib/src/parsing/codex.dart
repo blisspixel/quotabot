@@ -418,10 +418,15 @@ int? codexResetCredits(Map<String, dynamic>? resp) {
 class CodexAccountActivity {
   final String state;
   final String? statsAsOf;
+  final String? reason;
+  final int? retryAfterSeconds;
   final Map<String, int?> dates;
 
   const CodexAccountActivity(this.state,
-      {this.statsAsOf, this.dates = const {}});
+      {this.statsAsOf,
+      this.reason,
+      this.retryAfterSeconds,
+      this.dates = const {}});
 
   int? get week {
     if (dates.length != 7 ||
@@ -441,6 +446,8 @@ class CodexAccountActivity {
         'generated_at': fetchedAt.toUtc().toIso8601String(),
         'state': state,
         if (statsAsOf != null) 'stats_as_of': statsAsOf,
+        if (reason != null) 'reason': reason,
+        if (retryAfterSeconds != null) 'retry_after_seconds': retryAfterSeconds,
         'tokens_by_date': dates,
         'seven_day_tokens': week,
       };
@@ -453,7 +460,13 @@ class CodexAccountActivity {
         'no_account_login' =>
           'No supported file-backed Codex account login was found.',
         'auth_required' => 'The account login needs attention in Codex.',
-        'deferred' => 'The account read is temporarily deferred.',
+        'unavailable' || 'deferred' => [
+            state == 'deferred'
+                ? 'The account read is deferred.'
+                : 'Could not read account activity.',
+            if (reason != null) 'Reason: ${reason!.replaceAll('_', ' ')}.',
+            if (retryAfterSeconds != null) 'Retry in ${retryAfterSeconds}s.',
+          ].join(' '),
         'no_buckets' => 'The account service supplied no daily token counts.',
         _ => 'Daily activity is unavailable ($state).',
       };

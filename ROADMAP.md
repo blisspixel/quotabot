@@ -94,6 +94,11 @@ by being correct, quiet, and predictable, not by being large.
 
 ### December release waves
 
+The 0.11.22 wave packages the fixture-only desktop trial for an outside
+tester and addresses the five issues from the [0.11.21 Linux playtest](https://github.com/blisspixel/quotabot/issues/258).
+Record first exposure, input method and results in #245. Outside-agent
+observations and human first-use times are distinct evidence.
+
 1. Completed the four [Linux playtest fixes](https://github.com/blisspixel/quotabot/issues/236) for failed quota reads, hidden targets, filtered simulations and MCP capability descriptions.
 2. Shipped [compact MCP discovery](https://github.com/blisspixel/quotabot/issues/237) with complete call validation. The nine-tool legacy catalog measured 20,528 bytes and the modern catalog measured 20,312. [Measured local-model advice](https://github.com/blisspixel/quotabot/issues/238) needs a matching, versioned fitr export.
 3. Shipped `omarchy-accounts` for recent saved general windows. The [account comparison](docs/research/2026-12-01-omarchy-activity.md#how-account-tracking-works) covers provider identity, per-login probes, device activity and cross-device merging. The remaining portable account and desktop checks are listed below.

@@ -124,7 +124,10 @@ class CodexAdapter {
         if (response.statusCode != 200) {
           return (
             activity: CodexAccountActivity(
-                response.statusCode == 401 ? 'auth_required' : 'unavailable'),
+                response.statusCode == 401 ? 'auth_required' : 'unavailable',
+                reason: 'http_${response.statusCode}',
+                retryAfterSeconds:
+                    retryAfterSeconds(response.headers['retry-after'])),
             disposition: ProviderReadDisposition.httpFailure(
                 response.statusCode,
                 retryAfterSeconds:
@@ -155,7 +158,25 @@ class CodexAdapter {
         activity: CodexAccountActivity(
             reason.reason == ProviderReadDeferralReason.failed
                 ? 'unavailable'
-                : 'deferred'),
+                : 'deferred',
+            reason: switch (reason.reason) {
+              ProviderReadDeferralReason.busy => 'read_in_progress',
+              ProviderReadDeferralReason.storageUnavailable =>
+                'local_gate_unavailable',
+              _ => switch (reason.failure) {
+                  ProviderReadFailure.rateLimited => 'rate_limited',
+                  ProviderReadFailure.serviceUnavailable =>
+                    'service_unavailable',
+                  ProviderReadFailure.timedOut => 'request_timed_out',
+                  ProviderReadFailure.forbidden => 'access_denied',
+                  _ => reason.httpStatus != null
+                      ? 'http_${reason.httpStatus}'
+                      : reason.reason == ProviderReadDeferralReason.cooldown
+                          ? 'cooldown'
+                          : 'metadata_request_failed',
+                },
+            },
+            retryAfterSeconds: reason.retryAfterSeconds),
         disposition: const ProviderReadDisposition.completed()
       ),
     );

@@ -302,6 +302,36 @@ void main() {
       expect(check.target.tag, 'v0.9.9');
     });
 
+    test(
+        'exhausted GitHub rate limit carries a retry and stable installer hint',
+        () async {
+      final check = checkForQuotabotUpdate(
+        currentVersion: '0.11.21',
+        channel: UpdateChannel.stable,
+        client: MockClient((_) async => http.Response('', 403, headers: {
+              'x-ratelimit-remaining': '0',
+              'retry-after': '45',
+            })),
+      );
+      await expectLater(
+          check,
+          throwsA(isA<QuotabotUpdateException>()
+              .having((e) => e.retryAfter, 'retry seconds', 45)
+              .having((e) => e.message, 'hint', contains('README installer'))));
+    });
+
+    test('a plain GitHub 403 keeps the generic HTTP error', () async {
+      await expectLater(
+          checkForQuotabotUpdate(
+            currentVersion: '0.11.21',
+            channel: UpdateChannel.stable,
+            client: MockClient((_) async => http.Response('', 403)),
+          ),
+          throwsA(isA<QuotabotUpdateException>()
+              .having((e) => e.message, 'message', contains('HTTP 403'))
+              .having((e) => e.retryAfter, 'retry seconds', isNull)));
+    });
+
     test('bounds status, structure, JSON, size, and timeout failures',
         () async {
       final cases = <({MockClient client, String message})>[
