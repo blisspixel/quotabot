@@ -366,6 +366,24 @@ void main() {
       expect(sanitizeProviderQuota(q).models.single.cloudOffloaded, isTrue);
     });
 
+    test('sanitize preserves kvBytesPerToken on local models', () {
+      final q = ProviderQuota(
+        provider: 'ollama',
+        displayName: 'Ollama',
+        account: 'local',
+        asOf: 1000,
+        kind: ProviderQuotaKind.local,
+        models: const [
+          ModelInfo(
+            id: 'qwen3.5:27b',
+            local: true,
+            kvBytesPerToken: 65536,
+          ),
+        ],
+      );
+      expect(sanitizeProviderQuota(q).models.single.kvBytesPerToken, 65536);
+    });
+
     test('local hardware evidence round-trips and survives sanitization', () {
       const gib = 1024 * 1024 * 1024;
       final q = ProviderQuota(

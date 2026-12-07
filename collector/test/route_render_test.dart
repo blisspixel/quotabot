@@ -312,4 +312,48 @@ void main() {
     expect(glance.lines.join('\n'), contains('quotabot verify'));
     expect(glance.lines.join('\n'), isNot(contains('quotabot login')));
   });
+
+  test('loaded local route does not repeat loaded in fit summary', () {
+    const loadedLocal = RouteCandidate(
+      provider: 'ollama',
+      account: 'local',
+      plan: 'local',
+      source: null,
+      sourceClass: ProviderSourceClass.localRuntime,
+      isLocal: true,
+      asOf: 1000,
+      perMachine: true,
+      headroom: 100,
+      effectiveHeadroom: 100,
+      resetsAt: null,
+      stale: false,
+      available: true,
+      localModel: LocalRouteModelAdvice(
+        modelId: 'qwen2.5:14b',
+        localReadiness: 'loaded',
+        contextTokens: 32768,
+        hardwareFit: 'loaded',
+        minContextTokens: 32768,
+        meetsContextFloor: true,
+        reason: 'loaded model satisfies default context',
+      ),
+    );
+    final glance = humanRouteGlance(
+      const RouteSuggestion(
+        recommended: loadedLocal,
+        ranked: [loadedLocal],
+        reason: 'Local-first policy: use local ollama.',
+        decisionCode: RouteDecisionCode.localFirst,
+        usingLocalFallback: true,
+        fallback: RouteFallback(
+          kind: RouteFallbackKind.passthrough,
+          reason: 'use the requested provider',
+        ),
+        asOf: 1000,
+        riskZ: 0,
+      ),
+      1000,
+    );
+    expect(glance.fit, 'loaded, 32768 context');
+  });
 }

@@ -5305,8 +5305,14 @@ void _printCalibration(
     final evidence = r.headlineReady
         ? '${(r.calibration! * 100).round()}% agreement'
         : 'collecting evidence';
-    print('  ${e.key.padRight(12)} $evidence  '
-        '${style.dim('(${r.samples}/$kMinCalibrationHeadlineSamples)')}');
+    final detail = r.headlineReady || r.samples < kMinCalibrationHeadlineSamples
+        ? '(${r.samples}/$kMinCalibrationHeadlineSamples)'
+        : r.events < kMinCalibrationHeadlineEvents
+            ? '(${r.samples} forecasts, '
+                '${r.events}/$kMinCalibrationHeadlineEvents events)'
+            : '(${r.samples} forecasts, '
+                'skill ${r.brierSkill?.toStringAsFixed(2) ?? 'n/a'})';
+    print('  ${e.key.padRight(12)} $evidence  ${style.dim(detail)}');
   }
   if (tuning.temporalValidation) {
     final improve = ((tuning.brierImprovement ?? 0) * 1000).round() / 1000;

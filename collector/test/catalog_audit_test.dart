@@ -304,7 +304,7 @@ void main() {
       catalog: const {
         'antigravity': [
           ModelInfo(id: 'gemini-4-hydrogen'),
-          ModelInfo(id: 'gemini-4-argon'),
+          ModelInfo(id: 'gemini-4-neon'),
           ModelInfo(id: 'claude-opus-5-5'),
         ],
       },
@@ -315,8 +315,8 @@ void main() {
 
     final audit = report.providers.single;
     expect(audit.ok, isTrue);
-    expect(audit.catalogModelIds, ['gemini-4-argon', 'gemini-4-hydrogen']);
-    expect(audit.catalogOnly, ['gemini-4-argon']);
+    expect(audit.catalogModelIds, ['gemini-4-hydrogen', 'gemini-4-neon']);
+    expect(audit.catalogOnly, ['gemini-4-neon']);
     expect(audit.missingFromCatalog, isEmpty);
     expect(audit.catalogModelIds, isNot(contains('claude-opus-5-5')));
     expect(

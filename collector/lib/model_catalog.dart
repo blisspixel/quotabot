@@ -17,7 +17,7 @@ import 'provider_ids.dart';
 
 /// The date the catalog was last refreshed (YYYY-MM-DD). Surfaced so consumers
 /// can see how fresh the capability hints are.
-const String kCatalogUpdated = '2026-11-17';
+const String kCatalogUpdated = '2026-12-07';
 
 /// Providers whose windows are true rolling included-quota plans. Only these
 /// can ever mark a model quota-backed for the no-surprise `--budget=quota`
@@ -144,27 +144,37 @@ const Map<String, List<ModelInfo>> kModelCatalog = {
     ),
   ],
   'antigravity': [
-    // Presence checked 2026-11-17 against
-    // https://antigravity.google/docs/models/
-    // and a live `agy models` list. Ids are the stable prefixes of the
-    // effort-suffixed account ids, such as gemini-4-hydrogen-xhigh and
+    // Presence checked 2026-12-07 against
+    // https://antigravity.google/docs/models/,
+    // https://ai.google.dev/gemini-api/docs/deprecations, and a live
+    // `agy models` list on Windows. Ids are the stable prefixes of the
+    // effort-suffixed account ids, such as gemini-4-neon-xhigh,
+    // gemini-4-carbon-high, gemini-4-hydrogen-xhigh, and
     // claude-opus-5-5-high. The Gemini API list is a Gemini-id cross-check
-    // only and does not prove this page. The page marks Claude Sonnet 4.6
-    // (thinking), Claude Opus 4.6 (thinking), and GPT-OSS-120b removed on
-    // 2026-11-18. That account list already omitted the 4.6 ids and
-    // gemini-3.5-flash-lite, and it still included gpt-oss-120b-medium.
-    // Orchestrator and the Enterprise-only 3.7, 3.6, and 3.1 Pro rows are
-    // on the page and are not catalog models. Antigravity does not publish
+    // only and does not prove this page.
+    //
+    // gemini-4-argon is deprecated on the Gemini Developer API: effective
+    // 2026-12-15, AI Studio selection ends and API requests automatically
+    // route to gemini-4-carbon. On Antigravity, gemini-4-argon is now
+    // Enterprise-only and absent from the live `agy models` list, so it is
+    // removed as a catalog flagship; legacy gemini-4-argon* quota rows still
+    // attribute to gemini-4-carbon in model_quota_matching.dart.
+    // gemini-4-carbon and gemini-4-neon are both available on paid Google AI
+    // Pro (and eligible trials), Ultra, and Enterprise, and appear in live
+    // `agy models`. gemini-4-hydrogen remains available on all plans including
+    // Free and Plus. Orchestrator and the Enterprise-only 3.7, 3.6, and 3.1
+    // Pro rows are on the page and are not catalog models; gemini-3.8-flash is
+    // also Enterprise-only on the model page. Antigravity does not publish
     // Claude context lengths, so those rows omit them.
     //
-    // Gemini limits checked 2026-11-17:
-    // https://aistudio.google.com/docs/models/gemini-4-carbon
-    // https://aistudio.google.com/docs/models/gemini-4-argon
-    // https://aistudio.google.com/docs/models/gemini-4-hydrogen
+    // Gemini Developer API limits checked 2026-12-07:
+    // https://ai.google.dev/gemini-api/docs/models/gemini-4-carbon
+    // https://ai.google.dev/gemini-api/docs/models/gemini-4-neon
+    // https://ai.google.dev/gemini-api/docs/models/gemini-4-hydrogen
     // https://aistudio.google.com/docs/models/gemini-3.8-flash
-    // Unified context 1,048,576. Default sync max output 65,536. Tools,
-    // vision, and thinking. The catalog has no price fields. Carbon remains
-    // the Ultra and Enterprise row. This account's list did not include it.
+    // Unified context 1,048,576 (Antigravity's page notes up to 512K in the
+    // Antigravity surface for Neon). Default sync max output 65,536. Tools,
+    // vision, and thinking. The catalog has no price fields.
     ModelInfo(
       id: 'gemini-4-carbon',
       displayName: 'Gemini 4 Carbon',
@@ -176,8 +186,8 @@ const Map<String, List<ModelInfo>> kModelCatalog = {
       tier: 'flagship',
     ),
     ModelInfo(
-      id: 'gemini-4-argon',
-      displayName: 'Gemini 4 Argon',
+      id: 'gemini-4-neon',
+      displayName: 'Gemini 4 Neon',
       contextTokens: 1048576,
       maxOutputTokens: 65536,
       tools: true,

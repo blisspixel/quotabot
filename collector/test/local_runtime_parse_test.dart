@@ -735,5 +735,61 @@ void main() {
       });
       expect(bad!.kvBytesPerToken, isNull);
     });
+
+    test('parses per-layer head_count_kv arrays for hybrid SSM/attention', () {
+      // Qwen 3.5 hybrid: 16 attention layers with 4 KV heads, 48 DeltaNet
+      // layers with 0 KV heads -> 64 total KV heads.
+      final perLayer = [
+        for (var i = 0; i < 64; i++) i % 4 == 3 ? 4 : 0,
+      ];
+      final caps = ollamaShowFromJson({
+        'capabilities': ['completion', 'tools', 'thinking'],
+        'model_info': {
+          'qwen35.block_count': 64,
+          'qwen35.attention.head_count_kv': perLayer,
+          'qwen35.attention.key_length': 256,
+          'qwen35.attention.value_length': 256,
+        },
+      });
+      expect(caps, isNotNull);
+      // 64 * (256 + 256) * 2 = 65,536 bytes/token
+      expect(caps!.kvBytesPerToken, 65536);
+    });
+
+    test('counts only full-attention layers when sliding_window_pattern is set',
+        () {
+      // Gemma 4 hybrid: 5 full-attention layers (2 KV heads each) and 25 SWA
+      // layers (8 KV heads each, capped at sliding window).
+      final perLayer = [
+        for (var i = 0; i < 30; i++) i % 6 == 5 ? 2 : 8,
+      ];
+      final swaPattern = [
+        for (var i = 0; i < 30; i++) i % 6 != 5,
+      ];
+      final caps = ollamaShowFromJson({
+        'capabilities': ['completion', 'vision', 'tools', 'thinking'],
+        'model_info': {
+          'gemma4.block_count': 30,
+          'gemma4.attention.head_count_kv': perLayer,
+          'gemma4.attention.sliding_window_pattern': swaPattern,
+          'gemma4.attention.key_length': 512,
+          'gemma4.attention.value_length': 512,
+        },
+      });
+      expect(caps, isNotNull);
+      // 5 * 2 * (512 + 512) * 2 = 20,480 bytes/token
+      expect(caps!.kvBytesPerToken, 20480);
+
+      final mismatched = ollamaShowFromJson({
+        'capabilities': ['completion'],
+        'model_info': {
+          'gemma4.block_count': 30,
+          'gemma4.attention.head_count_kv': [8, 8],
+          'gemma4.attention.key_length': 512,
+          'gemma4.attention.value_length': 512,
+        },
+      });
+      expect(mismatched!.kvBytesPerToken, isNull);
+    });
   });
 }

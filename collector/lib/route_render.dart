@@ -205,7 +205,9 @@ HumanRouteGlance humanRouteGlance(
       if (local.hardwareFit != null && local.hardwareFit != 'unknown')
         local.hardwareFit!,
       if (local.contextTokens != null) '${local.contextTokens} context',
-      if (local.localReadiness != null) local.localReadiness!,
+      if (local.localReadiness != null &&
+          local.localReadiness != local.hardwareFit)
+        local.localReadiness!,
     ];
     if (bits.isNotEmpty) fit = bits.join(', ');
   }
