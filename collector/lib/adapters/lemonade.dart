@@ -228,6 +228,7 @@ _LemonadeInventory? _lemonadeInventoryFromJson(dynamic data) {
       embedding: deployment.embedding ? true : null,
       textGeneration: deployment.textGeneration,
       digest: null,
+      kvBytesPerToken: null,
     ));
   }
   return (models: models, omittedComposites: omittedComposites);
@@ -497,4 +498,5 @@ LocalModel _localModel({
       embedding: embedding,
       textGeneration: textGeneration,
       digest: null,
+      kvBytesPerToken: null,
     );

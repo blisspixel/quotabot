@@ -54,6 +54,8 @@ enum LocalHardwareFitStatus {
 class LocalModelHardwareFit {
   final LocalHardwareFitStatus status;
   final String basis;
+  final String? estimateBasis;
+  final int? contextTokens;
   final int? estimatedMemoryBytes;
   final int? availableBytes;
   final int? totalBytes;
@@ -62,6 +64,8 @@ class LocalModelHardwareFit {
   const LocalModelHardwareFit({
     required this.status,
     required this.basis,
+    this.estimateBasis,
+    this.contextTokens,
     this.estimatedMemoryBytes,
     this.availableBytes,
     this.totalBytes,
@@ -71,6 +75,8 @@ class LocalModelHardwareFit {
   Map<String, dynamic> toJson() => {
         'hardware_fit': status.wireName,
         'hardware_fit_basis': basis,
+        if (estimateBasis != null) 'hardware_fit_estimate_basis': estimateBasis,
+        if (contextTokens != null) 'hardware_fit_context_tokens': contextTokens,
         if (estimatedMemoryBytes != null)
           'estimated_memory_bytes': estimatedMemoryBytes,
         if (availableBytes != null) 'fit_available_bytes': availableBytes,
@@ -176,12 +182,22 @@ class ModelEntry {
       };
 }
 
+/// Fixed runtime overhead added to weights + KV cache when architecture
+/// metadata is available for a context-aware memory estimate.
+const int _kvFixedBufferBytes = 64 * _mib;
+
 /// Computes a conservative metadata-only hardware-fit estimate for a local
-/// model. It does not load the model, reserve memory, or run inference.
+/// model. When [requiredContext] and [ModelInfo.kvBytesPerToken] are both
+/// known for an unloaded model, estimates weights plus the F16 KV cache at
+/// [requiredContext] plus a fixed runtime buffer (`weights_and_kv_cache`).
+/// Otherwise falls back to the context-blind `size + max(512 MiB, size / 4)`
+/// estimate and labels `estimateBasis` as `size_only`. Does not load the
+/// model, reserve memory, or run inference.
 LocalModelHardwareFit localModelHardwareFit(
   ModelInfo model,
-  LocalHardwareInfo? hardware,
-) {
+  LocalHardwareInfo? hardware, {
+  int? requiredContext,
+}) {
   if (model.hasLocalExecutionVeto) {
     return const LocalModelHardwareFit(
       status: LocalHardwareFitStatus.unknown,
@@ -203,13 +219,30 @@ LocalModelHardwareFit localModelHardwareFit(
     );
   }
   final size = model.sizeBytes;
+  final kvPerToken = model.kvBytesPerToken;
+  final contextAware = size != null &&
+      size > 0 &&
+      kvPerToken != null &&
+      kvPerToken > 0 &&
+      requiredContext != null &&
+      requiredContext > 0;
   final int? estimate = size == null || size <= 0
       ? null
-      : size + math.max(512 * _mib, (size + 3) ~/ 4);
+      : contextAware
+          ? size + kvPerToken * requiredContext + _kvFixedBufferBytes
+          : size + math.max(512 * _mib, (size + 3) ~/ 4);
+  final String? estimateBasis = estimate == null
+      ? null
+      : contextAware
+          ? 'weights_and_kv_cache'
+          : 'size_only';
+  final int? fitContextTokens = contextAware ? requiredContext : null;
   if (estimate == null || hardware == null || !hardware.hasMemoryEvidence) {
     return LocalModelHardwareFit(
       status: LocalHardwareFitStatus.unknown,
       basis: 'insufficient_evidence',
+      estimateBasis: estimateBasis,
+      contextTokens: fitContextTokens,
       estimatedMemoryBytes: estimate,
       observedAt: hardware?.asOf,
     );
@@ -240,6 +273,8 @@ LocalModelHardwareFit localModelHardwareFit(
     return LocalModelHardwareFit(
       status: LocalHardwareFitStatus.unknown,
       basis: 'insufficient_evidence',
+      estimateBasis: estimateBasis,
+      contextTokens: fitContextTokens,
       estimatedMemoryBytes: estimate,
       observedAt: hardware.asOf,
     );
@@ -249,6 +284,8 @@ LocalModelHardwareFit localModelHardwareFit(
   return LocalModelHardwareFit(
     status: best.status,
     basis: best.basis,
+    estimateBasis: estimateBasis,
+    contextTokens: fitContextTokens,
     estimatedMemoryBytes: estimate,
     availableBytes: best.available,
     totalBytes: best.total,
@@ -820,7 +857,11 @@ List<ModelEntry> buildModelRegistry(
         quotaBacked: quotaBacked,
         requestAdmission: admission,
         hardwareFit: q.isLocal && !m.hasLocalExecutionVeto
-            ? localModelHardwareFit(m, q.localHardware)
+            ? localModelHardwareFit(
+                m,
+                q.localHardware,
+                requiredContext: requirements.minContextTokens,
+              )
             : null,
         headroomPercent: budget?.headroomPercent,
         resetsAt: budget?.resetsAt,

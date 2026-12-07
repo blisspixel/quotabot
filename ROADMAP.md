@@ -94,6 +94,8 @@ by being correct, quiet, and predictable, not by being large.
 
 ### December release waves
 
+The 0.11.23 wave ships the routing-math and calibration fixes ([#263](https://github.com/blisspixel/quotabot/issues/263) through [#267](https://github.com/blisspixel/quotabot/issues/267) and [#269](https://github.com/blisspixel/quotabot/issues/269)), KV-aware local memory fit ([#268](https://github.com/blisspixel/quotabot/issues/268)), the Linux AppIndicator runtime doc fix ([#261](https://github.com/blisspixel/quotabot/issues/261)), the streamlined `AGENTS.md` / `docs/AGENT-GUIDE.md` split ([#262](https://github.com/blisspixel/quotabot/issues/262)), the `filelock 4.3.3` security update, and the [multi-machine quota review](docs/research/2026-12-07-multi-machine-quota.md).
+
 The [0.11.22 release](#release-evidence-for-01122) packages the fixture-only desktop trial for an outside
 tester and addresses the five issues from the [0.11.21 Linux playtest](https://github.com/blisspixel/quotabot/issues/258).
 The [first-use guide](docs/ACTIVITY-TRIAL.md) opens the study from the Linux archive. Record first exposure, input method and results in [#245](https://github.com/blisspixel/quotabot/issues/245). Outside-agent

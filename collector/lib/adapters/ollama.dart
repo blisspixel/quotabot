@@ -42,6 +42,9 @@ typedef LocalModel = ({
   // The runtime's content identity for the model blob, when it reports one.
   // Used only as a capability-cache key, never shown or stored.
   String? digest,
+  // Estimated F16 KV-cache bytes per token from runtime architecture metadata,
+  // when reported (e.g. Ollama `/api/show` `model_info`).
+  int? kvBytesPerToken,
 });
 
 /// Capability evidence one runtime declares for one model.
@@ -51,6 +54,7 @@ typedef DeclaredModelCapabilities = ({
   bool? reasoning,
   bool? embedding,
   int? context,
+  int? kvBytesPerToken,
 });
 
 class _OllamaModelMetadata {
@@ -429,6 +433,7 @@ DeclaredModelCapabilities? ollamaShowFromJson(dynamic data) {
     reasoning: validReasoningDeclaration ? declared.contains('thinking') : null,
     embedding: declared.isEmpty ? null : !declared.contains('completion'),
     context: _ollamaMaxContext(data['model_info']),
+    kvBytesPerToken: _ollamaKvBytesPerToken(data['model_info']),
   );
 }
 
@@ -436,6 +441,7 @@ DeclaredModelCapabilities? ollamaShowFromJson(dynamic data) {
 /// Deeper keys such as `<arch>.rope.scaling.original_context_length` describe
 /// the pre-scaling training context and would understate it.
 final _ollamaContextKey = RegExp(r'^[^.]+\.context_length$');
+final _ollamaBlockCountKey = RegExp(r'^([^.]+)\.block_count$');
 
 int? _ollamaMaxContext(dynamic modelInfo) {
   if (modelInfo is! Map) return null;
@@ -448,6 +454,62 @@ int? _ollamaMaxContext(dynamic modelInfo) {
     if (best == null || value > best) best = value;
   }
   return best;
+}
+
+/// Derives F16 KV-cache bytes per token from Ollama `model_info` architecture
+/// keys: `layers * kv_heads * (key_length + value_length) * 2` (2 bytes per F16
+/// element, Ollama's default KV cache type). Falls back to
+/// `embedding_length / head_count` when explicit key/value lengths are absent.
+/// Returns null when any required key is missing, non-numeric, or out of range.
+int? _ollamaKvBytesPerToken(dynamic modelInfo) {
+  if (modelInfo is! Map) return null;
+  for (final entry in modelInfo.entries) {
+    final key = entry.key;
+    if (key is! String) continue;
+    final match = _ollamaBlockCountKey.firstMatch(key);
+    if (match == null) continue;
+    final arch = match.group(1)!;
+    final layers = boundedIntFromWire(entry.value, min: 1, max: 10000);
+    final kvHeads = boundedIntFromWire(
+      modelInfo['$arch.attention.head_count_kv'],
+      min: 1,
+      max: 10000,
+    );
+    if (layers == null || kvHeads == null) continue;
+    var keyLen = boundedIntFromWire(
+      modelInfo['$arch.attention.key_length'],
+      min: 1,
+      max: 65536,
+    );
+    var valueLen = boundedIntFromWire(
+      modelInfo['$arch.attention.value_length'],
+      min: 1,
+      max: 65536,
+    );
+    if (keyLen == null || valueLen == null) {
+      final emb = boundedIntFromWire(
+        modelInfo['$arch.embedding_length'],
+        min: 1,
+        max: 1000000,
+      );
+      final heads = boundedIntFromWire(
+        modelInfo['$arch.attention.head_count'],
+        min: 1,
+        max: 10000,
+      );
+      if (emb != null && heads != null && emb % heads == 0) {
+        final headDim = emb ~/ heads;
+        if (headDim >= 1 && headDim <= 65536) {
+          keyLen ??= headDim;
+          valueLen ??= headDim;
+        }
+      }
+    }
+    if (keyLen == null || valueLen == null) continue;
+    final perToken = layers * kvHeads * (keyLen + valueLen) * 2;
+    if (perToken >= 1 && perToken <= 1000000000) return perToken;
+  }
+  return null;
 }
 
 /// Returns [model] carrying [capabilities]. A context window already reported
@@ -471,6 +533,7 @@ LocalModel _declaring(LocalModel model, _OllamaModelMetadata metadata) {
     embedding: capabilities?.embedding ?? model.embedding,
     textGeneration: model.textGeneration,
     digest: model.digest,
+    kvBytesPerToken: capabilities?.kvBytesPerToken ?? model.kvBytesPerToken,
   );
 }
 
@@ -521,6 +584,7 @@ List<LocalModel> ollamaModelsFromJson(dynamic data) {
       embedding: null,
       textGeneration: null,
       digest: _digest(m['digest']),
+      kvBytesPerToken: null,
     ));
   }
   return out;
@@ -626,6 +690,7 @@ ProviderQuota localRuntimeQuota({
       reasoning: model.reasoning == true ? 'reasoning' : null,
       embedding: embedding,
       textGeneration: textGeneration,
+      kvBytesPerToken: model.kvBytesPerToken,
     ));
   }
   final localInstalled =

@@ -44,7 +44,7 @@ import 'package:quotabot_collector/webhook.dart';
 /// Live reads may contact provider metadata endpoints and refresh bounded local
 /// state.
 
-const _version = '0.11.22';
+const _version = '0.11.23';
 
 /// Documented, stable CLI exit codes a shell or agent can branch on:
 /// 0 success; 64 usage error (bad arguments or an unknown provider); 65 a
@@ -5253,19 +5253,36 @@ void _printCalibration(
   } else {
     print(
       '  ${style.bold('${overall.samples} resolved forecasts')} over '
-      '${overall.spanDays}d of history',
+      '${overall.spanDays}d of history (${overall.events} exhaustions)',
     );
+    final reasons = <String>[];
+    if (overall.samples < kMinCalibrationHeadlineSamples) {
+      reasons
+          .add('at least $kMinCalibrationHeadlineSamples resolved forecasts');
+    }
+    if (overall.events < kMinCalibrationHeadlineEvents) {
+      reasons.add('at least $kMinCalibrationHeadlineEvents exhaustion events');
+    }
+    if (overall.brierSkill == null || overall.brierSkill! <= 0) {
+      reasons.add('positive Brier skill over the base rate');
+    }
     print(
       style.dim(
-        '  agreement headline withheld until '
-        '$kMinCalibrationHeadlineSamples resolved forecasts; scores below are '
-        'provisional',
+        '  agreement headline withheld until ${reasons.join(', ')}; '
+        'scores below are provisional',
       ),
     );
   }
+  final skillText = overall.brierSkill == null
+      ? 'n/a'
+      : overall.brierSkill!.toStringAsFixed(3);
+  final baseRateText = overall.baseRate == null
+      ? 'n/a'
+      : '${(overall.baseRate! * 100).toStringAsFixed(1)}%';
   print(
     style.dim(
       '  Brier ${overall.brier!.toStringAsFixed(3)} (0 = perfect), '
+      'skill $skillText (base rate $baseRateText, ${overall.events} events), '
       'ECE ${overall.ece!.toStringAsFixed(3)}, '
       '${overall.horizonHours}h horizon',
     ),
@@ -5718,6 +5735,10 @@ String _tierFitSummary(TierFitAnalysis analysis) {
     return 'tier fit: no history yet for explicit plan analysis';
   }
   if (rec == null) {
+    if (analysis.insufficientWindows) {
+      return 'tier fit: insufficient windows (${analysis.windows}) to certify '
+          'under $risk breach risk';
+    }
     return 'tier fit: no supplied plan stays under $risk breach risk';
   }
   return 'tier fit: ${rec.name} cap ${_num(rec.capPercentOfCurrent)}% '

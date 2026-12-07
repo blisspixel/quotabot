@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 
+import 'analysis.dart' show bindingWindow;
 import 'drift.dart';
 import 'file_guard.dart';
 import 'insights.dart';
@@ -4802,11 +4803,13 @@ Map<String, BurnStat> recentBurnStatsByQuota(
     measuredCounts[q.provider] = (measuredCounts[q.provider] ?? 0) + 1;
   }
   final out = <String, BurnStat>{};
+  final windowClassByKey = <String, String?>{};
   final conflictCandidates =
       <String, ({BurnStat onBoundary, BurnStat afterBoundary})>{};
   for (final q in list) {
     if (q.isManual || !q.hasWindows) continue;
     final key = quotaIdentityKeyFor(q);
+    windowClassByKey[key] = burnShrinkageWindowClass(bindingWindow(q, now));
     final accountScoped = hasSpecificQuotaAccount(q.account);
     final bool accountBucketsConflicted;
     List<HeadroomBucket> buckets;
@@ -4861,7 +4864,9 @@ Map<String, BurnStat> recentBurnStatsByQuota(
             );
     }
   }
-  if (conflictCandidates.isEmpty) return shrinkBurnStats(out);
+  if (conflictCandidates.isEmpty) {
+    return shrinkBurnStats(out, windowClassByKey: windowClassByKey);
+  }
 
   // All hourly buckets share the same clock boundaries, so the unknown healthy
   // sub-hour offset has exactly two global cases: on the boundary or after it.
@@ -4875,8 +4880,14 @@ Map<String, BurnStat> recentBurnStatsByQuota(
     onBoundary[entry.key] = entry.value.onBoundary;
     afterBoundary[entry.key] = entry.value.afterBoundary;
   }
-  final shrunkOnBoundary = shrinkBurnStats(onBoundary);
-  final shrunkAfterBoundary = shrinkBurnStats(afterBoundary);
+  final shrunkOnBoundary = shrinkBurnStats(
+    onBoundary,
+    windowClassByKey: windowClassByKey,
+  );
+  final shrunkAfterBoundary = shrinkBurnStats(
+    afterBoundary,
+    windowClassByKey: windowClassByKey,
+  );
   final result = Map<String, BurnStat>.of(
     bucketStart(now) == now ? shrunkOnBoundary : shrunkAfterBoundary,
   );

@@ -4,6 +4,46 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+## 0.11.23 - 2026-12-07
+
+- Routing math and calibration fixes (#263, #264, #265, #266, #267, #269):
+  - `computePace` projects expiring waste continuously across the 0.2%/h display
+    threshold while keeping steady burn formatting unchanged, and `_confidence`
+    uses `samples / (samples + 4)` whenever a fitted burn rate exists so
+    confidence stays monotonic with sample count.
+  - `shrinkBurnStats` pools burn estimates only within the same binding window
+    class (short, daily, weekly, monthly) and leaves classes with fewer than
+    three members unshrunk.
+  - `tierFitAnalysis` evaluates peak usage per refill-bounded reset window with
+    one-sided 95% Clopper-Pearson upper bounds, flags insufficient window
+    history, and censors larger-plan recommendations when observed windows hit
+    the current cap.
+  - `calibration.dart` replays against the binding window deadline capped at
+    the horizon, counts real exhaustion events, computes Brier skill against
+    the base rate, and gates headline readiness on sample count, event count,
+    and positive skill.
+  - `BurnStat` estimates residual draw-down process standard deviation (`s_d`)
+    so `riskAdjustedHeadroom` and `strandProbability` combine slope uncertainty
+    with horizon process noise (`sqrt((se * T)^2 + s_d^2 * T)`), verified to
+    improve held-out Brier skill on the corrected calibration ledger.
+  - `docs/ROUTING-MATH.md` separates shipped equations from unshipped ideas and
+    aligns its narrative with the live estimators.
+- Local KV-cache memory fit (#268): Ollama `POST /api/show` parses transformer
+  architecture metadata (`block_count`, `attention.head_count_kv`, key/value
+  head dimensions) into `kvBytesPerToken`. When a context target is supplied,
+  `localModelHardwareFit` accounts for weights plus KV cache plus 64 MiB
+  runtime overhead and emits `hardware_fit_estimate_basis` and
+  `hardware_fit_context_tokens`.
+- Documentation and security maintenance (#261, #262):
+  - Documented the Ubuntu `libayatana-appindicator3-1` desktop runtime
+    prerequisite in `docs/ACTIVITY-TRIAL.md` and `docs/DESKTOP-DISTRIBUTION.md`.
+  - Streamlined `AGENTS.md` to the shared baseline and moved the full agent
+    usage contract to `docs/AGENT-GUIDE.md`.
+  - Tightened `README.md` to a concise overview with four screenshots and deep
+    links into `docs/`, and added dated multi-machine quota research in
+    `docs/research/2026-12-07-multi-machine-quota.md`.
+  - Updated `integrations/litellm` hash-locked `filelock` to `4.3.3`.
+
 ## 0.11.22 - 2026-12-03
 
 - The Linux desktop archive opens a fixture-only first-use study with

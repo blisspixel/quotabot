@@ -17,6 +17,7 @@ LocalModel _m(
   bool? vision,
   bool? embedding,
   String? digest,
+  int? kvBytesPerToken,
 }) =>
     (
       name: name,
@@ -34,6 +35,7 @@ LocalModel _m(
       embedding: embedding,
       textGeneration: null,
       digest: digest,
+      kvBytesPerToken: kvBytesPerToken,
     );
 
 void main() {

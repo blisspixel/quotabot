@@ -76,6 +76,12 @@ and [Setup](SETUP.md).
   external evidence, including the reason behind the roadmap order.
 - [../ROADMAP.md](../ROADMAP.md): the sole immediate priority, ordered work, and
   release gates.
+- [December 7 multi-machine quota review](research/2026-12-07-multi-machine-quota.md):
+  provider-by-provider account-wide vs machine-local quota surfaces, refresh
+  rotation pitfalls, and single-poller hub patterns across machines.
+- [December 1 Omarchy comparison](research/2026-12-01-omarchy-activity.md) and
+  [December 2 activity study](research/2026-12-02-activity-study.md):
+  account windows, activity totals, and desktop study evidence.
 - [October 11 issue review](research/2026-10-11-issue-review.md): shared Claude
   captures, concrete local-model advice, primary sources, and validation scope
   for the verified 0.11.11 release. ROADMAP Next owns remaining work.

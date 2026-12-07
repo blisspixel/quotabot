@@ -1475,13 +1475,21 @@ BurnStat? burnStatForQuota(Map<String, BurnStat> stats, ProviderQuota quota) =>
 /// A recent burn-rate estimate with its uncertainty, the input routing uses to
 /// forecast headroom. [perHour] is percent of quota consumed per hour (negative
 /// when headroom is easing), [sePerHour] the standard error of that estimate
-/// (null when too few points to estimate it), and [samples] the number of points
-/// it was fit from. Produced by `burnRateWithError`; consumed by `suggestRoute`.
+/// (null when too few points to estimate it), [processSdPerHour] the optional
+/// estimated standard deviation of hourly depletion increments (process noise
+/// `s_d` over the current draw-down run), and [samples] the number of points it
+/// was fit from. Produced by `burnRateWithError`; consumed by `suggestRoute`.
 class BurnStat {
   final double? perHour;
   final double? sePerHour;
+  final double? processSdPerHour;
   final int samples;
-  const BurnStat({this.perHour, this.sePerHour, this.samples = 0});
+  const BurnStat({
+    this.perHour,
+    this.sePerHour,
+    this.processSdPerHour,
+    this.samples = 0,
+  });
 }
 
 /// Upstream configuration evidence, never an inference observation or a claim
@@ -1635,6 +1643,11 @@ class ModelInfo {
   /// Local only: quantization label, e.g. "Q4_K_M".
   final String? quant;
 
+  /// Local only: estimated F16 KV-cache bytes per context token derived from
+  /// runtime architecture metadata (e.g. Ollama `/api/show` `model_info`).
+  /// Null when architecture keys are absent or invalid.
+  final int? kvBytesPerToken;
+
   const ModelInfo({
     required this.id,
     this.displayName,
@@ -1655,6 +1668,7 @@ class ModelInfo {
     this.sizeBytes,
     this.vramBytes,
     this.quant,
+    this.kvBytesPerToken,
   }) : loaded = loaded && loadedStateKnown;
 
   Map<String, dynamic> toJson() => {
@@ -1680,6 +1694,7 @@ class ModelInfo {
         if (sizeBytes != null) 'size_bytes': sizeBytes,
         if (vramBytes != null) 'vram_bytes': vramBytes,
         if (quant != null) 'quant': quant,
+        if (kvBytesPerToken != null) 'kv_bytes_per_token': kvBytesPerToken,
       };
 
   factory ModelInfo.fromJson(Map<String, dynamic> j) {
@@ -1716,6 +1731,11 @@ class ModelInfo {
       sizeBytes: (j['size_bytes'] as num?)?.toInt(),
       vramBytes: (j['vram_bytes'] as num?)?.toInt(),
       quant: j['quant'] as String?,
+      kvBytesPerToken: boundedIntFromWire(
+        j['kv_bytes_per_token'],
+        min: 1,
+        max: 1000000000,
+      ),
     );
   }
 }

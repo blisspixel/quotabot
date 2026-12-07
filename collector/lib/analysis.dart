@@ -1457,20 +1457,41 @@ class RoutingScoreBreakdown {
   });
 }
 
+/// Default toggle for adding the Brownian process-noise term `s_d^2 * T` to
+/// forecast spread in [riskAdjustedHeadroom] and [strandProbability]. Enabled
+/// by default because held-out Brier improves on the corrected calibration
+/// ledger under stochastic depletion, while noiseless linear series (`s_d = 0`)
+/// and `riskZ = 0` routing remain unchanged.
+const bool kDefaultIncludeProcessNoise = true;
+
+/// Forecast spread over horizon [tHours] combining parameter error (`burnSe * T`)
+/// and optional Brownian process diffusion (`processSd * sqrt(T)`).
+double _forecastSpread(double burnSe, double? processSd, double tHours) {
+  final paramVar = burnSe * burnSe * tHours * tHours;
+  final procVar = (processSd != null && processSd.isFinite && processSd > 0)
+      ? processSd * processSd * tHours
+      : 0.0;
+  return math.sqrt(paramVar + procVar);
+}
+
 /// Headroom discounted by the expected burn over [leadHours] and, when [z] > 0
 /// and a burn standard error [burnSe] is known, by [z] standard deviations of
-/// forecast uncertainty (`z * burnSe * leadHours`). At `z = 0` this is exactly
-/// `headroom - burn * leadHours`, the risk-neutral effective headroom we already
-/// ship, so a caller that does not opt into risk sees identical numbers.
+/// forecast uncertainty (`z * sqrt(burnSe^2 * L^2 + processSd^2 * L)`). At
+/// `z = 0` this is exactly `headroom - burn * leadHours`, the risk-neutral
+/// effective headroom we already ship, so a caller that does not opt into risk
+/// sees identical numbers.
 double riskAdjustedHeadroom(
   double headroom,
   double? burn,
   double? burnSe,
   double leadHours,
-  double z,
-) {
+  double z, {
+  double? processSd,
+}) {
   final b = (burn != null && burn > 0) ? burn : 0.0;
-  final risk = (z > 0 && burnSe != null) ? z * burnSe * leadHours : 0.0;
+  final risk = (z > 0 && burnSe != null && leadHours > 0)
+      ? z * _forecastSpread(burnSe, processSd, leadHours)
+      : 0.0;
   return (headroom - b * leadHours - risk).clamp(0.0, 100.0);
 }
 
@@ -1549,22 +1570,24 @@ RoutingScoreBreakdown? routingScoreBreakdown({
 }
 
 /// Probability the binding window is spent before it resets, from a Gaussian
-/// first-passage approximation: `Phi((burn * T - headroom) / (burnSe * T))` with
-/// `T` the hours to reset. Null when burn, its error, or the reset are unknown,
-/// or when there is no burn (nothing to deplete it).
+/// first-passage approximation: `Phi((burn * T - headroom) / sd(T))` with `T`
+/// the hours to reset and `sd(T) = sqrt((burnSe * T)^2 + (processSd)^2 * T)`
+/// when [processSd] is supplied (reducing to `burnSe * T` when omitted). Null
+/// when burn, its error, or the reset are unknown, or when there is no burn.
 double? strandProbability(
   double headroom,
   double? burn,
   double? burnSe,
   int? resetsAt,
-  int now,
-) {
+  int now, {
+  double? processSd,
+}) {
   if (burn == null || burn <= 0 || burnSe == null || resetsAt == null) {
     return null;
   }
   final tHours = (resetsAt - now) / 3600.0;
   if (tHours <= 0) return null;
-  final sd = burnSe * tHours;
+  final sd = _forecastSpread(burnSe, processSd, tHours);
   if (sd <= 0) return burn * tHours >= headroom ? 1.0 : 0.0;
   return _normalCdf((burn * tHours - headroom) / sd);
 }
@@ -1652,14 +1675,21 @@ WindowForecast? classifyForecast({
 }
 
 /// How much to trust a candidate's numbers, in (0, 1]: a stale (cached) read is
-/// half-trusted, and a metered provider's burn estimate is weighted by sample
-/// adequacy `n / (n + 4)` (a shrinkage prior, so a two-point fit is not trusted
-/// like a twenty-point one). Local runtimes need no burn, so only freshness.
-double _confidence(ProviderQuota q, double? burnSe, int samples, int now) {
+/// half-trusted, and a metered provider with a fitted burn estimate is weighted
+/// by sample adequacy `n / (n + 4)` whether or not an OLS standard error exists
+/// yet (so adding a third sample never drops confidence). When no fitted burn
+/// sample count is available, adequacy defaults to 0.6. Local runtimes need no
+/// burn, so only freshness.
+double _confidence(
+  ProviderQuota q,
+  bool hasFittedBurn,
+  int samples,
+  int now,
+) {
   final fresh = q.isLocal || isTrustedQuotaEvidenceAt(q, now) ? 1.0 : 0.5;
   if (q.isLocal) return fresh;
   if (q.isManual) return fresh * 0.35;
-  final adequacy = burnSe == null ? 0.6 : samples / (samples + 4);
+  final adequacy = hasFittedBurn && samples > 0 ? samples / (samples + 4) : 0.6;
   final provenance = q.sourceClass.isMachineScoped
       ? kMachineScopedEvidenceConfidenceFactor
       : 1.0;
@@ -1819,6 +1849,7 @@ RouteSuggestion suggestRoute(
   String snapshotSource = 'live',
   int? snapshotAsOf,
   bool? snapshotStale,
+  bool includeProcessNoise = kDefaultIncludeProcessNoise,
 }) {
   // Local-first is the stronger explicit policy when internal callers supply
   // both switches. User-facing surfaces reject that ambiguous combination.
@@ -1890,6 +1921,7 @@ RouteSuggestion suggestRoute(
     final burn =
         q.isLocal ? null : (stat?.perHour ?? burnByProvider[q.provider]);
     final burnSe = stat?.sePerHour;
+    final processSd = stat?.processSdPerHour;
     final samples = stat?.samples ?? 0;
     final leaseDiscount = q.isLocal
         ? 0.0
@@ -1908,6 +1940,7 @@ RouteSuggestion suggestRoute(
                   burnSe,
                   leadHours,
                   riskZ,
+                  processSd: includeProcessNoise ? processSd : null,
                 ) -
                 leaseDiscount -
                 pipeDiscount)
@@ -1921,8 +1954,9 @@ RouteSuggestion suggestRoute(
             burnSe,
             candidateResetsAt,
             now,
+            processSd: includeProcessNoise ? processSd : null,
           );
-    final confidence = _confidence(q, burnSe, samples, now);
+    final confidence = _confidence(q, stat?.perHour != null, samples, now);
     final wasteBurn = accountStat ??
         ((measuredProviderCounts[q.provider] ?? 0) == 1 ? providerStat : null);
     final projectedWaste = _projectedWastePercent(

@@ -3901,6 +3901,75 @@ void main() {
     expect(short.perHour!, greaterThan(byDefault.perHour!));
   });
 
+  test('recentBurnStatsByQuota does not pool 5h and weekly binding windows',
+      () {
+    final now = 1782000000;
+    // Fast 5h provider (12%/h over 5 hours) + two slow weekly providers
+    // (0.4%/h over 3 hours and 0.6%/h over 5 hours).
+    for (var h = 4; h >= 0; h--) {
+      recordHeadroomSample(
+        'claude',
+        100.0 - (4 - h) * 12.0,
+        now - h * 3600,
+        account: 'work',
+      );
+      recordHeadroomSample(
+        'grok',
+        95.0 - (4 - h) * 0.6,
+        now - h * 3600,
+        account: 'work',
+      );
+    }
+    for (var h = 2; h >= 0; h--) {
+      recordHeadroomSample(
+        'codex',
+        90.0 - (2 - h) * 0.4,
+        now - h * 3600,
+        account: 'work',
+      );
+    }
+    final claude = ProviderQuota(
+      provider: 'claude',
+      displayName: 'Claude',
+      account: 'work',
+      asOf: now,
+      windows: [
+        QuotaWindow(label: '5h', usedPercent: 48),
+        QuotaWindow(label: 'weekly', usedPercent: 10),
+      ],
+    );
+    final codex = ProviderQuota(
+      provider: 'codex',
+      displayName: 'Codex',
+      account: 'work',
+      asOf: now,
+      windows: [
+        QuotaWindow(label: '5h', usedPercent: 5),
+        QuotaWindow(label: 'weekly', usedPercent: 11),
+      ],
+    );
+    final grok = ProviderQuota(
+      provider: 'grok',
+      displayName: 'Grok',
+      account: 'work',
+      asOf: now,
+      windows: [QuotaWindow(label: 'weekly', usedPercent: 8)],
+    );
+    final stats = recentBurnStatsByQuota([claude, codex, grok], now);
+    expect(
+      stats[quotaIdentityKey('claude', 'work')]!.perHour,
+      closeTo(12.0, 1e-6),
+    );
+    expect(
+      stats[quotaIdentityKey('codex', 'work')]!.perHour,
+      closeTo(0.4, 1e-6),
+    );
+    expect(
+      stats[quotaIdentityKey('grok', 'work')]!.perHour,
+      closeTo(0.6, 1e-6),
+    );
+  });
+
   test('provider cache filenames stay inside the cache directory', () {
     final q = ProviderQuota(
       provider: '../escape',

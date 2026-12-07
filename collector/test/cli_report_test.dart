@@ -270,10 +270,22 @@ void main() {
     final cache = Directory('${temp.path}/quotabot/cache')
       ..createSync(recursive: true);
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    File('${cache.path}/buckets_codex.json').writeAsStringSync(jsonEncode([
-      _bucketSamplesAt(now - Duration.secondsPerDay, 60, 18),
-      _bucketSamplesAt(now, 30, 2),
-    ]));
+    final aligned = now - (now % 3600);
+    // 65 five-hour windows climbing from 100 -> 55% free (45% peak used) with
+    // clear refills between windows, so Lite (50% cap) is certified under 15%.
+    final buckets = <Map<String, dynamic>>[];
+    const windows = 65;
+    const hoursPerWindow = 5;
+    final startHour = aligned - windows * hoursPerWindow * 3600;
+    for (var w = 0; w < windows; w++) {
+      for (var h = 0; h < hoursPerWindow; h++) {
+        final t = startHour + (w * hoursPerWindow + h) * 3600;
+        final headroom = 100.0 - 45.0 * h / (hoursPerWindow - 1);
+        buckets.add(_bucket(t, headroom));
+      }
+    }
+    File('${cache.path}/buckets_codex.json')
+        .writeAsStringSync(jsonEncode(buckets));
 
     final result = await runCli([
       'stats',
@@ -287,12 +299,12 @@ void main() {
     final json = jsonDecode(result.stdout as String) as Map<String, dynamic>;
     final fit = (json['codex'] as Map<String, dynamic>)['tier_fit']
         as Map<String, dynamic>;
-    expect(fit['sample_count'], 20);
-    expect((fit['recommended'] as Map<String, dynamic>)['name'], 'Lite');
-    expect(
-      (fit['recommended'] as Map<String, dynamic>)['monthly_delta'],
-      -10,
-    );
+    expect(fit['windows'], windows);
+    expect(fit['sample_count'], windows * hoursPerWindow);
+    final recommended = fit['recommended'] as Map<String, dynamic>;
+    expect(recommended['name'], 'Lite');
+    expect(recommended['monthly_delta'], -10);
+    expect(recommended['breach_upper_bound'], lessThanOrEqualTo(0.15));
     final options = (fit['options'] as List).cast<Map<String, dynamic>>();
     expect(
       options.firstWhere(
@@ -331,24 +343,4 @@ HeadroomBucket _scheduleBucket(int now) {
   return HeadroomBucket(start: scheduledAt - 7 * Duration.secondsPerDay)
     ..add(92)
     ..add(92);
-}
-
-Map<String, dynamic> _bucketSamplesAt(
-  int start,
-  double headroom,
-  int samples,
-) {
-  final hist = List<int>.filled(20, 0);
-  final bin = (headroom / 5).floor().clamp(0, 19);
-  hist[bin] = samples;
-  return {
-    's': start - (start % Duration.secondsPerHour),
-    'n': samples,
-    'sum': headroom * samples,
-    'sq': headroom * headroom * samples,
-    'min': headroom,
-    'max': headroom,
-    'x': headroom <= kSpentHeadroomFloor ? samples : 0,
-    'h': hist,
-  };
 }

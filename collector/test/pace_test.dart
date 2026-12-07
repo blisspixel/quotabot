@@ -61,5 +61,35 @@ void main() {
       expect(p.wastedAtReset, greaterThan(0));
       expect(p.verdict, contains('expire unused'));
     });
+
+    test('projected waste is continuous across the 0.2%/h steady floor', () {
+      final resetsAt = now + 2 * 3600; // 2h away
+      final idle = computePace(
+        headroom: 80,
+        resetsAt: resetsAt,
+        burnPerHour: 0,
+        now: now,
+      )!;
+      expect(idle.burnPerHour, 0);
+      expect(idle.runwayHours, isNull);
+      expect(idle.verdict, contains('steady'));
+      expect(idle.wastedAtReset, closeTo(80, 1e-9));
+
+      double? prevWaste;
+      for (var step = 0; step <= 40; step++) {
+        final burn = step * 0.01; // 0.00 .. 0.40 across 0.20
+        final pace = computePace(
+          headroom: 80,
+          resetsAt: resetsAt,
+          burnPerHour: burn,
+          now: now,
+        )!;
+        expect(pace.wastedAtReset, closeTo(80 - burn * 2, 1e-9));
+        if (prevWaste != null) {
+          expect((prevWaste - pace.wastedAtReset!).abs(), lessThan(0.05));
+        }
+        prevWaste = pace.wastedAtReset;
+      }
+    });
   });
 }
