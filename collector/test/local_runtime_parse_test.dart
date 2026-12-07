@@ -540,6 +540,7 @@ void main() {
             embedding: null,
             textGeneration: null,
             digest: null,
+            kvBytesPerToken: null,
           ),
         ],
         loaded: const [],
@@ -568,6 +569,7 @@ void main() {
           embedding: null,
           textGeneration: null,
           digest: null,
+          kvBytesPerToken: null,
         ),
         (
           name: 'b',
@@ -585,6 +587,7 @@ void main() {
           embedding: null,
           textGeneration: null,
           digest: null,
+          kvBytesPerToken: null,
         ),
       ];
       final loaded = <LocalModel>[
@@ -604,6 +607,7 @@ void main() {
           embedding: null,
           textGeneration: null,
           digest: null,
+          kvBytesPerToken: null,
         ),
         installed[1],
       ];
@@ -646,6 +650,7 @@ void main() {
             embedding: null,
             textGeneration: null,
             digest: null,
+            kvBytesPerToken: null,
           ),
           (
             name: 'llama3.2:3b',
@@ -663,6 +668,7 @@ void main() {
             embedding: null,
             textGeneration: null,
             digest: null,
+            kvBytesPerToken: null,
           ),
         ],
         loaded: const [],
@@ -672,6 +678,62 @@ void main() {
       expect(cloud.cloudOffloaded, isTrue);
       expect(cloud.local, isTrue); // reachable via the local daemon
       expect(onDevice.cloudOffloaded, isFalse);
+    });
+  });
+
+  group('ollamaShowFromJson KV architecture parsing (#268)', () {
+    test('parses explicit key/value lengths for Qwen3-8B', () {
+      final caps = ollamaShowFromJson({
+        'capabilities': ['completion', 'tools'],
+        'model_info': {
+          'qwen3.context_length': 40960,
+          'qwen3.block_count': 36,
+          'qwen3.attention.head_count_kv': 8,
+          'qwen3.attention.key_length': 128,
+          'qwen3.attention.value_length': 128,
+        },
+      });
+      expect(caps, isNotNull);
+      expect(caps!.context, 40960);
+      // 36 * 8 * (128 + 128) * 2 (F16) = 147,456 bytes/token
+      expect(caps.kvBytesPerToken, 147456);
+    });
+
+    test(
+        'falls back to embedding_length / head_count when key/value lengths omitted',
+        () {
+      final caps = ollamaShowFromJson({
+        'capabilities': ['completion'],
+        'model_info': {
+          'llama.block_count': 32,
+          'llama.attention.head_count': 32,
+          'llama.attention.head_count_kv': 8,
+          'llama.embedding_length': 4096,
+        },
+      });
+      expect(caps, isNotNull);
+      // head_dim = 4096 / 32 = 128; 32 * 8 * (128 + 128) * 2 = 131,072
+      expect(caps!.kvBytesPerToken, 131072);
+    });
+
+    test('leaves kvBytesPerToken null when keys are missing or non-numeric',
+        () {
+      final missing = ollamaShowFromJson({
+        'capabilities': ['completion'],
+        'model_info': {'qwen3.block_count': 36},
+      });
+      expect(missing!.kvBytesPerToken, isNull);
+
+      final bad = ollamaShowFromJson({
+        'capabilities': ['completion'],
+        'model_info': {
+          'qwen3.block_count': '36',
+          'qwen3.attention.head_count_kv': 8,
+          'qwen3.attention.key_length': 128,
+          'qwen3.attention.value_length': 128,
+        },
+      });
+      expect(bad!.kvBytesPerToken, isNull);
     });
   });
 }

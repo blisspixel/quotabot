@@ -2090,10 +2090,68 @@ void main() {
 
     expect(fit.status, LocalHardwareFitStatus.comfortable);
     expect(fit.basis, 'gpu_memory');
+    expect(fit.estimateBasis, 'size_only');
     expect(fit.estimatedMemoryBytes, 5 * gib);
+    expect(json['hardware_fit_estimate_basis'], 'size_only');
     expect(json['fit_available_bytes'], 10 * gib);
     expect(json['fit_total_bytes'], 12 * gib);
     expect(json['hardware_observed_at'], _now);
+  });
+
+  test('hardware fit accounts for KV cache at required context (#268)', () {
+    const gib = 1024 * 1024 * 1024;
+    // Qwen3-8B Q4_K_M: 5,027,783,488 bytes, 36 layers, 8 KV heads, head_dim 128
+    // -> 147,456 bytes/token at F16 (~4.5 GiB at 32K -> ~9.2 GiB total).
+    const qwen3 = ModelInfo(
+      id: 'qwen3:8b',
+      local: true,
+      contextTokens: 40960,
+      sizeBytes: 5027783488,
+      kvBytesPerToken: 147456,
+    );
+    const gpu8 = LocalHardwareInfo(
+      asOf: _now,
+      gpuMemoryTotalBytes: 8 * gib,
+      gpuMemoryAvailableBytes: (7.5 * gib) ~/ 1,
+      gpuCount: 1,
+    );
+
+    final fit32k = localModelHardwareFit(
+      qwen3,
+      gpu8,
+      requiredContext: 32768,
+    );
+    expect(fit32k.status, LocalHardwareFitStatus.constrained);
+    expect(fit32k.basis, 'gpu_memory');
+    expect(fit32k.estimateBasis, 'weights_and_kv_cache');
+    expect(fit32k.contextTokens, 32768);
+    expect(fit32k.estimatedMemoryBytes! / gib, closeTo(9.245, 0.05));
+    expect(
+        fit32k.toJson()['hardware_fit_estimate_basis'], 'weights_and_kv_cache');
+    expect(fit32k.toJson()['hardware_fit_context_tokens'], 32768);
+
+    // Without KV architecture metadata, keeps the size-only estimate and marks
+    // the basis context-blind.
+    const unknownArch = ModelInfo(
+      id: 'qwen3:8b-no-arch',
+      local: true,
+      contextTokens: 40960,
+      sizeBytes: 5027783488,
+    );
+    final fitSizeOnly = localModelHardwareFit(
+      unknownArch,
+      gpu8,
+      requiredContext: 32768,
+    );
+    expect(fitSizeOnly.status, LocalHardwareFitStatus.comfortable);
+    expect(fitSizeOnly.estimateBasis, 'size_only');
+    expect(fitSizeOnly.contextTokens, isNull);
+    expect(fitSizeOnly.estimatedMemoryBytes! / gib, closeTo(5.85, 0.05));
+    expect(fitSizeOnly.toJson()['hardware_fit_estimate_basis'], 'size_only');
+
+    // ModelInfo round-trips kv_bytes_per_token cleanly through JSON.
+    final roundTripped = ModelInfo.fromJson(qwen3.toJson());
+    expect(roundTripped.kvBytesPerToken, 147456);
   });
 
   test('hardware fit distinguishes tight, constrained, unknown, and loaded',
