@@ -199,7 +199,8 @@ in [Building from source](docs/BUILDING.md).
 
 Run `quotabot mcp` with a release CLI from 0.11.0 onward. The MCP server supports
 stdio and authenticated loopback HTTP. Its complete
-tool and schema contract is in [AGENTS.md](AGENTS.md). See the
+tool and schema contract is in [docs/AGENT-GUIDE.md](docs/AGENT-GUIDE.md) and
+[docs/SCHEMA.md](docs/SCHEMA.md). See the
 [LiteLLM integration](integrations/litellm/) and
 [minimal MCP clients](integrations/mcp_clients/) for working examples. The
 [harness setup pack](integrations/harnesses/) prints versioned advisory

@@ -1,6 +1,17 @@
 # Linux desktop first-use trial
 
-Use an x86-64 Linux desktop with the normal quotabot desktop libraries.
+Use an x86-64 Linux desktop with GTK 3 and the Ayatana AppIndicator runtime
+library. On Debian or Ubuntu, install it before launching the bundle:
+
+```bash
+sudo apt install libayatana-appindicator3-1
+```
+
+Without AppIndicator (`libayatana-appindicator3.so.1`,
+`libayatana-indicator3.so.7`, and `libayatana-ido3-0.4.so.0`), the executable
+exits with status 127 before opening a window. See
+[Desktop release bundles](DESKTOP-DISTRIBUTION.md#linux) for distribution notes.
+
 Choose a new directory and run the following commands there. They download
 the exact 0.11.22 desktop bundle and verify its checksum before extraction.
 A provider login, installed quotabot CLI and Flutter SDK are unnecessary.

@@ -3,8 +3,9 @@
 Thanks for your interest. quotabot is a small, local-first tool, and
 contributions that keep it simple and correct are very welcome. Agents editing
 this repository follow the repository rules in [AGENTS.md](AGENTS.md). The MCP
-and CLI contract for agents using quotabot is in that same file.
-[CLAUDE.md](CLAUDE.md) imports it.
+and CLI contract for agents using quotabot is in
+[docs/AGENT-GUIDE.md](docs/AGENT-GUIDE.md).
+[CLAUDE.md](CLAUDE.md) imports `AGENTS.md`.
 
 ## Ways to help
 

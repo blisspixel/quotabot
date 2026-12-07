@@ -98,6 +98,7 @@ and [Setup](SETUP.md).
 - [../SECURITY.md](../SECURITY.md): trust boundaries and private vulnerability
   reporting.
 
-For agent integration, also see [../AGENTS.md](../AGENTS.md),
+For agent integration, see [AGENT-GUIDE.md](AGENT-GUIDE.md),
+[../AGENTS.md](../AGENTS.md),
 [../integrations/mcp_clients/](../integrations/mcp_clients/), and
 [../integrations/litellm/](../integrations/litellm/).
