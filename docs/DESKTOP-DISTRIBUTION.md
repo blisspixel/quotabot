@@ -170,8 +170,15 @@ tar -xzf "$asset" -C "$destination"
 "$destination/quotabot"
 ```
 
-The portable bundle requires the normal GTK desktop runtime libraries. The
-release build itself is produced and readiness-tested on Ubuntu. Other Linux
+The portable bundle requires GTK 3 and the Ayatana AppIndicator runtime
+library (`libayatana-appindicator3.so.1`, `libayatana-indicator3.so.7`, and
+`libayatana-ido3-0.4.so.0`). On Debian or Ubuntu:
+
+```bash
+sudo apt install libayatana-appindicator3-1
+```
+
+The release build itself is produced and readiness-tested on Ubuntu. Other Linux
 distributions may need equivalent GTK, AppIndicator, and system tray packages.
 
 ## Update, rollback, and uninstall
