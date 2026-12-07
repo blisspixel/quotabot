@@ -476,19 +476,87 @@ BurnStat burnRateWithError(
   return BurnStat(perHour: -slope, sePerHour: se, samples: n);
 }
 
+/// Classifies a quota window's nominal period for burn-rate shrinkage pooling.
+///
+/// Burn is expressed in percent of that window per hour, so 5-hour windows and
+/// weekly windows sit on different scales and must not share a shrinkage pool.
+/// Returns null when the window has no recognized nominal length so unknown
+/// windows stay unshrunk rather than pooling across mismatched scales.
+String? burnShrinkageWindowClass(QuotaWindow? window) {
+  if (window == null) return null;
+  final raw = window.label.toLowerCase().trim();
+  if (raw.isEmpty) return null;
+  // Strip trailing parenthetical qualifiers such as "5h (models)".
+  final base = raw.replaceFirst(RegExp(r'\s*\([^)]*\)\s*$'), '').trim();
+  final slug = base.replaceAll(RegExp(r'[^a-z0-9]+'), '');
+  switch (slug) {
+    case '5h' || '5hour' || 'fivehour' || 'session':
+      return '5h';
+    case 'daily' || '1d' || '1day' || '24h' || '24hour':
+      return 'daily';
+    case 'weekly' || '7d' || '7day' || '168h':
+      return 'weekly';
+    case 'monthly' || '30d' || '30day':
+      return 'monthly';
+  }
+  final hours = RegExp(r'^(\d+)(?:h|hr|hrs|hour|hours)$').firstMatch(slug);
+  if (hours != null) {
+    final value = int.tryParse(hours.group(1)!);
+    if (value != null && value > 0) {
+      if (value == 24) return 'daily';
+      if (value == 168) return 'weekly';
+      return '${value}h';
+    }
+  }
+  final days = RegExp(r'^(\d+)(?:d|day|days)$').firstMatch(slug);
+  if (days != null) {
+    final value = int.tryParse(days.group(1)!);
+    if (value != null && value > 0) {
+      if (value == 1) return 'daily';
+      if (value == 7) return 'weekly';
+      if (value == 30) return 'monthly';
+      return '${value}d';
+    }
+  }
+  return null;
+}
+
 /// Empirical-Bayes shrinkage for recent burn estimates.
 ///
 /// Each fitted provider/account burn is partially pooled toward the
-/// sample-weighted fleet mean. Thin histories move more; large histories mostly
-/// speak for themselves. The function is intentionally conservative: it needs a
-/// real cross-provider/account pool, never invents a burn estimate for a stat
-/// with no fitted slope, and keeps the original sample count so routing
-/// confidence still reflects how much direct history the candidate has.
+/// sample-weighted mean of its window class (or the whole map when
+/// [windowClassByKey] is omitted). Thin histories move more; large histories
+/// mostly speak for themselves. A class shrinks only when it has at least three
+/// usable members; entries with an unknown (null) class or a smaller class stay
+/// unshrunk. Never invents a burn estimate for a stat with no fitted slope, and
+/// keeps the original sample count so routing confidence still reflects how
+/// much direct history the candidate has.
 Map<String, BurnStat> shrinkBurnStats(
   Map<String, BurnStat> stats, {
   int priorSamples = kBurnShrinkagePriorSamples,
+  Map<String, String?>? windowClassByKey,
 }) {
   if (priorSamples <= 0) return Map<String, BurnStat>.of(stats);
+  if (windowClassByKey == null) {
+    return _shrinkBurnPool(stats, priorSamples: priorSamples);
+  }
+  final byClass = <String, Map<String, BurnStat>>{};
+  final result = Map<String, BurnStat>.of(stats);
+  for (final entry in stats.entries) {
+    final windowClass = windowClassByKey[entry.key];
+    if (windowClass == null || windowClass.isEmpty) continue;
+    (byClass[windowClass] ??= <String, BurnStat>{})[entry.key] = entry.value;
+  }
+  for (final pool in byClass.values) {
+    result.addAll(_shrinkBurnPool(pool, priorSamples: priorSamples));
+  }
+  return result;
+}
+
+Map<String, BurnStat> _shrinkBurnPool(
+  Map<String, BurnStat> stats, {
+  required int priorSamples,
+}) {
   final usable = stats.entries.where((entry) {
     final burn = entry.value.perHour;
     return burn != null && burn.isFinite && entry.value.samples > 0;
@@ -1168,12 +1236,26 @@ Pace? computePace({
   }
 
   if (burn < 0.2) {
-    return const Pace(
+    if (resetsAt == null || resetsAt <= now) {
+      return const Pace(
+        burnPerHour: 0,
+        runwayHours: null,
+        projectedUsedAtReset: null,
+        hoursEarlyExhaust: null,
+        wastedAtReset: null,
+        verdict: 'steady; not drawing down right now',
+      );
+    }
+    final toReset = (resetsAt - now) / 3600.0;
+    final used = (100 - headroom).clamp(0.0, 100.0).toDouble();
+    final projected = (used + burn * toReset).clamp(0.0, 100.0).toDouble();
+    final wasted = (100 - projected).clamp(0.0, 100.0).toDouble();
+    return Pace(
       burnPerHour: 0,
       runwayHours: null,
-      projectedUsedAtReset: null,
+      projectedUsedAtReset: projected,
       hoursEarlyExhaust: null,
-      wastedAtReset: null,
+      wastedAtReset: wasted,
       verdict: 'steady; not drawing down right now',
     );
   }

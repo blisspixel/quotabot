@@ -1652,14 +1652,21 @@ WindowForecast? classifyForecast({
 }
 
 /// How much to trust a candidate's numbers, in (0, 1]: a stale (cached) read is
-/// half-trusted, and a metered provider's burn estimate is weighted by sample
-/// adequacy `n / (n + 4)` (a shrinkage prior, so a two-point fit is not trusted
-/// like a twenty-point one). Local runtimes need no burn, so only freshness.
-double _confidence(ProviderQuota q, double? burnSe, int samples, int now) {
+/// half-trusted, and a metered provider with a fitted burn estimate is weighted
+/// by sample adequacy `n / (n + 4)` whether or not an OLS standard error exists
+/// yet (so adding a third sample never drops confidence). When no fitted burn
+/// sample count is available, adequacy defaults to 0.6. Local runtimes need no
+/// burn, so only freshness.
+double _confidence(
+  ProviderQuota q,
+  bool hasFittedBurn,
+  int samples,
+  int now,
+) {
   final fresh = q.isLocal || isTrustedQuotaEvidenceAt(q, now) ? 1.0 : 0.5;
   if (q.isLocal) return fresh;
   if (q.isManual) return fresh * 0.35;
-  final adequacy = burnSe == null ? 0.6 : samples / (samples + 4);
+  final adequacy = hasFittedBurn && samples > 0 ? samples / (samples + 4) : 0.6;
   final provenance = q.sourceClass.isMachineScoped
       ? kMachineScopedEvidenceConfidenceFactor
       : 1.0;
@@ -1922,7 +1929,7 @@ RouteSuggestion suggestRoute(
             candidateResetsAt,
             now,
           );
-    final confidence = _confidence(q, burnSe, samples, now);
+    final confidence = _confidence(q, stat?.perHour != null, samples, now);
     final wasteBurn = accountStat ??
         ((measuredProviderCounts[q.provider] ?? 0) == 1 ? providerStat : null);
     final projectedWaste = _projectedWastePercent(
