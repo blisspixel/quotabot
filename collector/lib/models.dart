@@ -1475,13 +1475,21 @@ BurnStat? burnStatForQuota(Map<String, BurnStat> stats, ProviderQuota quota) =>
 /// A recent burn-rate estimate with its uncertainty, the input routing uses to
 /// forecast headroom. [perHour] is percent of quota consumed per hour (negative
 /// when headroom is easing), [sePerHour] the standard error of that estimate
-/// (null when too few points to estimate it), and [samples] the number of points
-/// it was fit from. Produced by `burnRateWithError`; consumed by `suggestRoute`.
+/// (null when too few points to estimate it), [processSdPerHour] the optional
+/// estimated standard deviation of hourly depletion increments (process noise
+/// `s_d` over the current draw-down run), and [samples] the number of points it
+/// was fit from. Produced by `burnRateWithError`; consumed by `suggestRoute`.
 class BurnStat {
   final double? perHour;
   final double? sePerHour;
+  final double? processSdPerHour;
   final int samples;
-  const BurnStat({this.perHour, this.sePerHour, this.samples = 0});
+  const BurnStat({
+    this.perHour,
+    this.sePerHour,
+    this.processSdPerHour,
+    this.samples = 0,
+  });
 }
 
 /// Upstream configuration evidence, never an inference observation or a claim

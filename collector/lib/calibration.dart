@@ -23,6 +23,11 @@ import 'models.dart';
 /// count, but casual surfaces withhold a percentage that would look conclusive.
 const int kMinCalibrationHeadlineSamples = 40;
 
+/// Minimum resolved positive exhaustion events required before presenting a
+/// calibration headline, so a zero-event or ultra-rare series never prints a
+/// high agreement score without evidence on actual exhaustions.
+const int kMinCalibrationHeadlineEvents = 5;
+
 /// Tuning fits on the earlier history and must independently improve on this
 /// later fraction. The forecast horizon is left as a gap between the partitions
 /// so a fit outcome cannot consume an observation from the validation tail.
@@ -59,7 +64,10 @@ class CalibrationBin {
 /// predictions.
 class CalibrationReport {
   final int samples;
+  final int events;
+  final double? baseRate;
   final double? brier;
+  final double? brierSkill;
   final double? ece;
   final double? calibration;
   final int spanDays;
@@ -68,7 +76,10 @@ class CalibrationReport {
 
   const CalibrationReport({
     required this.samples,
+    this.events = 0,
+    this.baseRate,
     required this.brier,
+    this.brierSkill,
     required this.ece,
     required this.calibration,
     required this.spanDays,
@@ -77,11 +88,16 @@ class CalibrationReport {
   });
 
   bool get headlineReady =>
-      samples >= kMinCalibrationHeadlineSamples && calibration != null;
+      samples >= kMinCalibrationHeadlineSamples &&
+      events >= kMinCalibrationHeadlineEvents &&
+      brierSkill != null &&
+      brierSkill! > 0 &&
+      calibration != null;
 
   /// The one-line headline shared by casual surfaces. It names the exact score
   /// instead of implying that `1 - ECE` is an individual-forecast hit rate, and
-  /// remains absent until the minimum evidence threshold is met.
+  /// remains absent until the minimum evidence threshold and positive skill
+  /// over the base rate are met.
   String? get headline => headlineReady
       ? '${(calibration! * 100).round()}% calibration agreement across '
           '$samples resolved forecasts'
@@ -89,11 +105,15 @@ class CalibrationReport {
 
   Map<String, dynamic> toJson() => {
         'samples': samples,
+        'events': events,
+        if (baseRate != null) 'base_rate': baseRate,
         if (brier != null) 'brier_score': brier,
+        if (brierSkill != null) 'brier_skill': brierSkill,
         if (ece != null) 'expected_calibration_error': ece,
         if (calibration != null) 'calibration': calibration,
         'headline_ready': headlineReady,
         'minimum_headline_samples': kMinCalibrationHeadlineSamples,
+        'minimum_headline_events': kMinCalibrationHeadlineEvents,
         'span_days': spanDays,
         'horizon_hours': horizonHours,
         'bins': bins.map((b) => b.toJson()).toList(),
@@ -118,19 +138,21 @@ class _Samples {
   );
 }
 
-/// Replays the strand predictor over one provider's [buckets]. For each historical
-/// hour with enough prior data to estimate burn and a fully elapsed horizon
-/// ahead, it records the predicted probability the window is spent within
-/// [horizonHours] (the same [strandProbability] routing uses) and the actual
-/// outcome (did mean headroom fall to [spentFloor] or below within that horizon).
+/// Replays the strand predictor over one provider's [buckets]. For each
+/// historical hour with enough prior data to estimate burn and a fully elapsed
+/// window/horizon ahead, it records the predicted probability the window is
+/// spent before the next refill (capped at [horizonHours], matching what
+/// [suggestRoute] passes to [strandProbability]) and the actual outcome (did
+/// any bucket up to that deadline reach `min <= spentFloor` or `exhausted > 0`).
 _Samples _replay(
   List<HeadroomBucket> buckets,
   int now,
   int horizonHours,
   int burnLookbackHours,
   double spentFloor,
-  String series,
-) {
+  String series, {
+  bool includeProcessNoise = kDefaultIncludeProcessNoise,
+}) {
   final usable = buckets.where((b) => b.count > 0).toList()
     ..sort((a, b) => a.start.compareTo(b.start));
   final spanDays = usable.length < 2
@@ -141,34 +163,55 @@ _Samples _replay(
   final outcomes = <int>[];
   final predictedAt = <int>[];
   final seriesKeys = <String>[];
+  // Precompute indices where a refill jump occurred (usable[j] starts a new
+  // window after usable[j - 1]).
+  final refillStarts = <int>[];
+  for (var j = 1; j < usable.length; j++) {
+    if (usable[j].mean - usable[j - 1].mean > kResetRefillJumpPercent) {
+      refillStarts.add(usable[j].start);
+    }
+  }
+  var refillCursor = 0;
   for (var i = 0; i < usable.length; i++) {
     final t = usable[i].start;
-    // The horizon must be fully in the past to resolve the outcome honestly.
-    if (t + horizonSecs > now) break;
-    final past = usable.where((b) => b.start <= t).toList();
+    while (
+        refillCursor < refillStarts.length && refillStarts[refillCursor] <= t) {
+      refillCursor++;
+    }
+    final nextReset =
+        refillCursor < refillStarts.length ? refillStarts[refillCursor] : null;
+    final horizonEnd = t + horizonSecs;
+    final deadline =
+        nextReset != null && nextReset < horizonEnd ? nextReset : horizonEnd;
+    // The forecast deadline must be fully in the past to resolve honestly.
+    if (deadline > now) continue;
+    final past = usable.sublist(0, i + 1);
     final burn = burnRateWithError(past, t, lookbackHours: burnLookbackHours);
     final p = strandProbability(
       usable[i].mean,
       burn.perHour,
       burn.sePerHour,
-      t + horizonSecs,
+      deadline,
       t,
+      processSd: includeProcessNoise ? burn.processSdPerHour : null,
     );
     if (p == null) continue; // no burn signal: nothing to grade
     final ahead =
-        usable.where((b) => b.start > t && b.start <= t + horizonSecs).toList();
+        usable.where((b) => b.start > t && b.start <= deadline).toList();
     if (ahead.isEmpty) continue; // unobserved horizon: cannot resolve
     predicted.add(p);
-    outcomes.add(ahead.any((b) => b.mean <= spentFloor) ? 1 : 0);
+    outcomes.add(
+      ahead.any((b) => b.min <= spentFloor || b.exhausted > 0) ? 1 : 0,
+    );
     predictedAt.add(t);
     seriesKeys.add(series);
   }
   return _Samples(predicted, outcomes, predictedAt, seriesKeys, spanDays);
 }
 
-/// Scores pooled prediction/outcome pairs into a [CalibrationReport] (Brier, ECE,
-/// and a [bins]-bucket reliability diagram). Null scores when there is nothing to
-/// grade. Pure.
+/// Scores pooled prediction/outcome pairs into a [CalibrationReport] (Brier,
+/// Brier skill over base rate, ECE, and a [bins]-bucket reliability diagram).
+/// Null scores when there is nothing to grade. Pure.
 CalibrationReport _score(_Samples s, int horizonHours, int bins) {
   final predicted = s.predicted;
   final outcomes = s.outcomes;
@@ -176,7 +219,10 @@ CalibrationReport _score(_Samples s, int horizonHours, int bins) {
   if (n == 0) {
     return CalibrationReport(
       samples: 0,
+      events: 0,
+      baseRate: null,
       brier: null,
+      brierSkill: null,
       ece: null,
       calibration: null,
       spanDays: s.spanDays,
@@ -185,10 +231,17 @@ CalibrationReport _score(_Samples s, int horizonHours, int bins) {
     );
   }
   var brierSum = 0.0;
+  var events = 0;
   for (var i = 0; i < n; i++) {
-    final d = predicted[i] - outcomes[i];
+    final outcome = outcomes[i];
+    events += outcome;
+    final d = predicted[i] - outcome;
     brierSum += d * d;
   }
+  final brier = brierSum / n;
+  final baseRate = events / n;
+  final baseBrier = baseRate * (1.0 - baseRate);
+  final double? brierSkill = baseBrier > 0 ? 1.0 - (brier / baseBrier) : null;
   final sumP = List<double>.filled(bins, 0);
   final sumO = List<int>.filled(bins, 0);
   final cnt = List<int>.filled(bins, 0);
@@ -214,7 +267,10 @@ CalibrationReport _score(_Samples s, int horizonHours, int bins) {
   }
   return CalibrationReport(
     samples: n,
-    brier: brierSum / n,
+    events: events,
+    baseRate: baseRate,
+    brier: brier,
+    brierSkill: brierSkill,
     ece: ece,
     calibration: (1 - ece).clamp(0.0, 1.0).toDouble(),
     spanDays: s.spanDays,
@@ -231,6 +287,7 @@ CalibrationReport calibrationFromHistory(
   int burnLookbackHours = 6,
   double spentFloor = kSpentHeadroomFloor,
   int bins = 10,
+  bool includeProcessNoise = kDefaultIncludeProcessNoise,
 }) =>
     _score(
       _replay(
@@ -240,6 +297,7 @@ CalibrationReport calibrationFromHistory(
         burnLookbackHours,
         spentFloor,
         '',
+        includeProcessNoise: includeProcessNoise,
       ),
       horizonHours,
       bins,
@@ -255,6 +313,7 @@ CalibrationReport calibrationAcross(
   int burnLookbackHours = 6,
   double spentFloor = kSpentHeadroomFloor,
   int bins = 10,
+  bool includeProcessNoise = kDefaultIncludeProcessNoise,
 }) {
   return _score(
     _replayAcross(
@@ -263,6 +322,7 @@ CalibrationReport calibrationAcross(
       horizonHours,
       burnLookbackHours,
       spentFloor,
+      includeProcessNoise: includeProcessNoise,
     ),
     horizonHours,
     bins,
@@ -274,8 +334,9 @@ _Samples _replayAcross(
   int now,
   int horizonHours,
   int burnLookbackHours,
-  double spentFloor,
-) {
+  double spentFloor, {
+  bool includeProcessNoise = kDefaultIncludeProcessNoise,
+}) {
   final predicted = <double>[];
   final outcomes = <int>[];
   final predictedAt = <int>[];
@@ -289,6 +350,7 @@ _Samples _replayAcross(
       burnLookbackHours,
       spentFloor,
       entry.key,
+      includeProcessNoise: includeProcessNoise,
     );
     predicted.addAll(s.predicted);
     outcomes.addAll(s.outcomes);
