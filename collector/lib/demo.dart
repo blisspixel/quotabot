@@ -87,6 +87,7 @@ List<ProviderQuota> demoProviders(int now) {
         embedding: embedding,
         textGeneration: null,
         digest: null,
+        kvBytesPerToken: null,
       );
 
   const gb = 1024 * 1024 * 1024;

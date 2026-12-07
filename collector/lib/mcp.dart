@@ -1149,9 +1149,26 @@ final _modelEntrySchema = JsonSchema.object(
         'local_execution_unverified',
       ],
     ),
+    'hardware_fit_estimate_basis': JsonSchema.string(
+      description: 'How estimated_memory_bytes was computed for an unloaded '
+          'model: weights_and_kv_cache (context-aware using architecture '
+          'metadata) or size_only (context-blind file-size heuristic).',
+      enumValues: const ['weights_and_kv_cache', 'size_only'],
+    ),
+    'hardware_fit_context_tokens': JsonSchema.integer(
+      description:
+          'Context floor in tokens used when hardware_fit_estimate_basis '
+          'is weights_and_kv_cache.',
+    ),
     'estimated_memory_bytes': JsonSchema.integer(
       description: 'Conservative memory estimate derived from installed model '
-          'size, including bounded runtime overhead.',
+          'size plus either KV-cache metadata at the route context or bounded '
+          'runtime overhead.',
+    ),
+    'kv_bytes_per_token': JsonSchema.integer(
+      description:
+          'Estimated F16 KV-cache bytes per context token derived from '
+          'runtime architecture metadata, when available.',
     ),
     'fit_available_bytes': JsonSchema.integer(
       description: 'Currently available bytes in the selected fit pool.',

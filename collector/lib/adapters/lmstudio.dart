@@ -189,6 +189,7 @@ LmStudioModelInventory? lmStudioV1FromJson(
           embedding: _declaredEmbedding(type),
           textGeneration: type == 'decision' ? false : null,
           digest: null,
+          kvBytesPerToken: null,
         );
     installed.add(modelWithContext(boundedIntFromWire(
       m['max_context_length'],
@@ -280,6 +281,7 @@ LmStudioModelInventory? lmStudioNativeFromJson(
           embedding: _declaredEmbedding(type),
           textGeneration: null,
           digest: null,
+          kvBytesPerToken: null,
         );
     installed.add(modelWithContext(boundedIntFromWire(
       m['max_context_length'],
@@ -330,6 +332,7 @@ List<LocalModel>? lmStudioCompatFromJson(dynamic data) {
           embedding: null,
           textGeneration: null,
           digest: null,
+          kvBytesPerToken: null,
         ),
   ];
 }

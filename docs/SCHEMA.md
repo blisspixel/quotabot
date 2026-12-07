@@ -483,7 +483,11 @@ Eligible local-runtime entries can also include
 `vram_bytes`, and `quant` when the runtime exposes them, so routers can
 distinguish ready-now models from installed models that may need a cold start.
 An on-device local entry also carries advisory `hardware_fit` (`loaded`,
-`comfortable`, `tight`, `constrained`, or `unknown`), `hardware_fit_basis`, and,
+`comfortable`, `tight`, `constrained`, or `unknown`), `hardware_fit_basis`,
+optional `hardware_fit_estimate_basis` (`weights_and_kv_cache` when estimated
+with architecture KV metadata at a required context, or `size_only` when
+context-blind), optional `hardware_fit_context_tokens`, optional
+`kv_bytes_per_token`, and,
 when known, `estimated_memory_bytes`, `fit_available_bytes`, `fit_total_bytes`,
 and `hardware_observed_at`. Fit is a metadata-only ranking signal, not an
 availability gate or performance claim. Unknown load state yields unknown fit
@@ -554,9 +558,13 @@ fields. Each provider insight includes distribution fields, sampled-day streaks,
 `contribution_calendar`, `best_time_windows`, optional `schedule_hint`, and
 optional pace. When the caller supplies explicit tier-plan candidates to
 `quotabot stats`, each provider can also include optional `tier_fit` with
-`max_breach_probability`, `sample_count`, nullable `recommended`, and `options`.
+`max_breach_probability`, `windows`, `sample_count`, optional
+`insufficient_windows`, nullable `recommended`, and `options`.
 Each tier option contains `name`, `cap_percent_of_current`,
-`breach_probability`, `sample_count`, `meets_risk_tolerance`, and optional
+`breach_probability`, optional one-sided 95% Clopper-Pearson
+`breach_upper_bound`, `windows`, `sample_count`, `meets_risk_tolerance`,
+optional `censored` (when windows hit the current cap for a plan larger than
+100%), and optional
 caller-supplied `monthly_price` plus `monthly_delta`. quotabot never infers plan
 prices or caps for this object. Calendar entries use the same sampled-day shape
 described below.
@@ -588,11 +596,14 @@ Schedule hints include `scheduled_at`, `wait_seconds`, `resets_at`, `label`,
 
 `quotabot calibration --json` emits `schema`, `generated_at`, `overall`,
 `tuning`, and `by_provider`. Each calibration report carries `samples`,
-`brier_score`, `expected_calibration_error`, `calibration`, `span_days`,
-`horizon_hours`, `headline_ready`, `minimum_headline_samples`, and `bins` (each
+`events`, optional `base_rate`, `brier_score`, optional `brier_skill` (against
+the base rate), `expected_calibration_error`, `calibration`, `span_days`,
+`horizon_hours`, `headline_ready`, `minimum_headline_samples`,
+`minimum_headline_events`, and `bins` (each
 bin: `mean_predicted`, `observed_frequency`, `count`). `calibration` is the
 agreement score `1 - expected_calibration_error`, not individual-forecast
-accuracy. `tuning` reports fitting the strand predictor's burn lookback on the
+accuracy. `headline_ready` requires the minimum forecast sample count, minimum
+resolved exhaustion event count, and positive `brier_skill`. `tuning` reports fitting the strand predictor's burn lookback on the
 user's earlier history and validating it on a later temporal holdout:
 `burn_lookback_hours` (the accepted value, or shipped default), `tuned`,
 `samples`, `fit_samples`, `validation_samples`, `temporal_validation`, and, when

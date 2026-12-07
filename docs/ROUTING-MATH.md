@@ -112,8 +112,16 @@ not dominate. Use the median of diffs as a robust center and the MAD for scale:
 else the EWMA. This is a soft Huberization; the PhD board cares that we did not
 let one spike masquerade as a trend.
 
-Output: a burn estimate `beta_i` with standard error `se_i`. Today's code keeps
-only `beta`; adding `se` is the smallest change that unlocks every interval below.
+Output: a burn estimate `beta_i` with standard error `se_i` and hourly process
+increment deviation `s_d` (`BurnStat`).
+
+**Shipped estimator (`insights.dart` `burnRateWithError`):** unweighted OLS on
+hourly bucket means over the lookback window (default 6 h), restricted to the
+current draw-down run after any refill jump over `kResetRefillJumpPercent` (40
+points), with textbook OLS slope standard error `se = sqrt((SSR / (n - 2)) /
+Sxx)` and sample standard deviation of hourly depletion increments
+`processSdPerHour` (`s_d`). The EWMA and median/MAD robust switch above remain
+planned, not shipped.
 
 ---
 
@@ -156,6 +164,12 @@ p_strand_i = P( h_i - B_i(T_i) <= 0 ),   B_i(T) = cumulative burn over T,
 
 `p_strand` is the honest, comparable risk number Dev asked for, and it feeds both
 the routing penalty (S5) and the confidence label on the UI.
+
+**Shipped spread (`analysis.dart` `riskAdjustedHeadroom`, `strandProbability`):**
+`sd(T) = sqrt((se * T)^2 + s_d^2 * T)`, combining OLS slope standard error
+(`se`) with the draw-down run's hourly depletion increment deviation (`s_d`)
+validated on the corrected calibration ledger (#263, #264). The separate
+`sigma_rob^2 / n` robust parameter-variance term above remains planned.
 
 ---
 
@@ -267,8 +281,9 @@ pace_ratio = beta_i / beta_target.
 `> 1` means on track to strand early (bias away). This is a proportional
 controller whose setpoint is "finish exactly at reset," the textbook way to
 exhaust a renewing budget without starving or stranding. `insights.computePace`
-already computes runway vs reset; this names the controller and closes the loop
-into routing.
+computes runway vs reset and projected waste continuously across the 0.2%/h
+steady-pace display floor (#266), while retaining the calm pace sentence below
+0.2%/h.
 
 ---
 
@@ -292,11 +307,17 @@ enough" flag is the `q_90 << K` special case; this generalizes it to a costed,
 risk-bounded recommendation. (Strictly post-1.0, and optional/secondary per the
 roadmap's no-cost-ledger stance - it informs, it does not become the main view.)
 
-Shipped first slice: `quotabot stats --tier-plan=NAME:CAP[:PRICE]` accepts
-explicit caller-supplied tier caps, where `CAP` is a percent of the current plan,
-and optional monthly prices. It estimates breach probability from the existing
-compact headroom histogram and reports an optional monthly delta only when the
-caller also supplies `--current-price`. No plan cap or price is inferred.
+Shipped slice (`insights.dart` `tierFitAnalysis`): `quotabot stats
+--tier-plan=NAME:CAP[:PRICE]` accepts explicit caller-supplied tier caps, where
+`CAP` is a percent of the current plan, and optional monthly prices. It segments
+history into usage windows at refills (`kResetRefillJumpPercent`), takes each
+window's peak usage (`100 - min headroom`), computes breach rate `k / n` across
+windows plus the exact one-sided 95% Clopper-Pearson upper bound (#265),
+certifies a recommendation only when that upper bound stays within the risk
+tolerance (reporting `insufficient_windows` otherwise), and censors larger
+candidate plans (`cap > 100`) when any window hit the current cap. It reports an
+optional monthly delta only when `--current-price` is supplied. No plan cap or
+price is inferred; the overage-cost newsvendor ROI integral remains planned.
 
 ---
 
@@ -377,11 +398,13 @@ provider speaks for itself. The same Beta-Binomial shrinkage stabilizes reliabil
 `A_i` and the heatmap rates. The practical payoff for Pip: quotabot is sensible on
 day one and sharpens automatically, never demanding a month of data to be useful.
 
-Shipped first hook: routing burn estimates now use a conservative version of this
-idea at the cache boundary. A provider/account with a fitted but thin recent burn
-history is partially pooled toward the current fleet burn mean; providers with no
-fitted slope stay unknown, and high-sample histories remain close to their own
-direct estimate. Raw history buckets are not rewritten.
+Shipped first hook (`insights.dart` `shrinkBurnStats` via `cache.dart`
+`recentBurnStatsByQuota`): routing burn estimates use a fixed prior of 4 samples
+(`kBurnShrinkagePriorSamples = 4`) pooled only within matching nominal window
+classes (such as 5h, daily, weekly) when that class has at least three usable
+members (#267). Smaller classes, unknown window lengths, and stats with no
+fitted slope stay unshrunk, and raw history buckets are not rewritten. The
+empirical variance-ratio prior `sigma^2 / tau^2` above remains planned.
 
 Shipped second hook: provider analytics now use conservative beta-binomial
 shrinkage for reliability rates. Stats, reports, and desktop analytics compute
@@ -417,12 +440,17 @@ fallback      = local runtime, else soonest reset, else passthrough   # shipped
 ```
 
 Properties we can state and defend:
-- **Reduces to today.** Set `z=0`, `W_reset=0`, `C_money=0`, `reliability=freshness=1`:
-  `score_i = h_i / beta_i`, monotone in headroom and inverse burn. The current
-  `suggestRoute` implementation uses effective headroom as the numerator and
-  recent burn as the denominator, exposes that quotient as `runway_hours`, and
-  applies confidence, the first `W_reset` projected-waste multiplier, and an
-  optional caller-supplied cost discount.
+- **Shipped route score (`analysis.dart` `routingScoreBreakdown`).** The code
+  computes `runway_hours * confidence * waste_boost * cost_discount`, where
+  `confidence = freshness * adequacy * provenance` (`freshness` is 1.0 live or
+  0.5 stale; `adequacy` is `n / (n + 4)` whenever a fitted burn exists and 0.6
+  without a fitted sample count (#266); `provenance` discounts machine-scoped
+  evidence). Shrunk reliability (`shrinkInsightsReliability`) is computed for
+  `stats`, reports, and desktop analytics, and does **not** enter the route
+  score today.
+- **Reduces to today.** Set `z=0`, `W_reset=0`, `C_money=0`, `confidence=1`:
+  `score_i = h_i / max(beta_i, beta_floor)`, monotone in headroom and inverse
+  burn.
 - **Risk-monotone.** `dscore/dz <= 0`: more caution never increases a pick's score.
 - **Fail-soft.** Stale cloud snapshots are ineligible for live routing, and every
   decision carries fallback or explicit no-safe-route behavior. Policy tests,
@@ -459,36 +487,34 @@ realized outcomes.
 
 ## 14. Mapping to code, and build order
 
-| Section | Lands in | Status |
-|---|---|---|
-| burn + se, robust | `insights.dart` `burnRateWithError` -> `BurnStat` | shipped |
-| `h_risk`, `p_strand` | `analysis.dart` `riskAdjustedHeadroom`, `strandProbability` | shipped |
-| confidence + provenance | `RouteCandidate.confidence`, `as_of`/`risk_z` | shipped (suggest, top, widget route signal) |
-| `p_strand` surfaced in `top` | `top.dart` `_forecast` (strand % / time-to-empty) | shipped |
-| `--risk` opt-in | `analysis.dart` `suggestRoute` riskZ | shipped |
-| auditable `score_i` heuristic | `analysis.dart` `suggestRoute` | shipped |
-| score component provenance | `analysis.dart` `RoutingScoreBreakdown` -> `runway_hours` | first optimizer hook shipped |
-| projected-waste route boost | `analysis.dart` `RoutingScoreBreakdown` -> `waste_boost` | first waste-weight hook shipped |
-| explicit cost discount | `analysis.dart` `RoutingScoreBreakdown` -> `cost_discount` | opt-in caller policy shipped |
-| quota-stretch winner qualification | `analysis.dart` `kDefaultQuotaStretchThreshold`, `suggestRoute` | opt-in bounded policy shipped |
-| burn shrinkage | `insights.dart` `shrinkBurnStats` -> cache boundary | first hook shipped |
-| reliability shrinkage | `insights.dart` `shrinkInsightsReliability` -> stats/report/app analytics | shipped |
-| heatmap beta-binomial shrinkage | `insights.dart` `WeekHourWindow` usable rates -> scheduling score | shipped |
-| pacing controller | `computePace` -> opt-in model expiring-quota weight | first hook shipped |
-| leases reserve/release | `leases.dart` + MCP `reserve_provider`/`release_provider` | shipped |
-| tier ROI | `stats` / optimizer view | explicit-plan stats advisory shipped |
-| heatmap intensity | `weekHourHeatmap` smoothing + scheduler hint | wrapped smoothing and reset-aware hint shipped |
+Every row distinguishes what the code actually computes today (**Shipped as**)
+from stronger forms described in the design sections above (**Planned / not
+shipped**).
 
-Build order honors the roadmap: `se`, `h_risk`, risk (`z`), leases, the unified
-confidence-weighted runway score, burn shrinkage, reliability shrinkage, and
-heatmap beta-binomial shrinkage are shipped. The first optimizer hook now exposes
-`runway_hours` separately from the confidence multiplier, and the first waste
-hook applies `waste_boost = 1 + W_reset * waste_fraction` when measured burn says
-included quota would otherwise expire unused. Explicit cost weighting is now
-shipped as `cost_discount = 1 / (1 + C_money * cost_penalty)`, only when a caller
-supplies the cost penalties. The first tier ROI slice is now an explicit-plan
-`stats` advisory over local history, not a provider price catalog. Each step is a
-one-knob, reduces-to-previous change with its own tests.
+| Section | Lands in | Shipped as | Planned / not shipped |
+|---|---|---|---|
+| S3 burn + uncertainty | `insights.dart` `burnRateWithError` -> `BurnStat` | Unweighted OLS over current draw-down run (6 h lookback, 40-point refill cut) with OLS slope `se` and hourly increment `s_d` (#264) | EWMA mean/variance and median/MAD robust switch |
+| S4 `h_risk`, `p_strand` | `analysis.dart` `riskAdjustedHeadroom`, `strandProbability` | Gaussian spread `sqrt((se * T)^2 + s_d^2 * T)` (#264) | Robust `sigma_rob^2 / n` parameter-variance term |
+| S4/S15 calibration ledger | `calibration.dart` `calibrationFromHistory`, `calibrationAcross`, `tuneBurnLookback` | Refill-aligned deadline, `min`/`exhausted` outcomes, `events`, `base_rate`, `brier_skill`, headline gated on samples + events + positive skill (#263) | Alternative ECE estimators and multi-policy replay corpus |
+| S11/S12 confidence + provenance | `analysis.dart` `_confidence`, `RouteCandidate.confidence`, `as_of`/`risk_z` | `freshness * adequacy * provenance` with `n / (n + 4)` for fitted burns (#266) | Credible-interval width tags and reliability multiplier in route score |
+| S4 `p_strand` surfaced in `top` | `top.dart` `_forecast` | Strand % or time-to-empty | - |
+| S4 `--risk` opt-in | `analysis.dart` `suggestRoute` `riskZ` | `z * sd(L)` risk discount | - |
+| S6/S12 unified route score | `analysis.dart` `routingScoreBreakdown` | `runway_hours * confidence * waste_boost * cost_discount` (reliability excluded from score) | Reliability term in route score; offline water-filling / bandit baselines |
+| S7 projected-waste route boost | `insights.dart` `computePace`, `analysis.dart` `_projectedWastePercent` | Continuous `100 - (used + burn * T)` across 0.2%/h floor with calm verdict below 0.2%/h (#266) | Full proportional reset-anchored pacing controller |
+| S5 explicit cost discount | `analysis.dart` `RoutingScoreBreakdown.costDiscount` | Opt-in caller `cost_penalty` discount `1 / (1 + C_money * cost_penalty)` | - |
+| S5 quota-stretch qualification | `analysis.dart` `kDefaultQuotaStretchThreshold`, `suggestRoute` | Opt-in bounded reserve (20..50%, default 25%) | - |
+| S11 burn shrinkage | `insights.dart` `shrinkBurnStats`, `cache.dart` `recentBurnStatsByQuota` | Fixed 4-sample prior pooled within nominal window classes (`>= 3` members per class) (#267) | Empirical variance-ratio prior `sigma^2 / tau^2` |
+| S11 reliability shrinkage | `insights.dart` `shrinkInsightsReliability` | Fixed 4-sample beta-binomial shrinkage for stats, reports, and desktop analytics | Wiring shrunk reliability into route score |
+| S10/S11 heatmap smoothing & shrinkage | `insights.dart` `smoothedWeekHourHeatmap`, `weekHourWindows`, `weekHourScheduleHint` | Wrapped Gaussian torus smoothing, beta-binomial usable-rate shrinkage, and reset-aware hint | Full hierarchical Poisson/Beta credible bands |
+| S9 concurrency leases | `leases.dart` + MCP `reserve_provider`/`release_provider` | Bounded TTL local reservation heuristic | Queueing / newsvendor consumption-quantile sizing |
+| S8 tier fit | `insights.dart` `tierFitAnalysis` | Refill-segmented window peaks, `k / n` breach rate, one-sided 95% Clopper-Pearson upper bound, larger-plan censoring (#265) | Newsvendor overage-cost ROI integral |
+
+Build order honors the roadmap: OLS burn + `se` + process noise `s_d`, `h_risk`,
+risk (`z`), leases, the confidence-weighted runway score, window-class burn
+shrinkage, reliability shrinkage, heatmap smoothing/shrinkage, continuous
+projected-waste boosting, refill-aligned skill-gated calibration, and
+window-peak Clopper-Pearson tier fit are shipped. Each step is a one-knob,
+reduces-to-previous change with its own tests.
 
 ---
 
@@ -501,8 +527,9 @@ one-knob, reduces-to-previous change with its own tests.
   claim through declared assumptions, invariant tests, and replay or outcome
   evaluation.
 - Calibration agreement is `1 - ECE`, not forecast accuracy. Casual output waits
-  for 40 resolved forecasts, and parameter tuning selects on earlier history only
-  when the candidate also improves on a later temporal holdout.
+  for 40 resolved forecasts, at least 5 resolved exhaustion events, and positive
+  Brier skill over the base rate (#263). Parameter tuning selects on earlier
+  history only when the candidate also improves on a later temporal holdout.
 - No optimality or competitive-ratio claim is made for the shipped routing score.
 - The shipped heuristic is recovered as an explicit limit, so each deepening is
   non-regressive.

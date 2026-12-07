@@ -1643,6 +1643,11 @@ class ModelInfo {
   /// Local only: quantization label, e.g. "Q4_K_M".
   final String? quant;
 
+  /// Local only: estimated F16 KV-cache bytes per context token derived from
+  /// runtime architecture metadata (e.g. Ollama `/api/show` `model_info`).
+  /// Null when architecture keys are absent or invalid.
+  final int? kvBytesPerToken;
+
   const ModelInfo({
     required this.id,
     this.displayName,
@@ -1663,6 +1668,7 @@ class ModelInfo {
     this.sizeBytes,
     this.vramBytes,
     this.quant,
+    this.kvBytesPerToken,
   }) : loaded = loaded && loadedStateKnown;
 
   Map<String, dynamic> toJson() => {
@@ -1688,6 +1694,7 @@ class ModelInfo {
         if (sizeBytes != null) 'size_bytes': sizeBytes,
         if (vramBytes != null) 'vram_bytes': vramBytes,
         if (quant != null) 'quant': quant,
+        if (kvBytesPerToken != null) 'kv_bytes_per_token': kvBytesPerToken,
       };
 
   factory ModelInfo.fromJson(Map<String, dynamic> j) {
@@ -1724,6 +1731,11 @@ class ModelInfo {
       sizeBytes: (j['size_bytes'] as num?)?.toInt(),
       vramBytes: (j['vram_bytes'] as num?)?.toInt(),
       quant: j['quant'] as String?,
+      kvBytesPerToken: boundedIntFromWire(
+        j['kv_bytes_per_token'],
+        min: 1,
+        max: 1000000000,
+      ),
     );
   }
 }
