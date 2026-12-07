@@ -1080,12 +1080,14 @@ void main() {
     expect(
       ids,
       containsAll([
+        'gemini-4-carbon',
+        'gemini-4-neon',
         'gemini-4-hydrogen',
-        'gemini-4-argon',
         'claude-opus-5-5',
         'claude-sonnet-5-5',
       ]),
     );
+    expect(ids, isNot(contains('gemini-4-argon')));
 
     final suggestion = suggestModel(
       [antigravity],
@@ -1102,7 +1104,9 @@ void main() {
     expect(suggestion.recommended?.model.id, 'claude-sonnet-5-5');
   });
 
-  test('Gemini 4 Hydrogen and Argon per-model quotas can be suggested', () {
+  test(
+      'Gemini 4 Hydrogen, Neon, and legacy Argon per-model quotas resolve cleanly',
+      () {
     ProviderQuota quota(List<ModelQuota> rows) => _cloud(
           antigravityProviderId,
           80,
@@ -1115,16 +1119,28 @@ void main() {
       resetsAt: _now + 3600,
       windowLabel: 'weekly',
     );
+    const neon = ModelQuota(
+      model: 'gemini-4-neon-xhigh',
+      usedPercent: 15,
+      resetsAt: _now + 3600,
+      windowLabel: 'weekly',
+    );
     const argon = ModelQuota(
       model: 'gemini-4-argon-high',
       usedPercent: 10,
       resetsAt: _now + 3600,
       windowLabel: 'weekly',
     );
+    const carbon = ModelQuota(
+      model: 'gemini-4-carbon-high',
+      usedPercent: 40,
+      resetsAt: _now + 3600,
+      windowLabel: 'weekly',
+    );
 
     final both = suggestModel(
       [
-        quota(const [hydrogen, argon])
+        quota(const [hydrogen, neon, argon])
       ],
       _now,
       catalog: kModelCatalog,
@@ -1132,17 +1148,40 @@ void main() {
     final hydrogenEntry = both.ranked.singleWhere(
       (entry) => entry.model.id == 'gemini-4-hydrogen',
     );
-    final argonEntry = both.ranked.singleWhere(
-      (entry) => entry.model.id == 'gemini-4-argon',
+    final neonEntry = both.ranked.singleWhere(
+      (entry) => entry.model.id == 'gemini-4-neon',
+    );
+    final carbonEntry = both.ranked.singleWhere(
+      (entry) => entry.model.id == 'gemini-4-carbon',
     );
     expect(hydrogenEntry.available, isTrue);
     expect(hydrogenEntry.headroomPercent, 75);
     expect(hydrogenEntry.model.contextTokens, 1048576);
     expect(hydrogenEntry.model.maxOutputTokens, 65536);
-    expect(argonEntry.available, isTrue);
-    expect(argonEntry.headroomPercent, 90);
-    expect(argonEntry.model.contextTokens, 1048576);
+    expect(neonEntry.available, isTrue);
+    expect(neonEntry.headroomPercent, 85);
+    expect(neonEntry.model.contextTokens, 1048576);
+    expect(neonEntry.model.maxOutputTokens, 65536);
+    // Legacy gemini-4-argon-high attributes to gemini-4-carbon when no native
+    // gemini-4-carbon row is reported.
+    expect(carbonEntry.available, isTrue);
+    expect(carbonEntry.headroomPercent, 90);
+    expect(carbonEntry.model.contextTokens, 1048576);
     expect(both.recommended?.model.id, 'gemini-4-hydrogen');
+
+    // A native gemini-4-carbon row takes precedence over a legacy argon row.
+    final carbonAndArgon = suggestModel(
+      [
+        quota(const [carbon, argon])
+      ],
+      _now,
+      catalog: kModelCatalog,
+    );
+    final carbonPreferred = carbonAndArgon.ranked.singleWhere(
+      (entry) => entry.model.id == 'gemini-4-carbon',
+    );
+    expect(carbonPreferred.available, isTrue);
+    expect(carbonPreferred.headroomPercent, 60);
 
     final onlyArgon = suggestModel(
       [
@@ -1151,7 +1190,7 @@ void main() {
       _now,
       catalog: kModelCatalog,
     );
-    expect(onlyArgon.recommended?.model.id, 'gemini-4-argon');
+    expect(onlyArgon.recommended?.model.id, 'gemini-4-carbon');
     expect(
       onlyArgon.ranked
           .singleWhere((entry) => entry.model.id == 'gemini-4-hydrogen')
@@ -1161,7 +1200,7 @@ void main() {
   });
 
   test('production catalog matches the dated supported provider lineups', () {
-    expect(kCatalogUpdated, '2026-11-17');
+    expect(kCatalogUpdated, '2026-12-07');
     expect(
       kModelCatalog[claudeProviderId]!.map((model) => model.id),
       [
@@ -1188,7 +1227,7 @@ void main() {
       kModelCatalog[antigravityProviderId]!.map((model) => model.id),
       [
         'gemini-4-carbon',
-        'gemini-4-argon',
+        'gemini-4-neon',
         'gemini-4-hydrogen',
         'gemini-3.8-flash',
         'claude-opus-5-5',

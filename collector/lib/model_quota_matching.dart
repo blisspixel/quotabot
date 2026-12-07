@@ -32,8 +32,17 @@ List<T> bestModelQuotaMatches<T>(
 
 int _matchScore(String quotaKey, Set<String> modelKeys,
     {required String provider}) {
-  if (modelKeys.contains(quotaKey)) return 3;
-  if (modelKeys.any((modelKey) => quotaKey.startsWith(modelKey))) return 2;
+  if (modelKeys.contains(quotaKey)) return 4;
+  if (modelKeys.any((modelKey) => quotaKey.startsWith(modelKey))) return 3;
+  // On the Gemini Developer API, deprecated gemini-4-argon routes to
+  // gemini-4-carbon effective 2026-12-15. Preserve attribution for any live
+  // Antigravity quota row that still reports an argon-prefixed id without
+  // advertising gemini-4-argon as a current flagship.
+  if (provider == antigravityProviderId &&
+      modelKeys.contains('gemini4carbon') &&
+      quotaKey.startsWith('gemini4argon')) {
+    return 2;
+  }
   if (_isProviderFamilyQuotaKey(quotaKey) &&
       modelKeys.any((modelKey) => modelKey.startsWith(quotaKey))) {
     return 1;

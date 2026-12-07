@@ -34,6 +34,13 @@ Notable changes to quotabot. Newest first.
   `localModelHardwareFit` accounts for weights plus KV cache plus 64 MiB
   runtime overhead and emits `hardware_fit_estimate_basis` and
   `hardware_fit_context_tokens`.
+- Antigravity model catalog refresh (#271): checked 2026-12-07 against the
+  Antigravity models page, live `agy models`, and Gemini Developer API
+  deprecation notes. Removed deprecated `gemini-4-argon` as a standalone
+  catalog flagship (effective 2026-12-15 Gemini API requests route to
+  `gemini-4-carbon`), added `gemini-4-neon`, bumped `kCatalogUpdated` to
+  `2026-12-07`, and preserved quota attribution for any live `gemini-4-argon*`
+  rows onto `gemini-4-carbon`.
 - Documentation and security maintenance (#261, #262):
   - Documented the Ubuntu `libayatana-appindicator3-1` desktop runtime
     prerequisite in `docs/ACTIVITY-TRIAL.md` and `docs/DESKTOP-DISTRIBUTION.md`.

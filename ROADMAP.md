@@ -94,7 +94,7 @@ by being correct, quiet, and predictable, not by being large.
 
 ### December release waves
 
-The 0.11.23 wave ships the routing-math and calibration fixes ([#263](https://github.com/blisspixel/quotabot/issues/263) through [#267](https://github.com/blisspixel/quotabot/issues/267) and [#269](https://github.com/blisspixel/quotabot/issues/269)), KV-aware local memory fit ([#268](https://github.com/blisspixel/quotabot/issues/268)), the Linux AppIndicator runtime doc fix ([#261](https://github.com/blisspixel/quotabot/issues/261)), the streamlined `AGENTS.md` / `docs/AGENT-GUIDE.md` split ([#262](https://github.com/blisspixel/quotabot/issues/262)), the `filelock 4.3.3` security update, and the [multi-machine quota review](docs/research/2026-12-07-multi-machine-quota.md).
+The 0.11.23 wave ships the routing-math and calibration fixes ([#263](https://github.com/blisspixel/quotabot/issues/263) through [#267](https://github.com/blisspixel/quotabot/issues/267) and [#269](https://github.com/blisspixel/quotabot/issues/269)), KV-aware local memory fit ([#268](https://github.com/blisspixel/quotabot/issues/268)), the Antigravity catalog refresh removing deprecated `gemini-4-argon` and adding `gemini-4-neon` ([#271](https://github.com/blisspixel/quotabot/issues/271)), the Linux AppIndicator runtime doc fix ([#261](https://github.com/blisspixel/quotabot/issues/261)), the streamlined `AGENTS.md` / `docs/AGENT-GUIDE.md` split ([#262](https://github.com/blisspixel/quotabot/issues/262)), the `filelock 4.3.3` security update, and the [multi-machine quota review](docs/research/2026-12-07-multi-machine-quota.md).
 
 The [0.11.22 release](#release-evidence-for-01122) packages the fixture-only desktop trial for an outside
 tester and addresses the five issues from the [0.11.21 Linux playtest](https://github.com/blisspixel/quotabot/issues/258).
@@ -367,8 +367,8 @@ pin `2024-11-05` through `2025-11-25`.
    consistent. Inspect small text contrast, keyboard-visible compact status,
    multiple warnings, and context actions. Develop a simple geometric product
    mark with an understandable capacity/choice meaning and a legible monochrome
-   tray form. Keep provider marks separate. The README now has four static
-   views and a wide mini strip; captures follow the product instead of driving
+   tray form. Keep provider marks separate. The README keeps four static views
+   with the wide mini strip in the gallery; captures follow the product instead of driving
    one-off layouts.
 5. **Extend inspectable choices across desktop and `top`.** The desktop model
    detail is shipped. `top` `m` now inspects the selected local runtime with the

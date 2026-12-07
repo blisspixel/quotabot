@@ -1380,6 +1380,7 @@ ProviderQuota sanitizeProviderQuota(ProviderQuota q) {
           // letting a remotely executed daemon route satisfy local/free budgets.
           cloudOffloaded: m.cloudOffloaded,
           upstreamRouting: m.upstreamRouting,
+          kvBytesPerToken: m.kvBytesPerToken,
         ),
     ],
     localHardware: q.localHardware == null

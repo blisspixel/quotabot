@@ -457,10 +457,15 @@ int? _ollamaMaxContext(dynamic modelInfo) {
 }
 
 /// Derives F16 KV-cache bytes per token from Ollama `model_info` architecture
-/// keys: `layers * kv_heads * (key_length + value_length) * 2` (2 bytes per F16
-/// element, Ollama's default KV cache type). Falls back to
-/// `embedding_length / head_count` when explicit key/value lengths are absent.
-/// Returns null when any required key is missing, non-numeric, or out of range.
+/// keys: `total_kv_heads * (key_length + value_length) * 2` (2 bytes per F16
+/// element, Ollama's default KV cache type). Supports both scalar
+/// `<arch>.attention.head_count_kv` (`layers * kv_heads`) and per-layer arrays
+/// used by hybrid SSM/DeltaNet and sliding-window architectures; when a
+/// matching `<arch>.attention.sliding_window_pattern` marks fixed-window
+/// layers, only full-attention (`false`) layers are counted toward linear
+/// per-token KV growth. Falls back to `embedding_length / head_count` when
+/// explicit key/value lengths are absent. Returns null when any required key
+/// is missing, non-numeric, or out of range.
 int? _ollamaKvBytesPerToken(dynamic modelInfo) {
   if (modelInfo is! Map) return null;
   for (final entry in modelInfo.entries) {
@@ -470,12 +475,14 @@ int? _ollamaKvBytesPerToken(dynamic modelInfo) {
     if (match == null) continue;
     final arch = match.group(1)!;
     final layers = boundedIntFromWire(entry.value, min: 1, max: 10000);
-    final kvHeads = boundedIntFromWire(
-      modelInfo['$arch.attention.head_count_kv'],
-      min: 1,
-      max: 10000,
+    if (layers == null) continue;
+    final totalKvHeads = _ollamaTotalKvHeads(
+      layers: layers,
+      rawKvHeads: modelInfo['$arch.attention.head_count_kv'],
+      rawSlidingWindowPattern:
+          modelInfo['$arch.attention.sliding_window_pattern'],
     );
-    if (layers == null || kvHeads == null) continue;
+    if (totalKvHeads == null) continue;
     var keyLen = boundedIntFromWire(
       modelInfo['$arch.attention.key_length'],
       min: 1,
@@ -506,10 +513,35 @@ int? _ollamaKvBytesPerToken(dynamic modelInfo) {
       }
     }
     if (keyLen == null || valueLen == null) continue;
-    final perToken = layers * kvHeads * (keyLen + valueLen) * 2;
+    final perToken = totalKvHeads * (keyLen + valueLen) * 2;
     if (perToken >= 1 && perToken <= 1000000000) return perToken;
   }
   return null;
+}
+
+int? _ollamaTotalKvHeads({
+  required int layers,
+  required dynamic rawKvHeads,
+  required dynamic rawSlidingWindowPattern,
+}) {
+  final scalar = boundedIntFromWire(rawKvHeads, min: 1, max: 10000);
+  if (scalar != null) return layers * scalar;
+  if (rawKvHeads is! List || rawKvHeads.length != layers) return null;
+  List<bool>? swaPattern;
+  if (rawSlidingWindowPattern is List &&
+      rawSlidingWindowPattern.length == layers &&
+      rawSlidingWindowPattern.every((v) => v is bool) &&
+      rawSlidingWindowPattern.any((v) => v == false)) {
+    swaPattern = rawSlidingWindowPattern.cast<bool>();
+  }
+  var total = 0;
+  for (var i = 0; i < layers; i++) {
+    final heads = boundedIntFromWire(rawKvHeads[i], min: 0, max: 10000);
+    if (heads == null) return null;
+    if (swaPattern != null && swaPattern[i]) continue;
+    total += heads;
+  }
+  return total >= 1 ? total : null;
 }
 
 /// Returns [model] carrying [capabilities]. A context window already reported
