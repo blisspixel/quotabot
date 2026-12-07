@@ -421,19 +421,21 @@ double? burnRatePerHour(
 /// by its refill rate, well under this in one step), so it is never mistaken for
 /// a reset, while a real reset restores a large fraction of the cap at once and
 /// clears it easily.
-const double _resetRefillJumpPercent = 40;
+const double kResetRefillJumpPercent = 40;
 
 /// Recent burn rate with an uncertainty estimate, from the last [lookbackHours]
 /// of hourly buckets. Returns the burn (percent of quota per hour; negative when
 /// headroom is easing) as the negated least-squares slope of headroom over time,
 /// the standard error of that slope (`se = sqrt( (SSR / (n - 2)) / Sxx )`, the
 /// textbook OLS slope error; null with fewer than three points, where it is
-/// undefined), and the sample count.
+/// undefined), the sample standard deviation of hourly depletion increments
+/// (`processSdPerHour`, null with fewer than three points), and the sample
+/// count.
 ///
 /// Reset-aware: it fits only the current draw-down run. If a refill (a headroom
-/// jump over [_resetRefillJumpPercent]) falls inside the lookback, the fit starts
-/// after it, so a mid-window reset is not read as "recovering" (a spurious
-/// negative burn) and does not corrupt the runway. Pure.
+/// jump over [kResetRefillJumpPercent]) falls inside the lookback, the fit
+/// starts after it, so a mid-window reset is not read as "recovering" (a
+/// spurious negative burn) and does not corrupt the runway. Pure.
 BurnStat burnRateWithError(
   List<HeadroomBucket> buckets,
   int now, {
@@ -446,7 +448,7 @@ BurnStat burnRateWithError(
   // Restrict to the current draw-down run: everything after the last refill.
   var runStart = 0;
   for (var i = 1; i < recent.length; i++) {
-    if (recent[i].mean - recent[i - 1].mean > _resetRefillJumpPercent) {
+    if (recent[i].mean - recent[i - 1].mean > kResetRefillJumpPercent) {
       runStart = i;
     }
   }
@@ -468,12 +470,44 @@ BurnStat burnRateWithError(
   if (sxxC <= 0) return BurnStat(samples: n);
   final slope = (sxy - sx * sy / n) / sxxC;
   double? se;
+  double? processSd;
   if (n >= 3) {
     final syyC = syy - sy * sy / n;
     final ssr = (syyC - slope * slope * sxxC).clamp(0.0, double.infinity);
     se = math.sqrt(ssr / (n - 2) / sxxC);
+    // Estimate hourly increment standard deviation s_d within the draw-down run.
+    // For equal 1h steps this is the exact sample sd of hourly drops
+    // (run[i-1].mean - run[i].mean); for multi-hour gaps we normalize each
+    // residual by sqrt(dt) so Brownian diffusion variance stays on a per-hour
+    // scale.
+    final steps = <({double drop, double dt})>[];
+    var totalDrop = 0.0;
+    var totalDt = 0.0;
+    for (var i = 1; i < run.length; i++) {
+      final dt = (run[i].start - run[i - 1].start) / 3600.0;
+      if (dt <= 0) continue;
+      final drop = run[i - 1].mean - run[i].mean;
+      steps.add((drop: drop, dt: dt));
+      totalDrop += drop;
+      totalDt += dt;
+    }
+    if (steps.length >= 2 && totalDt > 0) {
+      final meanRate = totalDrop / totalDt;
+      var sumSq = 0.0;
+      for (final step in steps) {
+        final normalized =
+            (step.drop - meanRate * step.dt) / math.sqrt(step.dt);
+        sumSq += normalized * normalized;
+      }
+      processSd = math.sqrt(sumSq / (steps.length - 1));
+    }
   }
-  return BurnStat(perHour: -slope, sePerHour: se, samples: n);
+  return BurnStat(
+    perHour: -slope,
+    sePerHour: se,
+    processSdPerHour: processSd,
+    samples: n,
+  );
 }
 
 /// Classifies a quota window's nominal period for burn-rate shrinkage pooling.
@@ -605,7 +639,12 @@ BurnStat _shrinkBurnStat(
       (betweenStd > 0
           ? betweenStd / math.sqrt(stat.samples + priorSamples)
           : null);
-  return BurnStat(perHour: shrunk, sePerHour: se, samples: stat.samples);
+  return BurnStat(
+    perHour: shrunk,
+    sePerHour: se,
+    processSdPerHour: stat.processSdPerHour,
+    samples: stat.samples,
+  );
 }
 
 /// Beta-binomial shrinkage for provider/account reliability rates.
@@ -1384,8 +1423,11 @@ class TierFit {
   final String name;
   final double capPercentOfCurrent;
   final double breachProbability;
+  final double? breachUpperBound;
+  final int windows;
   final int sampleCount;
   final bool meetsRiskTolerance;
+  final bool censored;
   final double? monthlyPrice;
   final double? monthlyDelta;
 
@@ -1393,8 +1435,11 @@ class TierFit {
     required this.name,
     required this.capPercentOfCurrent,
     required this.breachProbability,
+    this.breachUpperBound,
+    this.windows = 0,
     required this.sampleCount,
     required this.meetsRiskTolerance,
+    this.censored = false,
     this.monthlyPrice,
     this.monthlyDelta,
   });
@@ -1403,8 +1448,11 @@ class TierFit {
         'name': name,
         'cap_percent_of_current': capPercentOfCurrent,
         'breach_probability': breachProbability,
+        if (breachUpperBound != null) 'breach_upper_bound': breachUpperBound,
+        'windows': windows,
         'sample_count': sampleCount,
         'meets_risk_tolerance': meetsRiskTolerance,
+        if (censored) 'censored': true,
         if (monthlyPrice != null) 'monthly_price': monthlyPrice,
         if (monthlyDelta != null) 'monthly_delta': monthlyDelta,
       };
@@ -1413,29 +1461,160 @@ class TierFit {
 /// Tier-fit result for one provider/account history.
 class TierFitAnalysis {
   final double maxBreachProbability;
+  final int windows;
   final int sampleCount;
+  final bool insufficientWindows;
   final List<TierFit> options;
   final TierFit? recommended;
 
   const TierFitAnalysis({
     required this.maxBreachProbability,
+    this.windows = 0,
     required this.sampleCount,
+    this.insufficientWindows = false,
     required this.options,
     required this.recommended,
   });
 
   Map<String, dynamic> toJson() => {
         'max_breach_probability': maxBreachProbability,
+        'windows': windows,
         'sample_count': sampleCount,
+        if (insufficientWindows) 'insufficient_windows': true,
         'recommended': recommended?.toJson(),
         'options': options.map((option) => option.toJson()).toList(),
       };
 }
 
+typedef _UsageWindowSummary = ({double peakUsed, bool hitCurrentCap});
+
+/// Segments hourly buckets into usage windows separated by refill jumps over
+/// [kResetRefillJumpPercent], returning each window's peak usage and whether it
+/// hit the current plan cap (which censors larger candidate plans).
+List<_UsageWindowSummary> _segmentUsageWindows(List<HeadroomBucket> buckets) {
+  final sorted = buckets.where((b) => b.count > 0).toList()
+    ..sort((a, b) => a.start.compareTo(b.start));
+  if (sorted.isEmpty) return const [];
+  final out = <_UsageWindowSummary>[];
+  var minHeadroom = sorted.first.min.isFinite
+      ? sorted.first.min.clamp(0.0, 100.0).toDouble()
+      : sorted.first.mean.clamp(0.0, 100.0).toDouble();
+  var hitCap = minHeadroom <= kSpentHeadroomFloor || sorted.first.exhausted > 0;
+  for (var i = 1; i < sorted.length; i++) {
+    final prev = sorted[i - 1];
+    final curr = sorted[i];
+    if (curr.mean - prev.mean > kResetRefillJumpPercent) {
+      out.add((
+        peakUsed: (100.0 - minHeadroom).clamp(0.0, 100.0).toDouble(),
+        hitCurrentCap: hitCap,
+      ));
+      minHeadroom = curr.min.isFinite
+          ? curr.min.clamp(0.0, 100.0).toDouble()
+          : curr.mean.clamp(0.0, 100.0).toDouble();
+      hitCap = minHeadroom <= kSpentHeadroomFloor || curr.exhausted > 0;
+    } else {
+      final h = curr.min.isFinite
+          ? curr.min.clamp(0.0, 100.0).toDouble()
+          : curr.mean.clamp(0.0, 100.0).toDouble();
+      if (h < minHeadroom) minHeadroom = h;
+      if (h <= kSpentHeadroomFloor || curr.exhausted > 0) hitCap = true;
+    }
+  }
+  out.add((
+    peakUsed: (100.0 - minHeadroom).clamp(0.0, 100.0).toDouble(),
+    hitCurrentCap: hitCap,
+  ));
+  return out;
+}
+
+/// Exact one-sided Clopper-Pearson upper confidence bound (default 95%,
+/// `alpha = 0.05`) for `k` breaches in `n` observed windows.
+double? clopperPearsonUpperBound(int k, int n, {double alpha = 0.05}) {
+  if (n <= 0 || alpha <= 0 || alpha >= 1) return null;
+  if (k >= n) return 1.0;
+  if (k <= 0) {
+    return (1.0 - math.pow(alpha, 1.0 / n)).clamp(0.0, 1.0).toDouble();
+  }
+  // Solve P(Binomial(n, p) <= k) = alpha by bisection on [k/n, 1].
+  var lo = k / n;
+  var hi = 1.0;
+  for (var iter = 0; iter < 64; iter++) {
+    final mid = 0.5 * (lo + hi);
+    if (_binomialCdf(k, n, mid) > alpha) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return hi.clamp(0.0, 1.0).toDouble();
+}
+
+double _binomialCdf(int k, int n, double p) {
+  if (k < 0) return 0.0;
+  if (k >= n) return 1.0;
+  if (p <= 0.0) return 1.0;
+  if (p >= 1.0) return 0.0;
+  final logP = math.log(p);
+  final logQ = math.log(1.0 - p);
+  final logNFact = _logGamma(n + 1.0);
+  if (k <= n ~/ 2) {
+    var sum = 0.0;
+    for (var j = 0; j <= k; j++) {
+      final logTerm = logNFact -
+          _logGamma(j + 1.0) -
+          _logGamma(n - j + 1.0) +
+          j * logP +
+          (n - j) * logQ;
+      sum += math.exp(logTerm);
+    }
+    return sum.clamp(0.0, 1.0).toDouble();
+  }
+  var upper = 0.0;
+  for (var j = k + 1; j <= n; j++) {
+    final logTerm = logNFact -
+        _logGamma(j + 1.0) -
+        _logGamma(n - j + 1.0) +
+        j * logP +
+        (n - j) * logQ;
+    upper += math.exp(logTerm);
+  }
+  return (1.0 - upper).clamp(0.0, 1.0).toDouble();
+}
+
+/// Lanczos approximation to `ln(Gamma(z))` for positive real `z`.
+double _logGamma(double z) {
+  const coefficients = <double>[
+    0.99999999999980993,
+    676.5203681218851,
+    -1259.1392167224028,
+    771.32342877765313,
+    -176.61502916214059,
+    12.507343278686905,
+    -0.13857109526572012,
+    9.9843695780195716e-6,
+    1.5056327351493116e-7,
+  ];
+  final x = z - 1.0;
+  var acc = coefficients[0];
+  for (var i = 1; i < coefficients.length; i++) {
+    acc += coefficients[i] / (x + i);
+  }
+  final t = x + 7.5;
+  return 0.5 * math.log(2.0 * math.pi) +
+      (x + 0.5) * math.log(t) -
+      t +
+      math.log(acc);
+}
+
 /// Fits explicit plan-tier candidates to local headroom history.
 ///
-/// This is a secondary FinOps-style advisory, not routing input. It never
-/// guesses provider prices or plan caps; callers must provide those values.
+/// Segments history into windows at refills and evaluates each window's peak
+/// usage against candidate caps, certifying a recommendation only when the
+/// one-sided 95% Clopper-Pearson upper bound on breach probability stays within
+/// [maxBreachProbability]. Windows that hit the current cap are censored for
+/// larger candidate plans (`cap > 100`). This is a secondary FinOps-style
+/// advisory, not routing input. It never guesses provider prices or plan caps;
+/// callers must provide those values.
 TierFitAnalysis tierFitAnalysis(
   List<HeadroomBucket> buckets,
   List<TierPlanOption> plans, {
@@ -1444,13 +1623,15 @@ TierFitAnalysis tierFitAnalysis(
 }) {
   final used = buckets.where((bucket) => bucket.count > 0).toList();
   final agg = mergeBuckets(used);
+  final windows = _segmentUsageWindows(used);
   final risk = maxBreachProbability.isFinite
       ? maxBreachProbability.clamp(0.0, 1.0).toDouble()
       : 0.05;
   final fits = [
     for (final plan in plans)
       _fitTierPlan(
-        agg,
+        windows,
+        agg.count,
         plan,
         maxBreachProbability: risk,
         currentMonthlyPrice: currentMonthlyPrice,
@@ -1459,16 +1640,24 @@ TierFitAnalysis tierFitAnalysis(
   final eligible =
       fits.where((fit) => fit.meetsRiskTolerance).toList(growable: false);
   final recommended = _recommendedTier(eligible);
+  final insufficientWindows = recommended == null &&
+      windows.isNotEmpty &&
+      fits.any(
+        (fit) => !fit.censored && fit.breachProbability <= risk,
+      );
   return TierFitAnalysis(
     maxBreachProbability: risk,
+    windows: windows.length,
     sampleCount: agg.count,
+    insufficientWindows: insufficientWindows,
     options: fits,
     recommended: recommended,
   );
 }
 
 TierFit _fitTierPlan(
-  HeadroomBucket agg,
+  List<_UsageWindowSummary> windows,
+  int sampleCount,
   TierPlanOption plan, {
   required double maxBreachProbability,
   double? currentMonthlyPrice,
@@ -1476,7 +1665,16 @@ TierFit _fitTierPlan(
   final cap = plan.capPercentOfCurrent.isFinite
       ? plan.capPercentOfCurrent.clamp(0.0, 1000.0).toDouble()
       : 0.0;
-  final breach = _usageBreachProbability(agg, cap);
+  final n = windows.length;
+  final censored = cap > 100.0 && windows.any((window) => window.hitCurrentCap);
+  var breaches = 0;
+  if (!censored) {
+    for (final window in windows) {
+      if (window.peakUsed > cap) breaches++;
+    }
+  }
+  final breach = n == 0 ? 0.0 : breaches / n;
+  final upperBound = censored ? null : clopperPearsonUpperBound(breaches, n);
   final delta = plan.monthlyPrice == null || currentMonthlyPrice == null
       ? null
       : plan.monthlyPrice! - currentMonthlyPrice;
@@ -1484,8 +1682,14 @@ TierFit _fitTierPlan(
     name: plan.name,
     capPercentOfCurrent: cap,
     breachProbability: breach,
-    sampleCount: agg.count,
-    meetsRiskTolerance: agg.count > 0 && breach <= maxBreachProbability,
+    breachUpperBound: upperBound,
+    windows: n,
+    sampleCount: sampleCount,
+    meetsRiskTolerance: n > 0 &&
+        !censored &&
+        upperBound != null &&
+        upperBound <= maxBreachProbability,
+    censored: censored,
     monthlyPrice: plan.monthlyPrice,
     monthlyDelta: delta,
   );
@@ -1505,30 +1709,6 @@ TierFit? _recommendedTier(List<TierFit> eligible) {
       return a.name.compareTo(b.name);
     });
   return ranked.first;
-}
-
-double _usageBreachProbability(HeadroomBucket agg, double capPercent) {
-  if (agg.count == 0) return 0;
-  final headroomThreshold = 100 - capPercent;
-  if (headroomThreshold <= 0) return 0;
-  if (headroomThreshold >= 100) return 1;
-  const binWidth = 100 / kHistBins;
-  var below = 0.0;
-  for (var i = 0; i < kHistBins && i < agg.hist.length; i++) {
-    final count = agg.hist[i];
-    if (count == 0) continue;
-    final start = i * binWidth;
-    final end = start + binWidth;
-    if (headroomThreshold >= end) {
-      below += count;
-    } else if (headroomThreshold > start) {
-      below += count * ((headroomThreshold - start) / binWidth);
-      break;
-    } else {
-      break;
-    }
-  }
-  return (below / agg.count).clamp(0.0, 1.0).toDouble();
 }
 
 /// A computed analytics summary for one provider over a window of buckets.

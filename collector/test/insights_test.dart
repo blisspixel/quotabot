@@ -358,17 +358,47 @@ void main() {
   });
 
   group('tierFitAnalysis', () {
-    test('recommends the cheapest explicit plan under breach risk', () {
-      final bucket = HeadroomBucket(start: 0);
-      for (var i = 0; i < 18; i++) {
-        bucket.add(60); // 40% used fits a half-size plan.
+    List<HeadroomBucket> buildWindows({
+      required int count,
+      required int hoursPerWindow,
+      required double peakUsed,
+      double startHeadroom = 100,
+      int samplesPerHour = 1,
+    }) {
+      final out = <HeadroomBucket>[];
+      var hour = 0;
+      final totalSteps = hoursPerWindow * samplesPerHour;
+      for (var w = 0; w < count; w++) {
+        for (var h = 0; h < hoursPerWindow; h++) {
+          final bucket = HeadroomBucket(start: hour * 3600);
+          for (var s = 0; s < samplesPerHour; s++) {
+            final step = h * samplesPerHour + s;
+            final frac = totalSteps <= 1 ? 1.0 : step / (totalSteps - 1);
+            final headroom =
+                (startHeadroom - peakUsed * frac).clamp(0.0, 100.0);
+            bucket.add(headroom);
+          }
+          out.add(bucket);
+          hour++;
+        }
       }
-      for (var i = 0; i < 2; i++) {
-        bucket.add(30); // 70% used breaches a half-size plan.
-      }
+      return out;
+    }
+
+    test('recommends the cheapest explicit plan certified under breach risk',
+        () {
+      // 65 five-hour windows climbing from 0% to 48% used (100% -> 52% free),
+      // so every window refill jump exceeds kResetRefillJumpPercent (41.2 > 40)
+      // while staying under the 50% Lite cap.
+      final buckets = buildWindows(
+        count: 65,
+        hoursPerWindow: 5,
+        peakUsed: 48,
+        samplesPerHour: 3,
+      );
 
       final fit = tierFitAnalysis(
-        [bucket],
+        buckets,
         const [
           TierPlanOption(
             name: 'Starter',
@@ -387,16 +417,134 @@ void main() {
           ),
         ],
         currentMonthlyPrice: 20,
-        maxBreachProbability: 0.15,
+        maxBreachProbability: 0.05,
       );
 
-      expect(fit.sampleCount, 20);
+      expect(fit.windows, 65);
+      expect(fit.sampleCount, 65 * 5 * 3);
       expect(fit.recommended?.name, 'Lite');
-      expect(fit.recommended?.breachProbability, closeTo(0.1, 0.001));
+      expect(fit.recommended?.breachProbability, 0.0);
+      expect(fit.recommended?.breachUpperBound, lessThanOrEqualTo(0.05));
       expect(fit.recommended?.monthlyDelta, -10);
+      expect(fit.toJson()['windows'], 65);
+      expect(
+        (fit.recommended!.toJson())['breach_upper_bound'],
+        lessThanOrEqualTo(0.05),
+      );
       final starter =
           fit.options.firstWhere((option) => option.name == 'Starter');
+      expect(starter.breachProbability, 1.0);
       expect(starter.meetsRiskTolerance, isFalse);
+    });
+
+    test(
+        '30d 5h 0-to-60% climb recommends no plan below 60% and reports breach 1.0',
+        () {
+      // 30 days = 144 five-hour windows, sampled every 5 minutes (12/hour).
+      final buckets = buildWindows(
+        count: 144,
+        hoursPerWindow: 5,
+        peakUsed: 60,
+        samplesPerHour: 12,
+      );
+      final fit = tierFitAnalysis(
+        buckets,
+        const [
+          TierPlanOption(name: 'cap20', capPercentOfCurrent: 20),
+          TierPlanOption(name: 'cap50', capPercentOfCurrent: 50),
+          TierPlanOption(name: 'cap57', capPercentOfCurrent: 57),
+          TierPlanOption(name: 'cap100', capPercentOfCurrent: 100),
+        ],
+        maxBreachProbability: 0.05,
+      );
+
+      expect(fit.windows, 144);
+      expect(fit.recommended?.name, 'cap100');
+      for (final name in const ['cap20', 'cap50', 'cap57']) {
+        final opt = fit.options.firstWhere((o) => o.name == name);
+        expect(opt.breachProbability, closeTo(1.0, 1e-9), reason: name);
+        expect(opt.meetsRiskTolerance, isFalse, reason: name);
+      }
+    });
+
+    test('13 clean weekly windows report insufficient windows at 5% tolerance',
+        () {
+      final buckets = buildWindows(
+        count: 13,
+        hoursPerWindow: 168,
+        peakUsed: 45,
+      );
+      final fit = tierFitAnalysis(
+        buckets,
+        const [
+          TierPlanOption(name: 'Lite', capPercentOfCurrent: 50),
+          TierPlanOption(name: 'Current', capPercentOfCurrent: 100),
+        ],
+        maxBreachProbability: 0.05,
+      );
+
+      expect(fit.windows, 13);
+      expect(fit.recommended, isNull);
+      expect(fit.insufficientWindows, isTrue);
+      expect(fit.toJson()['insufficient_windows'], isTrue);
+      final lite = fit.options.firstWhere((o) => o.name == 'Lite');
+      expect(lite.breachProbability, 0.0);
+      expect(lite.breachUpperBound, closeTo(0.2058, 0.001));
+      expect(lite.meetsRiskTolerance, isFalse);
+    });
+
+    test('over 400 five-hour windows recommends normally', () {
+      final buckets = buildWindows(
+        count: 420,
+        hoursPerWindow: 5,
+        peakUsed: 45,
+      );
+      final fit = tierFitAnalysis(
+        buckets,
+        const [
+          TierPlanOption(name: 'Starter', capPercentOfCurrent: 30),
+          TierPlanOption(name: 'Lite', capPercentOfCurrent: 50),
+          TierPlanOption(name: 'Current', capPercentOfCurrent: 100),
+        ],
+        maxBreachProbability: 0.05,
+      );
+
+      expect(fit.windows, 420);
+      expect(fit.insufficientWindows, isFalse);
+      expect(fit.recommended?.name, 'Lite');
+      expect(fit.recommended?.breachUpperBound, lessThan(0.01));
+    });
+
+    test('windows hitting current cap censor larger candidate plans', () {
+      final buckets = buildWindows(
+        count: 80,
+        hoursPerWindow: 5,
+        peakUsed: 100,
+      );
+      final fit = tierFitAnalysis(
+        buckets,
+        const [
+          TierPlanOption(name: 'Current', capPercentOfCurrent: 100),
+          TierPlanOption(name: 'Double', capPercentOfCurrent: 200),
+        ],
+        maxBreachProbability: 0.05,
+      );
+
+      final dbl = fit.options.firstWhere((o) => o.name == 'Double');
+      expect(dbl.censored, isTrue);
+      expect(dbl.meetsRiskTolerance, isFalse);
+      expect(dbl.breachUpperBound, isNull);
+      expect(dbl.toJson()['censored'], isTrue);
+      expect(fit.recommended?.name, isNot('Double'));
+    });
+
+    test('clopperPearsonUpperBound matches exact one-sided 95% values', () {
+      expect(clopperPearsonUpperBound(0, 13), closeTo(0.2058, 0.001));
+      expect(clopperPearsonUpperBound(0, 58), greaterThan(0.05));
+      expect(clopperPearsonUpperBound(0, 59), lessThanOrEqualTo(0.05));
+      expect(clopperPearsonUpperBound(10, 400), closeTo(0.0417, 0.002));
+      expect(clopperPearsonUpperBound(5, 5), 1.0);
+      expect(clopperPearsonUpperBound(0, 0), isNull);
     });
 
     test('does not recommend a tier without history', () {
@@ -405,6 +553,7 @@ void main() {
         const [TierPlanOption(name: 'Lite', capPercentOfCurrent: 50)],
       );
 
+      expect(fit.windows, 0);
       expect(fit.sampleCount, 0);
       expect(fit.recommended, isNull);
       expect(fit.options.single.meetsRiskTolerance, isFalse);
