@@ -92,6 +92,104 @@ void main() {
       expect(withNull['none']!.perHour, isNull);
       expect(withNull['none']!.samples, 1);
     });
+
+    test(
+        'pools only within matching window classes and requires three per class',
+        () {
+      final shrunk = shrinkBurnStats(
+        const {
+          'claude': BurnStat(perHour: 12.0, sePerHour: 0.5, samples: 40),
+          'codex': BurnStat(perHour: 0.4, sePerHour: 0.1, samples: 3),
+          'grok': BurnStat(perHour: 0.6, sePerHour: 0.1, samples: 40),
+        },
+        windowClassByKey: const {
+          'claude': '5h',
+          'codex': 'weekly',
+          'grok': 'weekly',
+        },
+      );
+
+      expect(shrunk['claude']!.perHour, closeTo(12.0, 1e-9));
+      expect(shrunk['codex']!.perHour, closeTo(0.4, 1e-9));
+      expect(shrunk['grok']!.perHour, closeTo(0.6, 1e-9));
+
+      // Three 5h accounts still shrink identically to the single-pool path.
+      const threeFiveHour = {
+        'a': BurnStat(perHour: 30, samples: 2),
+        'b': BurnStat(perHour: 10, sePerHour: 0.5, samples: 20),
+        'c': BurnStat(perHour: 12, sePerHour: 0.5, samples: 20),
+      };
+      final legacy = shrinkBurnStats(threeFiveHour);
+      final classed = shrinkBurnStats(
+        threeFiveHour,
+        windowClassByKey: const {'a': '5h', 'b': '5h', 'c': '5h'},
+      );
+      for (final key in threeFiveHour.keys) {
+        expect(classed[key]!.perHour, closeTo(legacy[key]!.perHour!, 1e-9));
+        expect(classed[key]!.sePerHour, legacy[key]!.sePerHour);
+      }
+
+      // Unknown window classes stay unshrunk even when other classes pool.
+      final withUnknown = shrinkBurnStats(
+        const {
+          'a': BurnStat(perHour: 30, samples: 2),
+          'b': BurnStat(perHour: 10, sePerHour: 0.5, samples: 20),
+          'c': BurnStat(perHour: 12, sePerHour: 0.5, samples: 20),
+          'mystery': BurnStat(perHour: 0.5, samples: 2),
+        },
+        windowClassByKey: const {
+          'a': '5h',
+          'b': '5h',
+          'c': '5h',
+          'mystery': null,
+        },
+      );
+      expect(withUnknown['mystery']!.perHour, closeTo(0.5, 1e-9));
+    });
+
+    test('burnShrinkageWindowClass normalizes standard and compound labels',
+        () {
+      expect(
+        burnShrinkageWindowClass(QuotaWindow(label: '5h', usedPercent: 20)),
+        '5h',
+      );
+      expect(
+        burnShrinkageWindowClass(
+          QuotaWindow(label: '5h (models)', usedPercent: 20),
+        ),
+        '5h',
+      );
+      expect(
+        burnShrinkageWindowClass(
+            QuotaWindow(label: 'session', usedPercent: 20)),
+        '5h',
+      );
+      expect(
+        burnShrinkageWindowClass(QuotaWindow(label: '24h', usedPercent: 20)),
+        'daily',
+      );
+      expect(
+        burnShrinkageWindowClass(QuotaWindow(label: 'weekly', usedPercent: 20)),
+        'weekly',
+      );
+      expect(
+        burnShrinkageWindowClass(QuotaWindow(label: '7d', usedPercent: 20)),
+        'weekly',
+      );
+      expect(
+        burnShrinkageWindowClass(QuotaWindow(label: '30d', usedPercent: 20)),
+        'monthly',
+      );
+      expect(
+        burnShrinkageWindowClass(QuotaWindow(label: '2h', usedPercent: 20)),
+        '2h',
+      );
+      expect(
+        burnShrinkageWindowClass(QuotaWindow(label: 'models', usedPercent: 20)),
+        isNull,
+      );
+      expect(burnShrinkageWindowClass(null), isNull);
+    });
   });
 
   group('contributionCalendarDays', () {
@@ -413,6 +511,105 @@ void main() {
       final json = suggestRoute([_q('a', 70)], _now, riskZ: 1.5).toJson();
       expect(json['as_of'], _now);
       expect(json['risk_z'], 1.5);
+    });
+
+    test('route score is continuous across the 0.2%/h burn floor', () {
+      final provider = ProviderQuota(
+        provider: 'claude',
+        displayName: 'Claude',
+        account: 'work',
+        asOf: _now,
+        windows: [
+          QuotaWindow(
+            label: '5h',
+            usedPercent: 20, // 80% headroom
+            resetsAt: _now + 2 * 3600, // inside waste horizon
+          ),
+        ],
+      );
+      double? prevScore;
+      for (var step = 0; step <= 40; step++) {
+        final burn = step * 0.01;
+        final res = suggestRoute(
+          [provider],
+          _now,
+          burnStatsByProvider: {
+            'claude': BurnStat(perHour: burn, sePerHour: 0.05, samples: 10),
+          },
+        );
+        final score = res.ranked.single.routingScore!;
+        if (prevScore != null) {
+          expect(
+            (score - prevScore).abs(),
+            lessThan(0.5),
+            reason: 'score jumped near burn=$burn: $prevScore -> $score',
+          );
+        }
+        prevScore = score;
+      }
+      // Stale or spent windows still cannot win via an idle waste boost.
+      final staleHigh = ProviderQuota(
+        provider: 'claude',
+        displayName: 'Claude',
+        account: 'work',
+        asOf: _now - 3600,
+        stale: true,
+        windows: [
+          QuotaWindow(label: '5h', usedPercent: 10, resetsAt: _now + 3600),
+        ],
+      );
+      final liveLower = ProviderQuota(
+        provider: 'codex',
+        displayName: 'Codex',
+        account: 'work',
+        asOf: _now,
+        windows: [
+          QuotaWindow(label: '5h', usedPercent: 40, resetsAt: _now + 48 * 3600),
+        ],
+      );
+      final route = suggestRoute(
+        [staleHigh, liveLower],
+        _now,
+        burnStatsByProvider: const {
+          'claude': BurnStat(perHour: 0, sePerHour: 0.05, samples: 10),
+          'codex': BurnStat(perHour: 1, sePerHour: 0.05, samples: 10),
+        },
+      );
+      expect(route.recommended?.provider, 'codex');
+    });
+
+    test('confidence is non-decreasing in burn sample count', () {
+      final provider = ProviderQuota(
+        provider: 'codex',
+        displayName: 'Codex',
+        account: 'work',
+        asOf: _now,
+        windows: [QuotaWindow(label: 'weekly', usedPercent: 20)],
+      );
+      double? prev;
+      for (var n = 1; n <= 25; n++) {
+        final res = suggestRoute(
+          [provider],
+          _now,
+          burnStatsByProvider: {
+            'codex': BurnStat(
+              perHour: 1.0,
+              sePerHour: n >= 3 ? 1.0 : null,
+              samples: n,
+            ),
+          },
+        );
+        final confidence = res.ranked.single.confidence!;
+        expect(confidence, closeTo(n / (n + 4), 1e-9));
+        if (prev != null) {
+          expect(
+            confidence,
+            greaterThanOrEqualTo(prev),
+            reason: 'confidence dropped at n=$n: $prev -> $confidence',
+          );
+        }
+        prev = confidence;
+      }
     });
   });
 }
