@@ -4,6 +4,73 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+## 0.11.25 - 2026-12-08
+
+- Security and trust-boundary hardening:
+  - Windows ACL enforcement passes target paths as UTF-8 Base64 into PowerShell
+    and strictly validates SID syntax, eliminating Unicode smart-quote
+    (`U+2018`-`U+201B`) string-breakout injection in `util.dart` and `setup.ps1`,
+    and `setup.sh` passes quoted AppleScript commands via `on run argv`.
+  - Windows and POSIX executable resolution (`util.dart`, `antigravity.dart`,
+    `oauth_util.dart`, `user_theme_store.dart`, `updater.dart`,
+    `integrations/litellm/quotabot_router.py`, `integrations/omarchy/plugin/collect.py`)
+    uses `%SystemRoot%\System32` absolute paths and absolute non-CWD `PATH`
+    entries (checking execute bits on POSIX), preventing CWD binary hijacking
+    and case-insensitive Windows updater env collisions.
+  - `sendMetadataRequest` and `ProviderReadOperation.get` default to
+    `followRedirects: false` and bounded response bytes; Antigravity, Google
+    userinfo, NVIDIA NIM, and TypeScript MCP HTTP client enforce no-redirect
+    and bounded reads/timeouts.
+  - Local metadata and credential stores (`cache.dart`, `tokens.dart`,
+    `profiles.dart`, `manual_quota.dart`, `claude_session_projection.dart`,
+    `app/lib/prefs.dart`, `quotabot_router.py`, `omarchy/plugin/collect.py`)
+    use symlink-refusing exclusive atomic writes and bounded file reads;
+    `user_theme_store.dart` hardens `git clone` flags, timeout kill, and URL
+    checks; `mcp_http.dart` enforces per-chunk body bounds and fixes concurrent
+    session-removal TOCTOU; `local_server.dart` fixes `/providers/`
+    double-decoding and sanitizes error logs; `single_instance.dart` bounds
+    doorbell reads and concurrent connections.
+- Core correctness fixes:
+  - `file_guard.dart` moves `openSync` inside `try` so transient lock contention
+    never leaks an unreclaimable same-process `.claim` file; `cache.dart`
+    migrates `_tryWithAnalyticsDigestLock` to `InterprocessFileGuard`, keeps
+    out-of-order clock-step buckets sorted, and skips corrupt history lines
+    individually.
+  - `insights.dart` ensures `HeadroomBucket.fromJson`/`toJson` always emit
+    finite JSON and rounds `fmtH` via total minutes (no `1h60m`).
+  - `claude.dart` avoids firing outbound `/api/oauth/profile` HTTP calls during
+    deferred usage cooldowns.
+  - CLI `calibration`, `suggest --tuned-burn`, and `doctor` calibration headline
+    read account-scoped hourly buckets; `doctor` inspects `leases/route_leases.json`;
+    `watch` stops cleanly on `SIGINT` without leaking timers; `route_render.dart`
+    labels admission-blocked quota accurately and formats context compactly;
+    `localRouteModelAdvice` applies KV-cache context-aware fit; Ollama scalar
+    `head_count_kv` respects `sliding_window_pattern`; gRPC-web Trailers-Only
+    error frames parse cleanly; Windsurf/Cursor projections accept all supported
+    schemas; `analysis.dart` clamps non-finite/negative inputs and preserves
+    availability order in `quotaStretch`; `install.ps1` avoids leading `;` on
+    empty user `Path`.
+- Desktop UI, TUI, and documentation polish:
+  - Frameless desktop chrome and compact route badge use `Material` surfaces so
+    hover, ripple, and keyboard focus rings render reliably; Settings > Display
+    adds a Theme picker usable on the Default profile; all-hidden empty state
+    links directly to Settings; expanded route banner is clickable with 28px
+    accessibility target height; Analytics fixes Donut/Calendar clipping, adds
+    Distribution `0%`/`50%`/`100%` axis labels, and repaints on dark-to-dark
+    theme switches; FirstRunWizard improves Light-theme contrast, adds Back,
+    and cleans up `_connecting` on error; `_quit()` disposes single-instance
+    and analytics workers cleanly and failed collection workers recover.
+  - `quotabot top` aligns cursor navigation (`j`/`k`, `x`, `m`) with rendered
+    section order, fixes stale/shared evidence width budgeting, and shows
+    `refreshing...` immediately on `r`.
+  - Refreshed the four README gallery screenshots and updated `README.md`,
+    `docs/SETUP.md` (correcting multi-machine loopback commands to
+    `quotabot mcp --http` / `bin/local_server.dart` and removing `llama.cpp`),
+    `docs/PROVIDER_CLIS.md`, `docs/DATA_SOURCES.md`, `docs/USAGE.md`,
+    `docs/ARCHITECTURE.md`, `docs/SCHEMA.md`, `docs/BUILDING.md`,
+    `docs/DESKTOP-DISTRIBUTION.md`, `docs/ROUTING-MATH.md`,
+    `docs/AGENT-GUIDE.md`, and `CONTRIBUTING.md`.
+
 ## 0.11.24 - 2026-12-08
 
 - Antigravity now supports the first-party zero-token `agy usage --json`
@@ -25,8 +92,8 @@ Notable changes to quotabot. Newest first.
   (such as `comfortable fit (~10.0 GB @ 32K)`) for unloaded local models when
   a context target is active.
 - `docs/SETUP.md` adds a concise multi-machine workflow section covering
-  credential isolation, loopback `quotabot serve` over SSH or Tailscale, and
-  per-host local runtimes.
+  credential isolation, loopback MCP HTTP (`quotabot mcp --http`) or local HTTP
+  over SSH or Tailscale, and per-host local runtimes.
 
 ## 0.11.23 - 2026-12-07
 
