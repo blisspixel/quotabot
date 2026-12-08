@@ -153,7 +153,10 @@ List<QuotaWindow> antigravityWindowsWithModelCluster(
 /// table is present and metered.
 List<ModelQuota> antigravityQuotaSummaryModelQuotas(
     Map<String, dynamic>? resp) {
-  final buckets = _antigravityQuotaSummaryBuckets(resp);
+  final buckets = _antigravityQuotaSummaryBuckets(
+    resp,
+    includeUntouchedNamedPools: true,
+  );
   if (buckets == null || buckets.isEmpty) return const [];
   final byGroup = <String, _AntigravitySummaryBucket>{};
   final perModel = <String, _AntigravitySummaryBucket>{};
@@ -219,13 +222,15 @@ typedef _AntigravitySummaryBucket = ({
 /// pool. A summary whose buckets are all unlabeled is the older per-model
 /// plan: each display name is that model's tighter cap.
 List<_AntigravitySummaryBucket>? _antigravityQuotaSummaryBuckets(
-  Map<String, dynamic>? resp,
-) {
+  Map<String, dynamic>? resp, {
+  bool includeUntouchedNamedPools = false,
+}) {
   if (resp == null) return const [];
   if (!resp.containsKey('groups')) return const [];
   final groups = resp['groups'];
   if (groups is! List) return null;
   final labeled = <_AntigravitySummaryBucket>[];
+  final untouchedNamed = <_AntigravitySummaryBucket>[];
   final unlabeled = <({
     String group,
     Map<Object?, Object?> bucket,
@@ -264,6 +269,15 @@ List<_AntigravitySummaryBucket>? _antigravityQuotaSummaryBuckets(
       final resetsAt = parseReset(fields['resetTime']);
       if (resetsAt == null || resetsAt <= 0) {
         if (remainingFraction < 1) return null;
+        if (includeUntouchedNamedPools) {
+          untouchedNamed.add((
+            group: groupName,
+            model: null,
+            label: label,
+            remainingFraction: remainingFraction,
+            resetsAt: null,
+          ));
+        }
         continue;
       }
       labeled.add((
@@ -280,6 +294,9 @@ List<_AntigravitySummaryBucket>? _antigravityQuotaSummaryBuckets(
       // An unlabeled consumed bucket beside a named window could be the
       // binding pool. A full helper bucket is not.
       if (row.remainingFraction < 1) return null;
+    }
+    if (includeUntouchedNamedPools && untouchedNamed.isNotEmpty) {
+      return [...labeled, ...untouchedNamed];
     }
     return labeled;
   }
@@ -304,6 +321,74 @@ List<_AntigravitySummaryBucket>? _antigravityQuotaSummaryBuckets(
     ));
   }
   return perModel;
+}
+
+/// Normalizes the first-party `agy usage --json` metadata output into the same
+/// grouped summary map shape returned by `retrieveUserQuotaSummary`.
+///
+/// Fails closed (returns null) unless the output explicitly proves zero turns
+/// and zero usage tokens (`num_turns == 0`, `usage.total_tokens == 0`), status
+/// is `SUCCESS`, and `command.name == 'usage'`. Untouched `remaining_fraction
+/// == 1` buckets with epoch-0 (`1970-01-01T00:00:00Z`) unset timestamps have
+/// `resetTime` omitted rather than treated as expired.
+Map<String, dynamic>? antigravityQuotaSummaryFromAgyUsageJson(dynamic decoded) {
+  if (decoded is! Map) return null;
+  if (decoded['status']?.toString().toUpperCase() != 'SUCCESS') return null;
+  final turns = decoded['num_turns'];
+  if (turns is! num || turns != 0) return null;
+  final usage = decoded['usage'];
+  if (usage is! Map) return null;
+  final totalTokens = usage['total_tokens'];
+  if (totalTokens is! num || totalTokens != 0) return null;
+  for (final key in const [
+    'input_tokens',
+    'output_tokens',
+    'thinking_tokens'
+  ]) {
+    final v = usage[key];
+    if (v != null && (v is! num || v != 0)) return null;
+  }
+  final command = decoded['command'];
+  if (command is! Map || command['name'] != 'usage') return null;
+  final data = command['data'];
+  if (data is! Map) return null;
+  final rawGroups = data['groups'];
+  if (rawGroups is! List) return null;
+  final groups = <Map<String, dynamic>>[];
+  for (final rawGroup in rawGroups) {
+    if (rawGroup is! Map) return null;
+    final rawBuckets = rawGroup['buckets'];
+    if (rawBuckets is! List) return null;
+    final buckets = <Map<String, dynamic>>[];
+    for (final rawBucket in rawBuckets) {
+      if (rawBucket is! Map) return null;
+      final remaining =
+          rawBucket['remaining_fraction'] ?? rawBucket['remainingFraction'];
+      final parsedFraction = _fraction(remaining);
+      if (remaining != null && parsedFraction == null) return null;
+      final rawReset = rawBucket['reset_time'] ?? rawBucket['resetTime'];
+      final parsedReset = parseReset(rawReset);
+      final includeReset = parsedReset != null && parsedReset > 0;
+      if (!includeReset && parsedFraction != null && parsedFraction < 1) {
+        return null;
+      }
+      buckets.add({
+        if (rawBucket['id'] != null) 'bucketId': rawBucket['id'],
+        if (rawBucket['name'] != null) 'displayName': rawBucket['name'],
+        if (rawBucket['window'] != null) 'window': rawBucket['window'],
+        if (rawBucket['disabled'] != null) 'disabled': rawBucket['disabled'],
+        if (remaining != null) 'remainingFraction': remaining,
+        if (includeReset) 'resetTime': rawReset,
+      });
+    }
+    groups.add({
+      if (rawGroup['name'] != null) 'displayName': rawGroup['name'],
+      if (rawGroup['description'] != null)
+        'description': rawGroup['description'],
+      'buckets': buckets,
+    });
+  }
+  return {'groups': groups};
 }
 
 String? _antigravityPerModelName(Map<Object?, Object?> bucket) {

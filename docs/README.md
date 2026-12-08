@@ -4,21 +4,24 @@ Start with the shortest path for what you need.
 
 ## Project status
 
-The current verified stable release is 0.11.22.
+The current verified stable release is 0.11.23.
 
-Version 0.11.22 packages the two-question activity study in the Linux
-desktop download. Doctor and check give sign-in guidance on a fresh install,
-the next route honors provider exclusions, and account activity and rate-limited
-update checks explain available retry information.
-[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.11.22)
+Version 0.11.23 ships routing-math and calibration fixes (continuous waste
+projection, monotonic burn confidence, window-scoped shrinkage, refill-bounded
+tier fit with Clopper-Pearson bounds, Brier-skill calibration replay, and
+process-noise uncertainty), KV-cache local memory fit for standard and hybrid
+GGUF models, the Antigravity catalog refresh (`gemini-4-neon`, deprecated
+`gemini-4-argon` attribution), streamlined agent docs, multi-machine quota
+research, and `filelock 4.3.3`.
+[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.11.23)
 
-The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/47132773459),
-[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/47144722355), and
-[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/47160431829).
+The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/47946669167),
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/47946808133), and
+[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/47964876626).
 The immutable fourteen-asset set contains four CLI and three desktop
 archive/checksum pairs. Publication verified exact workflow provenance and
 fresh downloads. Unpinned Latest smoke covers clean install, upgrade from
-0.11.21, persistent state, source setup, and stable-channel resolution on
+0.11.22, persistent state, source setup, and stable-channel resolution on
 Windows, macOS, and Linux. Desktop checks verify Windows/Linux startup and
 the installed macOS bundle.
 

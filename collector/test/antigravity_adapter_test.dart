@@ -1159,4 +1159,81 @@ void main() {
     expect(thrown.single.ok, isFalse);
     expect(thrown.single.error, 'unable to read Antigravity state');
   });
+
+  test('untouched no-reset summary falls back to agy usage --json when present',
+      () async {
+    final q = await AntigravityAdapter(
+      accountSource: () => [candidate('agy@example.com')],
+      tokenResolver: (_, __) async => 'token',
+      emailResolver: (_, __, ___) async => null,
+      loadCodeAssist: (_) async => load(project: 'p'),
+      fetchModels: (_, __) async => models(0.8),
+      fetchQuotaSummary: (_, __) async => {
+        'groups': [
+          {
+            'displayName': 'Claude and GPT models',
+            'buckets': [
+              {
+                'bucketId': '3p-weekly',
+                'window': 'weekly',
+                'remainingFraction': 1,
+              },
+            ],
+          },
+        ],
+      },
+      fetchAgyUsage: () async => summary(0.78),
+    ).collectAccounts();
+
+    expect(q.single.ok, isTrue);
+    expect(q.single.source, 'agy_usage_cli');
+    expect(q.single.perMachine, isFalse);
+    expect(q.single.windows.map((w) => w.label), ['5h', 'weekly']);
+    expect(q.single.windows.first.usedPercent, closeTo(22, 0.01));
+  });
+
+  test('untouched no-reset summary falls back to live model table without agy',
+      () async {
+    final q = await AntigravityAdapter(
+      accountSource: () => [candidate('agy@example.com')],
+      tokenResolver: (_, __) async => 'token',
+      emailResolver: (_, __, ___) async => null,
+      loadCodeAssist: (_) async => load(project: 'p'),
+      fetchModels: (_, __) async => models(0.8),
+      fetchQuotaSummary: (_, __) async => {
+        'groups': [
+          {
+            'displayName': 'Claude and GPT models',
+            'buckets': [
+              {
+                'bucketId': '3p-weekly',
+                'window': 'weekly',
+                'remainingFraction': 1,
+              },
+            ],
+          },
+        ],
+      },
+    ).collectAccounts();
+
+    expect(q.single.ok, isTrue);
+    expect(q.single.perMachine, isFalse);
+    expect(q.single.windows.single.usedPercent, closeTo(20, 0.01));
+  });
+
+  test('agy usage --json supplies live quota when Cloud Code load is absent',
+      () async {
+    final q = await AntigravityAdapter(
+      accountSource: () => [candidate('agy@example.com', useCliToken: true)],
+      tokenResolver: (_, __) async => null,
+      loadCodeAssist: (_) async => null,
+      fetchAgyUsage: () async => summary(0.65),
+    ).collectAccounts();
+
+    expect(q.single.ok, isTrue);
+    expect(q.single.source, 'agy_usage_cli');
+    expect(q.single.perMachine, isFalse);
+    expect(q.single.windows.map((w) => w.label), ['5h', 'weekly']);
+    expect(q.single.windows.first.usedPercent, closeTo(35, 0.01));
+  });
 }

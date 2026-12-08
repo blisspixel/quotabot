@@ -4,6 +4,16 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+- Antigravity now supports the first-party zero-token `agy usage --json`
+  subcommand (verifying `num_turns == 0` and `usage.total_tokens == 0`, with
+  bounded timeout and output size) and falls back to `fetchAvailableModels`
+  when `retrieveUserQuotaSummary` returns only untouched buckets without
+  `resetTime`, while preserving untouched 100%-remaining named pools beside
+  active metered pools.
+- `quotabot doctor` reports the remaining retry delay on deferred rate-limited
+  provider reads (`rate limited (HTTP 429); retry in ...`) instead of an
+  opaque error row without a cooldown window.
+
 ## 0.11.23 - 2026-12-07
 
 - Routing math and calibration fixes (#263, #264, #265, #266, #267, #269):
