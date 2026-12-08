@@ -182,6 +182,7 @@ void saveManualQuotaEntries(
     }),
     hardenFile: restrictFile,
   );
+  restrictFile(file);
 }
 
 ManualQuotaEntry setManualQuotaEntry(
