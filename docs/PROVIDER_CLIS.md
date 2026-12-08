@@ -7,8 +7,8 @@ These tools change often. Treat this as a starting point and verify against each
 vendor's official docs (linked per provider). For exactly where quotabot reads
 each number, see [DATA_SOURCES.md](DATA_SOURCES.md).
 
-**Last broad review: 2026-09-02. Claude, Codex, and Grok interfaces rechecked
-2026-09-05.**
+**Last broad review: 2026-12-07. Claude, Codex, Grok, Antigravity, and NVIDIA
+NIM interfaces synced with the 2026-12-07 model catalog.**
 
 The provider command is only one part of the trust statement. quotabot also
 emits a normalized `source_class`: Claude and live Codex, Grok, and Antigravity
@@ -53,8 +53,8 @@ and verification rules are in [DATA_SOURCES.md](DATA_SOURCES.md#source-classes).
   and removed the prior peak-hours reduction for Pro and Max. quotabot reads
   provider percentages and reset times, so no plan amount is hardcoded.
 - The live response may also include a model-scoped weekly cap. Beginning July
-  20, 2026, Anthropic says Fable 5 and Fable 5.1 use up to 50% of the regular
-  shared weekly plan limit for Max, Team Premium, and premium legacy seat-based
+  20, 2026, Anthropic says the Fable family (currently Claude Fable 5.2 in
+  quotabot's catalog) uses up to 50% of the regular shared weekly plan limit for Max, Team Premium, and premium legacy seat-based
   Enterprise. Pro, Team Standard, Enterprise Standard, and usage-based
   Enterprise use pay-as-you-go credits. This is a dated plan policy, not a
   value quotabot hardcodes. `budget=quota` therefore requires both a live scoped
@@ -107,9 +107,10 @@ account id enters quota output.
   Current Pro responses can expose one weekly primary pool, an explicit null
   secondary pool, and a separate named GPT-5.3-Codex-Spark weekly pool. The
   named pool gates Spark only; it does not replace the shared account limit.
-- Codex currently offers GPT-5.6 Sol, Terra, and Luna, plus the Pro-only
-  GPT-5.3-Codex-Spark research preview. GPT-5.4 and GPT-5.4-Mini retired from
-  ChatGPT-authenticated Codex on 2026-08-31. See the
+- Codex currently offers GPT-6.1 Sol, GPT-6.1 Terra, GPT-6 Luna, and GPT-6
+  Astra (with legacy Pro-only GPT-5.3-Codex-Spark gated separately when
+  present). GPT-5.4 and GPT-5.4-Mini retired from ChatGPT-authenticated Codex on
+  2026-08-31. See the
   [current Codex model guide](https://learn.chatgpt.com/docs/models).
 - The endpoint can also report `rate_limit_reset_credits.available_count`.
   OpenAI now calls these banked resets: promotional full resets of the active
@@ -136,27 +137,30 @@ account id enters quota output.
   the TUI, the Models & Quota panel shows per-model-group Weekly and Five Hour
   limits. Antigravity replaced the consumer Gemini CLI on 2026-06-18.
 - Quota shape: two shared groups, each with Weekly and Five Hour limits: one
-  for Gemini models and one for Claude/GPT models. Checked 2026-11-17 at
-  <https://antigravity.google/docs/models/>: Gemini 4 Carbon, Argon, and
-  Hydrogen, Gemini 3.8 Flash, and Claude Sonnet/Opus 5.5 (thinking) are the
-  current non-Enterprise rows. Claude Sonnet 4.6 (thinking), Claude Opus 4.6
+  for Gemini models and one for Claude/GPT models. Checked 2026-12-07 at
+  <https://antigravity.google/docs/models/>: Gemini 4 Carbon, Neon, and
+  Hydrogen, plus Claude Sonnet/Opus 5.5 (thinking) are the current
+  non-Enterprise rows (Gemini 4 Argon is deprecated/Enterprise-only and Gemini
+  3.8 Flash is Enterprise-only). Claude Sonnet 4.6 (thinking), Claude Opus 4.6
   (thinking), and GPT-OSS-120b are marked removed on 2026-11-18. Provider
   model rows are gates onto those groups, not balances that can be added
   together. quotabot catalog ids are the stable prefixes of the account's
   `agy models` identifiers. Claude rows omit context length because
   Antigravity does not publish it.
 - quotabot reads: the daily Cloud Code API that `agy` uses (`loadCodeAssist`,
-  `onboardUser`, `retrieveUserQuotaSummary`, `fetchAvailableModels`). The
-  grouped summary is the remaining weekly and five-hour balances for the Gemini
-  and Claude/GPT pools. It can reuse refresh material from a signed-in
-  Antigravity IDE or from `agy` (OS keyring target `gemini:antigravity`);
-  `quotabot login antigravity` is optional when a discovered account needs a
-  separate refreshable grant or should be pinned. A signed-in `agy` CLI is
-  enough even when the IDE's VS Code `state.vscdb` is absent. No manual Google
-  Cloud project setup is required because the provider-required onboarding
-  request is performed automatically. The live read is preferred; local
-  Antigravity state is used for account discovery and offline fallback, where
-  quotabot marks the result `per_machine`.
+  `onboardUser`, `retrieveUserQuotaSummary`, `fetchAvailableModels`), and can
+  also read the first-party zero-token `agy usage --json` subcommand (verifying
+  `num_turns == 0` and `usage.total_tokens == 0`) when the installed CLI
+  exposes richer active pools than the raw summary response. The grouped summary
+  is the remaining weekly and five-hour balances for the Gemini and Claude/GPT
+  pools. It can reuse refresh material from a signed-in Antigravity IDE or from
+  `agy` (OS keyring target `gemini:antigravity`); `quotabot login antigravity`
+  is optional when a discovered account needs a separate refreshable grant or
+  should be pinned. A signed-in `agy` CLI is enough even when the IDE's VS Code
+  `state.vscdb` is absent. No manual Google Cloud project setup is required
+  because the provider-required onboarding request is performed automatically.
+  The live read is preferred; local Antigravity state is used for account
+  discovery and offline fallback, where quotabot marks the result `per_machine`.
 
 ## Grok (xAI)
 
@@ -190,8 +194,9 @@ account id enters quota output.
 - Access shape: NVIDIA-hosted NIM APIs are free for development/testing with
   model-specific trial rate limits. NVIDIA does not publish a zero-cost numeric
   remaining-balance endpoint.
-- quotabot reads: `GET /v1/models` only, to confirm the key works. It reports
-  availability with unknown numeric quota and never calls inference.
+- quotabot reads: `GET /v1/models` only, to check catalog reachability; account
+  access, key validity, and numeric quota remain unverified. It never calls
+  inference.
 
 ## Passive and local
 

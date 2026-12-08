@@ -19,10 +19,19 @@ const client = new Client({
 try {
   const url = requireLoopbackMcpUrl(rawUrl);
   const headers = mcpBearerHeaders();
-  const transport = new StreamableHTTPClientTransport(
-    url,
-    { requestInit: { headers } },
-  );
+  const transport = new StreamableHTTPClientTransport(url, {
+    requestInit: {
+      headers,
+      redirect: "error",
+    },
+    fetch: (input, init) => {
+      const timeout = AbortSignal.timeout(60_000);
+      const signal = init?.signal
+        ? AbortSignal.any([init.signal, timeout])
+        : timeout;
+      return fetch(input, { ...init, redirect: "error", signal });
+    },
+  });
   await client.connect(transport);
   await printRoutingDecision(client, {
     task: process.env.QUOTABOT_TASK ?? "standard",

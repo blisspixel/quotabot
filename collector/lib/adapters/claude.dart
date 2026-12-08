@@ -500,7 +500,7 @@ class ClaudeAdapter {
         );
       },
       deferred: (deferral) => _finishReadError(
-        profileRead(),
+        profileFuture ?? Future.value(null),
         credential: credential,
         knownAccount: knownAccount,
         fallbackPlanEvidence: fallbackPlanEvidence,
@@ -801,9 +801,10 @@ class ClaudeAdapter {
       _poolStore.lookup(identity)?.pool ?? identity;
 
   static _HostCredential? _readHostCredentialFile(File credFile) {
-    if (!credFile.existsSync()) return null;
+    final raw = readBoundedLocalFile(credFile);
+    if (raw == null) return null;
     try {
-      final decoded = jsonDecode(credFile.readAsStringSync());
+      final decoded = jsonDecode(raw);
       if (decoded is! Map) return null;
       final oauth = decoded['claudeAiOauth'];
       if (oauth is! Map) return null;

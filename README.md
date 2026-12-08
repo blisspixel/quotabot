@@ -11,7 +11,7 @@ runtimes (loaded models, active context, and memory/hardware fit) so you can
 route on-device directly or fall back when subscription caps run low.
 
 > **Current stable:** 0.11.23. quotabot remains under active 0.x development.
-> **Pending publication:** 0.11.24.
+> **Pending publication:** 0.11.26.
 > **Next:** installed harness proof, idle-machine account freshness, a positive
 > on-device producer, and a supported Claude quota integration remain open.
 > Native signing proceeds alongside product development and remains a 1.0
@@ -82,7 +82,7 @@ quotabot suggest
 commands. `suggest` ranks usable accounts and supplies a local fallback when one
 is available. Run `quotabot update` to stay current. See the
 [setup guide](docs/SETUP.md) for inspect-before-run installation, login,
-cross-process capture sharing, updates, rollback, and uninstall.
+multi-machine setup, updates, rollback, and uninstall.
 
 ## Core commands
 

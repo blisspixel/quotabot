@@ -97,7 +97,7 @@ and [Claude source boundary](DATA_SOURCES.md#claude-anthropic). There is no quot
 |---|---|---|---|
 | Claude | implemented Claude Code token reuse | grant implementation exists; provider-policy compatibility unresolved | existing reads may be live while credentials remain valid; idle-machine refresh is unproven |
 | Codex | Account-wide Codex OAuth usage metadata | `quotabot login codex` | the grant is designed to keep the account-wide read live on an idle machine; mixed session files are never read |
-| Grok | current Grok CLI token and account file | `quotabot login grok` | own grant refreshes a matching locally discovered account and can pin it |
+| Grok | current Grok CLI token and account file | `quotabot login grok` | own grant is discoverable even without a host auth file and can pin an account |
 | Antigravity | signed-in `agy` CLI or IDE account and refresh material, then local state fallback | `quotabot login antigravity` | own grant refreshes a matching locally discovered account and can pin it |
 | Cursor, Windsurf/Devin, Kiro | passive local application state | none | opportunistic this-machine evidence |
 | NVIDIA NIM | `NVIDIA_API_KEY` or `nvapi` | set the environment key | status-only; numeric quota remains unknown |
@@ -112,16 +112,17 @@ or provider confirmation before further grant work.
 Providers that depend on local host-app account discovery show "no live data"
 until that app has run on this machine. A quotabot-owned grant is also local to
 the machine where it was created; it is not synchronized from another computer.
-Grok and Antigravity still need a locally discovered account before a matching
-grant can be selected.
+Grok discovers stamped quotabot grants independently without a host auth file;
+Antigravity relies on local IDE, `agy` CLI, or grant account discovery.
 
 ### Key-based status-only providers
 
 NVIDIA NIM is optional. Create an API key on build.nvidia.com, then set either
 `NVIDIA_API_KEY` or `nvapi` in the environment before running quotabot. quotabot
-only calls the OpenAI-compatible `/v1/models` metadata endpoint to confirm the
-key works. It never calls inference, does not invent a balance, and does not use
-NIM as a model-budget route while no measured quota windows are known.
+only calls the OpenAI-compatible `/v1/models` metadata endpoint to check catalog
+reachability; account access, key validity, and numeric quota remain unverified.
+It never calls inference, does not invent a balance, and does not use NIM as a
+model-budget route while no measured quota windows are known.
 
 ### Local models (Ollama, LM Studio, Lemonade)
 
@@ -280,7 +281,7 @@ plan-unknown Fable rows remain visible only under the unrestricted budget.
 
 | Source label | What it proves |
 |---|---|
-| `authoritative` | CLI and report label for a provider-owned account-level quota read; the desktop says `account-wide`; freshness is reported separately |
+| `authoritative` | CLI and report label for a provider-owned account-level quota read; the desktop says `scope: whole account`; freshness is reported separately |
 | `this-machine fallback` | A local fallback that can miss use on another device |
 | `passive local` | Opportunistic evidence from a local IDE or CLI state store |
 | `local runtime` | A supported loopback runtime is reachable; not proof that every model executes locally |
@@ -308,9 +309,10 @@ separate refreshable quotabot grant. Codex host credentials can expire on an
 idle machine; its optional grant is designed to keep account-wide reads live.
 Refresh and expired-host fall-through have deterministic automated coverage,
 but dated real-account evidence after an idle interval remains a tracked 1.0
-acceptance item. Inspect the actual machine with `quotabot doctor`. Grok and
-Antigravity account pinning still relies on locally discovered account identity,
-so retain the provider app's local account state.
+acceptance item. Inspect the actual machine with `quotabot doctor`. Grok
+discovers stamped quotabot grants independently without a host auth file, while
+Antigravity account pinning still relies on local IDE, `agy` CLI, or grant
+account identity.
 
 Claude's existing token reuse and grant implementation are documented below
 for diagnosis. Current provider-policy compatibility is unresolved. Further
@@ -364,7 +366,7 @@ plus the per-OS build tools:
 |---------|---------------------------------------------------------------------|
 | Windows | Visual Studio with "Desktop development with C++" plus C++ ATL       |
 | macOS   | Xcode and CocoaPods (`sudo gem install cocoapods`)                   |
-| Linux   | `clang cmake ninja-build pkg-config libgtk-3-dev` (apt names)        |
+| Linux   | `clang cmake ninja-build pkg-config libgtk-3-dev libayatana-appindicator3-dev` (apt names) |
 
 Then, from the repo root, run the widget for your OS:
 
@@ -404,15 +406,18 @@ devices. When you run coding agents on two or more workstations:
 - **Do not sync host OAuth files across machines.** Copying
   `~/.claude/.credentials.json` or `~/.codex/auth.json` between hosts breaks
   single-use refresh-token rotation and triggers provider HTTP 429 cooldowns.
-- **Prefer one local poller hub over private transport.** Run
-  `quotabot serve` bound to `127.0.0.1` on the machine that holds your active
-  credentials, and reach it from other workstations over an SSH local port
-  forward (`ssh -N -L 7842:127.0.0.1:7842 your-hub`) or a private mesh such as
-  Tailscale. Keep `quotabot serve` bound to loopback; do not expose it on
-  `0.0.0.0` or the public internet.
-- **Keep local runtimes per host.** Ollama, Lemonade, LM Studio, and llama.cpp
-  capacity is machine-specific, so run `quotabot models` locally on each host
-  when selecting local GPU weights.
+- **Prefer one local poller hub over private transport.** Run bearer-authenticated
+  `quotabot mcp --http` (default `127.0.0.1:8722`, path `/mcp`, with
+  `--token-file`, `--token-env`, or `--token`) or the optional source loopback
+  server `dart run bin/local_server.dart` from `collector/` (`127.0.0.1:8721`)
+  on the machine that holds your active credentials, and reach it from other
+  workstations over an SSH local port forward (for example
+  `ssh -N -L 8722:127.0.0.1:8722 your-hub`) or a private mesh such as
+  Tailscale. Keep the server bound to loopback; do not expose it on `0.0.0.0`
+  or the public internet.
+- **Keep local runtimes per host.** Ollama, LM Studio, and Lemonade capacity is
+  machine-specific, so run `quotabot models` locally on each host when
+  selecting local GPU weights.
 - **On an idle machine without a hub,** use `quotabot login <provider>` (for
   supported providers in step 4) to hold an independent refreshable grant
   without touching the host CLI's credential file.

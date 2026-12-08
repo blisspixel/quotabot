@@ -431,6 +431,10 @@ class TokenStore {
         if (!lockFile.existsSync()) rethrow;
       }
     }
+    if (FileSystemEntity.typeSync(lockFile.path, followLinks: false) !=
+        FileSystemEntityType.file) {
+      throw FileSystemException('invalid credential lock file', lockFile.path);
+    }
     try {
       _hardenTokenFile(lockFile);
     } catch (_) {
@@ -478,7 +482,7 @@ class TokenStore {
     final dir = quotabotDir('auth');
     final found = <String>{};
     try {
-      for (final entity in dir.listSync()) {
+      for (final entity in dir.listSync(followLinks: false)) {
         if (entity is! File) continue;
         final name = entity.uri.pathSegments.last;
         if (!name.startsWith(prefix) || !name.endsWith('.json')) continue;

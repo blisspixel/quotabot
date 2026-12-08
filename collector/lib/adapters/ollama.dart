@@ -524,9 +524,6 @@ int? _ollamaTotalKvHeads({
   required dynamic rawKvHeads,
   required dynamic rawSlidingWindowPattern,
 }) {
-  final scalar = boundedIntFromWire(rawKvHeads, min: 1, max: 10000);
-  if (scalar != null) return layers * scalar;
-  if (rawKvHeads is! List || rawKvHeads.length != layers) return null;
   List<bool>? swaPattern;
   if (rawSlidingWindowPattern is List &&
       rawSlidingWindowPattern.length == layers &&
@@ -534,6 +531,14 @@ int? _ollamaTotalKvHeads({
       rawSlidingWindowPattern.any((v) => v == false)) {
     swaPattern = rawSlidingWindowPattern.cast<bool>();
   }
+  final scalar = boundedIntFromWire(rawKvHeads, min: 1, max: 10000);
+  if (scalar != null) {
+    final fullAttentionLayers = swaPattern == null
+        ? layers
+        : swaPattern.where((isSwa) => !isSwa).length;
+    return fullAttentionLayers * scalar;
+  }
+  if (rawKvHeads is! List || rawKvHeads.length != layers) return null;
   var total = 0;
   for (var i = 0; i < layers; i++) {
     final heads = boundedIntFromWire(rawKvHeads[i], min: 0, max: 10000);

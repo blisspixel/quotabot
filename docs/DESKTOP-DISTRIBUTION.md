@@ -36,16 +36,16 @@ Immutability applies prospectively to releases published after
 it was enabled on July 18, 2026. v0.9.4 and later releases are locked under that
 policy; v0.9.2 and earlier releases were not changed retroactively.
 
-The current verified [0.11.14 release](https://github.com/blisspixel/quotabot/releases/tag/v0.11.14)
-contains all three desktop archive/checksum pairs inside the exact fourteen-asset
-set. Its [Release workflow](https://github.com/blisspixel/quotabot/actions/runs/38253692696) and
-[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/38327594436) passed.
-The unpinned Latest smoke covers clean installation, upgrade from 0.11.13,
-persistent state, source setup, and stable-channel resolution on Windows, macOS,
-and Linux. Desktop checks cover Windows/Linux startup and the macOS bundle.
-Application signing and notarization remain pre-1.0 native trust gates.
-Interactive native accessibility evidence remains a separate final 1.0 gate
-and must run again on the exact signed candidate.
+Current verified stable release evidence, run links, and upgrade-smoke records
+are tracked in [docs/README.md](README.md) and [ROADMAP.md](../ROADMAP.md).
+Each verified stable release contains all three desktop archive/checksum pairs
+inside the exact fourteen-asset set, and its unpinned Latest smoke covers clean
+installation, prior-stable upgrade, persistent state, source setup, and
+stable-channel resolution on Windows, macOS, and Linux. Desktop checks cover
+Windows/Linux startup and the macOS bundle. Application signing and
+notarization remain pre-1.0 native trust gates. Interactive native
+accessibility evidence remains a separate final 1.0 gate and must run again on
+the exact signed candidate.
 
 The bundles are portable applications, not system installers. They do not
 replace the separately installed `quotabot` CLI and do not move or delete local

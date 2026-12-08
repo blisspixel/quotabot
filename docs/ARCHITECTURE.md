@@ -422,9 +422,10 @@ routing. Burn-aware routing continues using frozen canonical account buckets or
 the validated pre-divergence checkpoint. If neither exists and the current
 snapshot has exactly one measured account, the same provider-only compatibility
 series that was eligible before conflict remains eligible. Conflict evaluation
-evaluates both possible hourly cutoff sets, applies cross-provider shrinkage to
-each complete candidate map, then retains the higher burn, higher uncertainty,
-and lower sample count for the conflicted identity. Healthy identities keep the
+evaluates both possible hourly cutoff sets, applies window-class burn shrinkage
+to each complete candidate map, then retains the higher burn, higher
+uncertainty, and lower sample count for the conflicted identity. Healthy
+identities keep the
 pooled result matching the actual current hour offset, so conflict uncertainty
 cannot penalize their route position. Quarantine therefore cannot make the
 affected provider rank more optimistically as evidence ages. No automatic merge or
@@ -673,7 +674,9 @@ NVIDIA uses `nvidia-smi`; the Windows compatibility fallback uses
 unbound aggregate GPU Engine counters are not capacity or activity evidence.
 The largest supported GPU memory pool is
 selected; separate devices are never summed. Cold models with size evidence get an advisory `hardware_fit`
-of `comfortable`, `tight`, `constrained`, or `unknown`; loaded models retain the
+of `comfortable`, `tight`, `constrained`, or `unknown` (incorporating F16 KV
+cache at the requested context when Ollama architecture metadata is available,
+otherwise falling back to `size_only`); loaded models retain the
 direct `loaded` state. The fit evidence is carried in the provider snapshot and
 the selected pool, capacities, estimate, and observation time are repeated on
 model registry entries so MCP and CLI clients can audit the rank without another
@@ -730,11 +733,13 @@ capability fields such as context, tools, vision, reasoning, and tier remain
 curated routing metadata.
 
 `insights.dart` also owns the explicit tier-fit advisory used by
-`quotabot stats --tier-plan=...`. It compares caller-supplied plan caps against
-the compact local headroom histogram and reports breach probability plus optional
-monthly delta only when prices are supplied on the command line. The result is
-analytics-only: it is not persisted, does not affect routing, and does not infer
-provider price catalogs.
+`quotabot stats --tier-plan=...`. It evaluates peak usage across refill-bounded
+reset windows with one-sided 95 percent Clopper-Pearson upper bounds, flags
+insufficient window history, censors larger-plan estimates when observed
+windows hit the current cap, and reports optional monthly delta only when
+prices are supplied on the command line. The result is analytics-only: it is
+not persisted, does not affect routing, and does not infer provider price
+catalogs.
 
 ## Omarchy shell panel
 
@@ -1009,13 +1014,11 @@ attestations, clean-runner lifecycle checks, and a draft-release publication
 barrier. Source setup remains available when a launcher or shortcut is wanted.
 The official repository also blocks `v*` tag updates and deletion. GitHub
 release immutability locks the tag and assets when a draft is published after
-the setting activation. Stable v0.10.3 follows the same exact 14-asset release
-and three-OS GitHub Latest lifecycle contracts. Stable v0.10.2 established the
-preceding audited record through its native
-[release run](https://github.com/blisspixel/quotabot/actions/runs/33595583014)
-and [install smoke](https://github.com/blisspixel/quotabot/actions/runs/33598880949).
-Releases published before the July 18, 2026 activation were not changed
-retroactively.
+the setting activation. Each verified stable release follows the same exact
+14-asset release and three-OS GitHub Latest lifecycle contracts (current
+verified release links and run IDs live in [README.md](README.md) and
+[../ROADMAP.md](../ROADMAP.md)). Releases published before the July 18, 2026
+activation were not changed retroactively.
 Application signing and notarization are pre-1.0 completion gates. Interactive
 native evidence remains a final 1.0 gate and must run again on the exact signed
 candidate. Platform prerequisites and artifacts are documented in

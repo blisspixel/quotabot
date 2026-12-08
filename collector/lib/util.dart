@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'provider_ids.dart';
 
@@ -138,9 +140,11 @@ void enforceOwnerOnlyFile(
         isDirectory: false,
       );
     } else {
-      _requirePermissionCommand(execute('chmod', ['600', file.path]));
+      final chmod = _posixChmodExecutable();
+      final targetPath = file.absolute.path;
+      _requirePermissionCommand(execute(chmod, ['600', targetPath]));
       if (Platform.isMacOS) {
-        _requirePermissionCommand(execute('chmod', ['-N', file.path]));
+        _requirePermissionCommand(execute(chmod, ['-N', targetPath]));
       }
       if (file.statSync().mode & 0x3f != 0) {
         throw const _PermissionHardeningFailed();
@@ -186,8 +190,10 @@ Future<void> enforceOwnerOnlyFileAsync(
         _requirePermissionCommand(result);
       }
 
-      await checked('chmod', ['600', file.path]);
-      if (Platform.isMacOS) await checked('chmod', ['-N', file.path]);
+      final chmod = _posixChmodExecutable();
+      final targetPath = file.absolute.path;
+      await checked(chmod, ['600', targetPath]);
+      if (Platform.isMacOS) await checked(chmod, ['-N', targetPath]);
       if (file.statSync().mode & 0x3f != 0) {
         throw const _PermissionHardeningFailed();
       }
@@ -223,8 +229,10 @@ void restrictOwnerOnlyFile(
         isDirectory: false,
       );
     } else {
-      Process.runSync('chmod', ['600', file.path]);
-      if (Platform.isMacOS) Process.runSync('chmod', ['-N', file.path]);
+      final chmod = _posixChmodExecutable();
+      final targetPath = file.absolute.path;
+      Process.runSync(chmod, ['600', targetPath]);
+      if (Platform.isMacOS) Process.runSync(chmod, ['-N', targetPath]);
     }
   } catch (_) {}
 }
@@ -249,9 +257,11 @@ void enforceOwnerOnlyDirectory(
         isDirectory: true,
       );
     } else {
-      _requirePermissionCommand(execute('chmod', ['700', dir.path]));
+      final chmod = _posixChmodExecutable();
+      final targetPath = dir.absolute.path;
+      _requirePermissionCommand(execute(chmod, ['700', targetPath]));
       if (Platform.isMacOS) {
-        _requirePermissionCommand(execute('chmod', ['-N', dir.path]));
+        _requirePermissionCommand(execute(chmod, ['-N', targetPath]));
       }
       if (dir.statSync().mode & 0x3f != 0) {
         throw const _PermissionHardeningFailed();
@@ -296,8 +306,10 @@ Future<void> enforceOwnerOnlyDirectoryAsync(
         _requirePermissionCommand(result);
       }
 
-      await checked('chmod', ['700', dir.path]);
-      if (Platform.isMacOS) await checked('chmod', ['-N', dir.path]);
+      final chmod = _posixChmodExecutable();
+      final targetPath = dir.absolute.path;
+      await checked(chmod, ['700', targetPath]);
+      if (Platform.isMacOS) await checked(chmod, ['-N', targetPath]);
       if (dir.statSync().mode & 0x3f != 0) {
         throw const _PermissionHardeningFailed();
       }
@@ -355,8 +367,10 @@ void restrictOwnerOnlyDirectory(
         isDirectory: true,
       );
     } else {
-      Process.runSync('chmod', ['700', dir.path]);
-      if (Platform.isMacOS) Process.runSync('chmod', ['-N', dir.path]);
+      final chmod = _posixChmodExecutable();
+      final targetPath = dir.absolute.path;
+      Process.runSync(chmod, ['700', targetPath]);
+      if (Platform.isMacOS) Process.runSync(chmod, ['-N', targetPath]);
     }
     if (cacheable) _hardenedDirectories.add(key);
   } catch (_) {}
@@ -365,6 +379,180 @@ void restrictOwnerOnlyDirectory(
 void _requirePermissionCommand(ProcessResult result) {
   if (result.exitCode != 0) throw const _PermissionHardeningFailed();
 }
+
+final RegExp _windowsSidPattern = RegExp(r'^S-1-(?:\d+-)*\d+$');
+
+String _posixChmodExecutable() {
+  for (final candidate in const ['/bin/chmod', '/usr/bin/chmod']) {
+    if (File(candidate).existsSync()) return candidate;
+  }
+  return 'chmod';
+}
+
+final RegExp _windowsAbsolutePathPattern = RegExp(r'^(?:[A-Za-z]:[\\/]|\\\\)');
+final RegExp _windowsDriveRootPattern = RegExp(r'^[A-Za-z]:[\\/]');
+
+/// Resolves a Windows system executable under `%SystemRoot%` so bare command
+/// names never resolve against the current working directory.
+String resolveWindowsSystemExecutable(String relativePath) {
+  final rawRoot = Platform.environment['SystemRoot'];
+  final rawWindir = Platform.environment['WINDIR'];
+  final root = rawRoot != null && _windowsDriveRootPattern.hasMatch(rawRoot)
+      ? rawRoot
+      : rawWindir != null && _windowsDriveRootPattern.hasMatch(rawWindir)
+          ? rawWindir
+          : r'C:\Windows';
+  final normalizedRoot = root.replaceAll(RegExp(r'[\\/]+$'), '');
+  return '$normalizedRoot\\$relativePath';
+}
+
+/// Resolves an executable from `PATH` while refusing relative directories, `.`,
+/// and the current working directory so developer repositories cannot shadow
+/// host tools.
+String? resolvePathExecutable(
+  String executableName, {
+  String? pathEnv,
+  String? currentDirectory,
+  bool? isWindows,
+}) {
+  final windows = isWindows ?? Platform.isWindows;
+  final rawPath = pathEnv ?? Platform.environment['PATH'] ?? '';
+  if (rawPath.isEmpty) return null;
+  final separator = windows ? ';' : ':';
+  final cwd = _normalizeDirPath(
+    currentDirectory ?? Directory.current.path,
+    windows: windows,
+  );
+  final seen = <String>{};
+  for (final rawEntry in rawPath.split(separator)) {
+    final trimmed = rawEntry.trim().replaceAll('"', '');
+    if (trimmed.isEmpty || trimmed == '.') continue;
+    final isAbsolute = windows
+        ? _windowsAbsolutePathPattern.hasMatch(trimmed)
+        : trimmed.startsWith('/');
+    if (!isAbsolute) continue;
+    final normalized = _normalizeDirPath(
+      Uri.directory(trimmed, windows: windows).toFilePath(windows: windows),
+      windows: windows,
+    );
+    if (normalized.isEmpty || normalized == cwd || !seen.add(normalized)) {
+      continue;
+    }
+    final joiner = windows ? '\\' : '/';
+    final candidate = '$trimmed$joiner$executableName';
+    try {
+      if (FileSystemEntity.typeSync(candidate, followLinks: true) !=
+          FileSystemEntityType.file) {
+        continue;
+      }
+      if (!windows && (File(candidate).statSync().mode & 0x49) == 0) {
+        continue;
+      }
+      return candidate;
+    } catch (_) {}
+  }
+  return null;
+}
+
+String _normalizeDirPath(String path, {required bool windows}) {
+  var value = path.trim();
+  if (windows) {
+    value = value.replaceAll('/', '\\').toLowerCase();
+  }
+  while (value.length > 1 &&
+      (value.endsWith('\\') || value.endsWith('/')) &&
+      !(windows && value.length == 3 && value[1] == ':')) {
+    value = value.substring(0, value.length - 1);
+  }
+  return value;
+}
+
+/// Reads a regular local file without following symlinks and within [maxBytes].
+/// Returns null when the file is missing, a symlink, unreadable, or oversized.
+String? readBoundedLocalFile(File file, {int maxBytes = 128 * 1024}) {
+  try {
+    if (FileSystemEntity.typeSync(file.path, followLinks: false) !=
+        FileSystemEntityType.file) {
+      return null;
+    }
+    final raf = file.openSync(mode: FileMode.read);
+    try {
+      final length = raf.lengthSync();
+      if (length < 0 || length > maxBytes) return null;
+      final bytes = raf.readSync(length);
+      return utf8.decode(bytes);
+    } finally {
+      raf.closeSync();
+    }
+  } catch (_) {
+    return null;
+  }
+}
+
+final Random _atomicWriteRandom = Random.secure();
+int _atomicWriteSequence = 0;
+
+/// Atomically writes [bytes] to [target] using a unique, exclusively created
+/// temporary file and refusing symlinks at [target].
+void writeAtomicOwnerOnlyBytes(
+  File target,
+  List<int> bytes, {
+  void Function(File)? hardenFile,
+  void Function(Directory)? hardenDirectory,
+}) {
+  final parent = target.parent;
+  final dirHardener = hardenDirectory ?? restrictOwnerOnlyDirectory;
+  final fileHardener = hardenFile ?? restrictOwnerOnlyFile;
+  dirHardener(parent);
+  final existingType =
+      FileSystemEntity.typeSync(target.path, followLinks: false);
+  if (existingType != FileSystemEntityType.notFound &&
+      existingType != FileSystemEntityType.file) {
+    throw FileSystemException('refusing non-regular target file', target.path);
+  }
+  File? tmp;
+  for (var attempt = 0; attempt < 8; attempt++) {
+    final seq = ++_atomicWriteSequence;
+    final nonce = _atomicWriteRandom.nextInt(0x7fffffff).toRadixString(16);
+    final candidate = File('${target.path}.$pid.$seq.$nonce.tmp');
+    try {
+      candidate.createSync(exclusive: true);
+      tmp = candidate;
+      break;
+    } on FileSystemException {
+      if (attempt == 7) rethrow;
+    }
+  }
+  final staged = tmp!;
+  try {
+    fileHardener(staged);
+    staged.writeAsBytesSync(bytes, flush: true);
+    staged.renameSync(target.path);
+  } catch (_) {
+    try {
+      if (FileSystemEntity.typeSync(staged.path, followLinks: false) ==
+          FileSystemEntityType.file) {
+        staged.deleteSync();
+      }
+    } catch (_) {}
+    rethrow;
+  }
+}
+
+/// Atomically writes UTF-8 [content] to [target] using
+/// [writeAtomicOwnerOnlyBytes].
+void writeAtomicOwnerOnlyString(
+  File target,
+  String content, {
+  void Function(File)? hardenFile,
+  void Function(Directory)? hardenDirectory,
+}) =>
+    writeAtomicOwnerOnlyBytes(
+      target,
+      utf8.encode(content),
+      hardenFile: hardenFile,
+      hardenDirectory: hardenDirectory,
+    );
 
 void _enforceWindowsOwnerOnly(
   PermissionCommandRunner execute,
@@ -382,13 +570,18 @@ void _enforceWindowsOwnerOnly(
     knownSid: sid,
   );
   _requirePermissionCommand(
-    execute('powershell.exe', [
-      '-NoLogo',
-      '-NoProfile',
-      '-NonInteractive',
-      '-Command',
-      command,
-    ]),
+    execute(
+      resolveWindowsSystemExecutable(
+        r'System32\WindowsPowerShell\v1.0\powershell.exe',
+      ),
+      [
+        '-NoLogo',
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        command,
+      ],
+    ),
   );
 }
 
@@ -400,7 +593,9 @@ Future<void> _enforceWindowsOwnerOnlyAsync(
 }) async {
   final command = _windowsOwnerOnlyCommand(path, isDirectory: isDirectory);
   final result = await execute(
-      'powershell.exe',
+      resolveWindowsSystemExecutable(
+        r'System32\WindowsPowerShell\v1.0\powershell.exe',
+      ),
       [
         '-NoLogo',
         '-NoProfile',
@@ -417,15 +612,23 @@ String _windowsOwnerOnlyCommand(
   required bool isDirectory,
   String? knownSid,
 }) {
+  if (knownSid != null && !_windowsSidPattern.hasMatch(knownSid)) {
+    throw const _PermissionHardeningFailed();
+  }
   final securityClass = isDirectory ? 'DirectorySecurity' : 'FileSecurity';
   final ioClass = isDirectory ? 'Directory' : 'File';
   final inheritance = isDirectory ? 'ContainerInherit, ObjectInherit' : 'None';
+  // Pass the target path as UTF-8 Base64 so no character in the path (including
+  // ASCII quotes, Unicode smart single quotes U+2018-U+201B, backticks, or `$`)
+  // can ever break out of PowerShell string syntax.
+  final encodedPath = base64Encode(utf8.encode(path));
   final sidSetup = knownSid == null
       ? '\$sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User;'
       : "\$sid=[System.Security.Principal.SecurityIdentifier]::new('$knownSid');";
   return "\$ErrorActionPreference='Stop';$sidSetup"
-      "\$owner=[System.IO.$ioClass]::GetAccessControl("
-      "'${path.replaceAll("'", "''")}').GetOwner("
+      "\$p=[System.Text.Encoding]::UTF8.GetString("
+      "[System.Convert]::FromBase64String('$encodedPath'));"
+      "\$owner=[System.IO.$ioClass]::GetAccessControl(\$p).GetOwner("
       '[System.Security.Principal.SecurityIdentifier]);'
       "if(\$owner.Value -ne \$sid.Value){throw 'owner mismatch'};"
       "\$acl=[System.Security.AccessControl.$securityClass]::new();"
@@ -436,10 +639,8 @@ String _windowsOwnerOnlyCommand(
       '[System.Security.AccessControl.PropagationFlags]::None,'
       '[System.Security.AccessControl.AccessControlType]::Allow);'
       '\$acl.AddAccessRule(\$rule);'
-      "[System.IO.$ioClass]::SetAccessControl("
-      "'${path.replaceAll("'", "''")}',\$acl);"
-      "\$finalOwner=[System.IO.$ioClass]::GetAccessControl("
-      "'${path.replaceAll("'", "''")}').GetOwner("
+      "[System.IO.$ioClass]::SetAccessControl(\$p,\$acl);"
+      "\$finalOwner=[System.IO.$ioClass]::GetAccessControl(\$p).GetOwner("
       '[System.Security.Principal.SecurityIdentifier]);'
       "if(\$finalOwner.Value -ne \$sid.Value){throw 'owner changed'};";
 }
@@ -473,7 +674,10 @@ String? windowsAclPrincipal({WindowsIdentityLookup? lookup}) {
   }
   try {
     final result = lookup?.call() ??
-        Process.runSync('whoami', const ['/user', '/fo', 'csv']);
+        Process.runSync(
+          resolveWindowsSystemExecutable(r'System32\whoami.exe'),
+          const ['/user', '/fo', 'csv'],
+        );
     if (result.exitCode != 0) return null;
     final sid = parseWhoamiUserSid(result.stdout.toString());
     if (lookup == null && sid != null) _cachedWindowsAclPrincipal = sid;
@@ -486,7 +690,7 @@ String? windowsAclPrincipal({WindowsIdentityLookup? lookup}) {
 String? parseWhoamiUserSid(String output) {
   for (final line in output.split(RegExp(r'\r?\n'))) {
     final columns = _parseCsvLine(line);
-    if (columns.length >= 2 && columns[1].startsWith('S-1-')) {
+    if (columns.length >= 2 && _windowsSidPattern.hasMatch(columns[1])) {
       return '*${columns[1]}';
     }
   }

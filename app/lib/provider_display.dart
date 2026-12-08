@@ -395,16 +395,17 @@ String providerSetupText(String provider) {
     case 'claude':
       return 'Sign in to Claude Code. quotabot reads its account-wide usage '
           'endpoint automatically while that credential is current. If this '
-          'idle machine shows cached data, re-run claude or use quotabot login '
-          'claude once to keep the metadata read refreshable.';
+          'machine shows cached or expired data, re-run claude to refresh; '
+          'creating new quotabot login claude grants is currently deferred '
+          'pending a provider-supported quota path.';
     case 'grok':
       return 'Grok shows live while the Grok CLI token is fresh. To keep it '
           'live without reopening the CLI, connect quotabot once with a device '
           'code (works on Windows, macOS, and Linux).';
     case 'antigravity':
-      return 'Antigravity shows live while the IDE token is fresh. To keep it '
-          'live without reopening the IDE, connect quotabot once and sign in '
-          'with the account you want shown.';
+      return 'Antigravity shows live while the Antigravity IDE or agy CLI '
+          'login is current. To keep it live without reopening them, connect '
+          'quotabot once and sign in with the account you want shown.';
     case 'nvidia':
       return 'Set NVIDIA_API_KEY or nvapi to enable optional NVIDIA NIM catalog '
           'discovery. quotabot only calls /v1/models to check catalog '

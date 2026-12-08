@@ -15,6 +15,7 @@ RouteCandidate _candidate({
   bool capabilityLimited = false,
   bool capabilityBudgetLimited = false,
   String? bindingPool,
+  RequestAdmission requestAdmission = RequestAdmission.notReported,
 }) =>
     RouteCandidate(
       provider: provider,
@@ -36,6 +37,7 @@ RouteCandidate _candidate({
       capabilityLimited: capabilityLimited,
       capabilityBudgetLimited: capabilityBudgetLimited,
       bindingPool: bindingPool,
+      requestAdmission: requestAdmission,
     );
 
 void main() {
@@ -354,6 +356,22 @@ void main() {
       ),
       1000,
     );
-    expect(glance.fit, 'loaded, 32768 context');
+    expect(glance.fit, 'loaded, 32K context');
+  });
+
+  test('routeCandidateGlanceLine does not label admission-blocked quota spent',
+      () {
+    final line = routeCandidateGlanceLine(
+      _candidate(
+        provider: 'codex',
+        headroom: 80,
+        available: false,
+        requestAdmission: RequestAdmission.denied,
+      ),
+      provenance: '[live, authoritative]',
+      style: plain,
+    );
+    expect(line, contains('requests denied'));
+    expect(line, isNot(contains('spent')));
   });
 }

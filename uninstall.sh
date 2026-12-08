@@ -123,6 +123,14 @@ stop_installed_quotabot_processes() {
       kill -KILL "$pid" 2>/dev/null || true
     fi
   done
+  for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    remaining=0
+    for pid in "${installed_pids[@]}"; do
+      if kill -0 "$pid" 2>/dev/null; then remaining=1; fi
+    done
+    [ "$remaining" -eq 0 ] && break
+    sleep 0.1
+  done
   for pid in "${installed_pids[@]}"; do
     if kill -0 "$pid" 2>/dev/null && \
        installed_process_path "$pid" >/dev/null; then

@@ -4,9 +4,11 @@
 /// place that reads a themes directory or starts git.
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'user_theme.dart';
+import 'util.dart';
 
 /// Runs `git clone --depth 1` into [destination]. Tests pass a fake.
 typedef ThemeGitClone = Future<void> Function(
@@ -220,7 +222,12 @@ class UserThemeStore {
         firstRefusal ??= 'Theme "$slug" not loaded: destination is a symlink.';
         continue;
       }
-      destination.writeAsStringSync(file.readAsStringSync());
+      final content = readBoundedLocalFile(file, maxBytes: 128 * 1024);
+      if (content == null) {
+        firstRefusal ??= 'Theme "$slug" not loaded: source unreadable.';
+        continue;
+      }
+      writeAtomicOwnerOnlyString(destination, content);
       installed.add(slug);
       if (loaded.result.report.isNotEmpty) reports.add(loaded.result.report);
     }
@@ -283,11 +290,12 @@ bool _safeGitUrl(String url) {
       url.contains('\t')) {
     return false;
   }
-  final scp = RegExp(r'^git@[\w.-]+:[\w./+-]+$');
+  final scp = RegExp(r'^git@[A-Za-z0-9][\w.-]*:[\w./+-]+$');
   if (scp.hasMatch(url)) return true;
   final uri = Uri.tryParse(url);
   if (uri == null || uri.host.isEmpty) return false;
-  return uri.scheme == 'https' || uri.scheme == 'http' || uri.scheme == 'ssh';
+  if (uri.host.startsWith('-') || uri.userInfo.startsWith('-')) return false;
+  return uri.scheme == 'https' || uri.scheme == 'ssh';
 }
 
 bool _isLink(String path) {
@@ -310,29 +318,69 @@ int mathMax(int a, int b) => a > b ? a : b;
 
 Future<void> _defaultGitClone(String url, Directory destination) async {
   final hooks = await Directory.systemTemp.createTemp('quotabot-theme-hooks-');
+  Process? process;
   try {
-    // An empty hooks path keeps a cloned theme repo from running hooks.
-    // The staging directory is deleted after the toml files are copied.
+    final gitExecutable =
+        resolvePathExecutable(Platform.isWindows ? 'git.exe' : 'git');
+    if (gitExecutable == null) {
+      throw const FormatException('git executable not found on PATH');
+    }
+    // An empty hooks path plus disabled fsmonitor, symlinks, file protocol,
+    // and submodule recursion keeps a cloned theme repo from executing hooks
+    // or unexpected checkout filters.
     final env = Map<String, String>.from(Platform.environment);
     env['GIT_TERMINAL_PROMPT'] = '0';
-    final result = await Process.run(
-      'git',
+    process = await Process.start(
+      gitExecutable,
       [
         '-c',
         'core.hooksPath=${hooks.path}',
+        '-c',
+        'core.fsmonitor=false',
+        '-c',
+        'core.symlinks=false',
+        '-c',
+        'protocol.file.allow=never',
+        '-c',
+        'submodule.recurse=false',
         'clone',
         '--depth',
         '1',
         '--config',
         'core.hooksPath=${hooks.path}',
+        '--config',
+        'core.fsmonitor=false',
+        '--config',
+        'core.symlinks=false',
+        '--',
         url,
         destination.path,
       ],
       environment: env,
-    ).timeout(const Duration(seconds: 60));
-    if (result.exitCode != 0) {
+    );
+    const maxOutputBytes = 64 * 1024;
+    Future<void> drainBounded(Stream<List<int>> stream) async {
+      var seen = 0;
+      await for (final chunk in stream) {
+        seen += chunk.length;
+        if (seen > maxOutputBytes) {
+          process?.kill();
+          break;
+        }
+      }
+    }
+
+    final results = await Future.wait<Object?>([
+      process.exitCode,
+      drainBounded(process.stdout),
+      drainBounded(process.stderr),
+    ]).timeout(const Duration(seconds: 60));
+    if (results[0] != 0) {
       throw const FormatException('git clone failed');
     }
+  } on TimeoutException {
+    process?.kill();
+    throw const FormatException('git clone timed out');
   } finally {
     if (hooks.existsSync()) {
       try {

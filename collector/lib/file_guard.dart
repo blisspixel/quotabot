@@ -264,9 +264,10 @@ _FileClaim? _tryCreateClaim(
 }
 
 InterprocessFileGuard? _lockClaimSync(File lockFile, _FileClaim claim) {
-  final lock = lockFile.openSync(mode: FileMode.write);
+  RandomAccessFile? lock;
   try {
     try {
+      lock = lockFile.openSync(mode: FileMode.write);
       lock.lockSync(FileLock.exclusive);
     } on FileSystemException catch (error) {
       if (_isNativeLockContention(error)) throw const _NativeLockContended();
@@ -280,7 +281,7 @@ InterprocessFileGuard? _lockClaimSync(File lockFile, _FileClaim claim) {
     }
     return InterprocessFileGuard._(lock, claim.file, claim.owner);
   } catch (_) {
-    if (_releaseNativeLock(lock)) {
+    if (lock == null || _releaseNativeLock(lock)) {
       _deleteOwnedClaim(claim.file, claim.owner);
     }
     rethrow;
@@ -291,9 +292,10 @@ Future<InterprocessFileGuard?> _lockClaim(
   File lockFile,
   _FileClaim claim,
 ) async {
-  final lock = lockFile.openSync(mode: FileMode.write);
+  RandomAccessFile? lock;
   try {
     try {
+      lock = lockFile.openSync(mode: FileMode.write);
       await lock.lock(FileLock.exclusive);
     } on FileSystemException catch (error) {
       if (_isNativeLockContention(error)) throw const _NativeLockContended();
@@ -307,7 +309,7 @@ Future<InterprocessFileGuard?> _lockClaim(
     }
     return InterprocessFileGuard._(lock, claim.file, claim.owner);
   } catch (_) {
-    if (_releaseNativeLock(lock)) {
+    if (lock == null || _releaseNativeLock(lock)) {
       _deleteOwnedClaim(claim.file, claim.owner);
     }
     rethrow;

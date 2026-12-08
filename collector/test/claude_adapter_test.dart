@@ -168,7 +168,9 @@ void main() {
     expect(deferred.pipeHealth, providerPipeHealthThrottled);
     expect(jsonEncode(deferred.toJson()),
         isNot(contains('synthetic-private-detail')));
-    expect(profiles, 2);
+    // Deferred cooldown reads reuse the cached pool identity without firing
+    // another outbound /profile request during the usage 429 window.
+    expect(profiles, 1);
     expect(usages, 1);
     expect(grants, 0);
   });
@@ -1618,6 +1620,36 @@ void main() {
     expect(accounts.single.ok, isTrue);
     expect(accounts.single.hasWindows, isTrue);
     expect(accounts.single.account, profileIdentity('account-live'));
+  });
+
+  test('deferred usage cooldown does not fire outbound profile HTTP requests',
+      () async {
+    var profileRequests = 0;
+    var usageRequests = 0;
+    final adapter = ClaudeAdapter(
+      readGate: readGate,
+      credentialsFile: credentials,
+      grantToken: () async => null,
+      client: MockClient((request) async {
+        if (_isProfileRequest(request)) {
+          profileRequests++;
+          return http.Response(_profileBody(accountUuid: 'account-429'), 200);
+        }
+        usageRequests++;
+        return http.Response('{}', 429, headers: {'retry-after': '120'});
+      }),
+    );
+
+    final first = await adapter.collectAccounts();
+    expect(first.single.httpStatus, 429);
+    expect(usageRequests, 1);
+    final profileAfterFirst = profileRequests;
+
+    // Second call during cooldown is deferred: must make 0 new HTTP calls.
+    final second = await adapter.collectAccounts();
+    expect(second.single.httpStatus, 429);
+    expect(usageRequests, 1);
+    expect(profileRequests, profileAfterFirst);
   });
 }
 

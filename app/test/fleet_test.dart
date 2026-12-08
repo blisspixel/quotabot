@@ -306,7 +306,10 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('reconnect'), findsOneWidget);
-    expect(find.textContaining('Install the CLI from Setup'), findsOneWidget);
+    expect(
+      find.textContaining('Install the CLI first if needed.'),
+      findsOneWidget,
+    );
     expect(find.text('affected history is unavailable'), findsOneWidget);
     expect(find.text('history is still warming up'), findsNothing);
     expect(
@@ -349,7 +352,10 @@ void main() {
       find.textContaining('Current quota and routing are unaffected'),
       findsOneWidget,
     );
-    expect(find.textContaining('Install the CLI from Setup'), findsOneWidget);
+    expect(
+      find.textContaining('Install the CLI first if needed.'),
+      findsOneWidget,
+    );
     expect(
       find.bySemanticsLabel(
         RegExp('History status incomplete.*does not prove.*quotabot doctor'),

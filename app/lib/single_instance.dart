@@ -73,12 +73,65 @@ class SingleInstanceGuard {
     return true;
   }
 
+  static const _maxLineBytes = 128;
+  static const _maxConcurrentDoorbells = 4;
+  int _activeDoorbells = 0;
+
+  Future<String> _readBoundedLine(Socket socket) async {
+    final completer = Completer<String>();
+    final bytes = <int>[];
+    late final StreamSubscription<List<int>> sub;
+    final timer = Timer(_ipcTimeout, () {
+      if (!completer.isCompleted) completer.complete('');
+      sub.cancel();
+    });
+    sub = socket.listen(
+      (chunk) {
+        if (completer.isCompleted) return;
+        for (final b in chunk) {
+          if (b == 10) {
+            completer.complete(utf8.decode(bytes, allowMalformed: true));
+            sub.cancel();
+            return;
+          }
+          if (bytes.length >= _maxLineBytes) {
+            completer.complete('');
+            sub.cancel();
+            try {
+              socket.destroy();
+            } catch (_) {}
+            return;
+          }
+          bytes.add(b);
+        }
+      },
+      onDone: () {
+        if (!completer.isCompleted) {
+          completer.complete(utf8.decode(bytes, allowMalformed: true));
+        }
+      },
+      onError: (_) {
+        if (!completer.isCompleted) completer.complete('');
+      },
+      cancelOnError: true,
+    );
+    try {
+      return await completer.future;
+    } finally {
+      timer.cancel();
+      await sub.cancel();
+    }
+  }
+
   void _handleDoorbell(Socket socket, Future<void> Function() onShowRequested) {
-    utf8.decoder
-        .bind(socket)
-        .transform(const LineSplitter())
-        .first
-        .timeout(_ipcTimeout, onTimeout: () => '')
+    if (_activeDoorbells >= _maxConcurrentDoorbells) {
+      try {
+        socket.destroy();
+      } catch (_) {}
+      return;
+    }
+    _activeDoorbells++;
+    _readBoundedLine(socket)
         .then((line) async {
           if (line.trim() == _request) {
             var surfaced = false;
@@ -95,6 +148,7 @@ class SingleInstanceGuard {
           }
         })
         .whenComplete(() {
+          _activeDoorbells--;
           try {
             socket.destroy();
           } catch (_) {}
@@ -116,11 +170,7 @@ class SingleInstanceGuard {
       );
       socket.write('$_request\n');
       await socket.flush();
-      final reply = await utf8.decoder
-          .bind(socket)
-          .transform(const LineSplitter())
-          .first
-          .timeout(_ipcTimeout, onTimeout: () => '');
+      final reply = await _readBoundedLine(socket);
       return reply.trim() == _ack;
     } catch (_) {
       return false;

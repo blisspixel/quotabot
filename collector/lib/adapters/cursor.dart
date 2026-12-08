@@ -181,7 +181,7 @@ class CursorAdapter {
         // balances, so they must not become routable windows.
         if (membershipPresent) continue;
         final projected = _cursorQuotaProjection(parsed);
-        if (_looksLikeUsage(projected)) usages.add(projected);
+        if (projected.isNotEmpty) usages.add(projected);
       }
       return _CursorState(
         usages: usages,
@@ -195,18 +195,6 @@ class CursorAdapter {
       db.close();
     }
   }
-
-  bool _looksLikeUsage(Map<String, dynamic> data) =>
-      data.containsKey('usageBreakdowns') ||
-      data.containsKey('planUsage') ||
-      data.containsKey('credits') ||
-      data.containsKey('monthlyUsage') ||
-      data.containsKey('usagePool') ||
-      data.containsKey('includedUsage') ||
-      data.containsKey('billingUsage') ||
-      data.containsKey('creditPool') ||
-      (data.containsKey('usedCents') && data.containsKey('includedCents')) ||
-      (data.containsKey('used') && data.containsKey('limit'));
 
   // Default path discovery reads real per-user application directories; tests
   // exercise Cursor reads through an injected state database path.

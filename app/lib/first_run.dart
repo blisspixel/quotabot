@@ -255,6 +255,11 @@ class _FirstRunWizardState extends State<FirstRunWizard> {
   Widget build(BuildContext context) {
     final chrome = AppChromeTheme.of(context);
     return Dialog(
+      backgroundColor: chrome.scaffold,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: chrome.border),
+      ),
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 380, maxHeight: 520),
@@ -345,12 +350,15 @@ class _FirstRunWizardState extends State<FirstRunWizard> {
                                   entry.canConnect && widget.onConnect != null
                                   ? () async {
                                       setState(() => _connecting.add(entry.id));
-                                      await widget.onConnect!(entry.id);
-                                      if (mounted) {
-                                        setState(
-                                          () => _connecting.remove(entry.id),
-                                        );
-                                        _reload();
+                                      try {
+                                        await widget.onConnect!(entry.id);
+                                      } finally {
+                                        if (mounted) {
+                                          setState(
+                                            () => _connecting.remove(entry.id),
+                                          );
+                                          _reload();
+                                        }
                                       }
                                     }
                                   : null,
@@ -360,28 +368,46 @@ class _FirstRunWizardState extends State<FirstRunWizard> {
               ),
               const SizedBox(height: 8),
               Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Flexible(
-                    child: TextButton(
-                      onPressed: () =>
-                          Navigator.of(context)
-                              .pop(const FirstRunResult.skipped()),
-                      child: const Text(
-                        'Skip for now',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+                    child: _step > 0
+                        ? TextButton(
+                            onPressed: () => setState(() => _step--),
+                            child: const Text('Back'),
+                          )
+                        : TextButton(
+                            onPressed: () =>
+                                Navigator.of(context)
+                                    .pop(const FirstRunResult.skipped()),
+                            child: const Text(
+                              'Skip for now',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                   ),
-                  FilledButton(
-                    onPressed: _step == 0
-                        ? _continueFromFound
-                        : _step == 1
-                        ? _continueFromChoose
-                        : () =>
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_step > 0)
+                        TextButton(
+                          onPressed: () =>
                               Navigator.of(context)
-                                  .pop(FirstRunResult.done(_selected)),
-                    child: Text(_step == 2 ? 'Done' : 'Continue'),
+                                  .pop(const FirstRunResult.skipped()),
+                          child: const Text('Skip'),
+                        ),
+                      FilledButton(
+                        onPressed: _step == 0
+                            ? _continueFromFound
+                            : _step == 1
+                            ? _continueFromChoose
+                            : () =>
+                                  Navigator.of(context)
+                                      .pop(FirstRunResult.done(_selected)),
+                        child: Text(_step == 2 ? 'Done' : 'Continue'),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -426,7 +452,7 @@ class _FoundRow extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: AppType.caption,
-              color: live ? const Color(0xFF3FB950) : chrome.muted,
+              color: live ? chrome.success : chrome.muted,
             ),
           ),
         ],

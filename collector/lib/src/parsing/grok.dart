@@ -43,7 +43,6 @@ List<int> grpcMessage(Uint8List resp) {
 /// one. A missing, truncated, or malformed trailer is not a status.
 int? grpcWebTrailerStatus(Uint8List resp) {
   var offset = 0;
-  var sawData = false;
   while (offset < resp.length) {
     if (resp.length - offset < 5) return null;
     final flag = resp[offset];
@@ -56,11 +55,10 @@ int? grpcWebTrailerStatus(Uint8List resp) {
     final payload = resp.sublist(offset, offset + len);
     offset += len;
     if ((flag & 0x80) != 0) {
-      if (flag != 0x80 || !sawData || offset != resp.length) return null;
+      if (flag != 0x80 || offset != resp.length) return null;
       return _grpcWebTrailerStatusFromPayload(payload);
     }
     if (flag != 0) return null;
-    sawData = true;
   }
   return null;
 }

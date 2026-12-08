@@ -362,10 +362,22 @@ class QuotabotStreamableHttpServer {
       bodyBytes = await request.fold<BytesBuilder>(
         BytesBuilder(copy: false),
         (builder, chunk) {
+          if (chunk.length > maxMcpHttpRequestBytes - builder.length) {
+            throw const _McpBodyTooLargeException();
+          }
           builder.add(chunk);
           return builder;
         },
       ).timeout(requestBodyTimeout);
+    } on _McpBodyTooLargeException {
+      request.response.headers.set(HttpHeaders.connectionHeader, 'close');
+      await _jsonRpcError(
+        request,
+        httpStatus: HttpStatus.requestEntityTooLarge,
+        errorCode: ErrorCode.invalidRequest,
+        message: 'Request body too large',
+      );
+      return;
     } on TimeoutException {
       request.response.headers.set(HttpHeaders.connectionHeader, 'close');
       await _jsonRpcError(
@@ -412,7 +424,18 @@ class QuotabotStreamableHttpServer {
     }
 
     if (sessionId != null) {
-      await _transports[sessionId]!.handleRequest(request, body);
+      final transport = _transports[sessionId];
+      if (transport == null) {
+        await _jsonRpcError(
+          request,
+          httpStatus: HttpStatus.notFound,
+          errorCode: ErrorCode.connectionClosed,
+          message: 'Session not found',
+          bodyConsumed: true,
+        );
+        return;
+      }
+      await transport.handleRequest(request, body);
       return;
     }
     if (body['method'] == 'initialize') {
@@ -682,4 +705,8 @@ bool _constantTimeEquals(String a, String b) {
     diff |= x ^ y;
   }
   return diff == 0;
+}
+
+class _McpBodyTooLargeException implements Exception {
+  const _McpBodyTooLargeException();
 }

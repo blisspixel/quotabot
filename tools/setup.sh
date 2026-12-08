@@ -324,7 +324,11 @@ open_quotabot_after_setup() {
     if command -v x-terminal-emulator >/dev/null 2>&1; then
       x-terminal-emulator -e "$install_dir/quotabot" top >/dev/null 2>&1 &
     elif command -v osascript >/dev/null 2>&1; then
-      osascript -e "tell application \"Terminal\" to do script \"$install_dir/quotabot top\"" >/dev/null 2>&1 || true
+      local cmd_quoted
+      printf -v cmd_quoted '%q top' "$install_dir/quotabot"
+      osascript -e 'on run argv' \
+        -e 'tell application "Terminal" to do script (item 1 of argv)' \
+        -e 'end run' -- "$cmd_quoted" >/dev/null 2>&1 || true
     fi
     ok 'Opened quotabot top when a terminal launcher was available'
   fi

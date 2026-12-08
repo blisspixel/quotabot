@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../file_guard.dart';
+import '../models.dart';
 import 'oauth_http.dart';
 import 'provider_disconnect.dart';
 import 'tokens.dart';
@@ -48,10 +49,21 @@ class XaiAuth {
     if (deviceCode == null) throw StateError('device authorization failed');
     // Clamp so a hostile or zero interval cannot drive a tight poll loop.
     var interval = ((init['interval'] as num?)?.toInt() ?? 5).clamp(1, 60);
+    final rawUrl =
+        (init['verification_uri_complete'] ?? init['verification_uri'])
+            ?.toString();
+    final parsedUrl = rawUrl == null ? null : Uri.tryParse(rawUrl);
+    if (rawUrl == null ||
+        parsedUrl == null ||
+        !parsedUrl.isScheme('https') ||
+        parsedUrl.host.isEmpty ||
+        stripTerminalControl(rawUrl) != rawUrl) {
+      throw StateError('device authorization failed: invalid verification URL');
+    }
+    final safeCode = stripTerminalControl((init['user_code'] ?? '').toString());
     prompt(
-      (init['verification_uri_complete'] ?? init['verification_uri'])
-          .toString(),
-      (init['user_code'] ?? '').toString(),
+      rawUrl,
+      safeCode.length <= 64 ? safeCode : safeCode.substring(0, 64),
     );
 
     final deadline = DateTime.now().add(const Duration(minutes: 15));
@@ -90,7 +102,10 @@ class XaiAuth {
         continue;
       }
       if (err == 'authorization_pending') continue;
-      throw StateError('device login failed: $err');
+      final safeErr = stripTerminalControl(err?.toString() ?? 'unknown').trim();
+      final boundedErr =
+          safeErr.length <= 120 ? safeErr : '${safeErr.substring(0, 120)}...';
+      throw StateError('device login failed: $boundedErr');
     }
     throw TimeoutException('device login timed out');
   }

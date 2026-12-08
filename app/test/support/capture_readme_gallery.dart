@@ -119,6 +119,15 @@ void main() {
       account: 'demo',
       kind: ProviderQuotaKind.local,
       asOf: now,
+      localHardware: LocalHardwareInfo(
+        asOf: now,
+        systemMemoryTotalBytes: 64 * _gib,
+        systemMemoryAvailableBytes: 38 * _gib,
+        gpuMemoryTotalBytes: 24 * _gib,
+        gpuMemoryAvailableBytes: 18 * _gib,
+        gpuName: 'NVIDIA RTX 4090',
+        gpuCount: 1,
+      ),
       models: const [
         ModelInfo(
           id: 'qwen3:8b',
@@ -131,6 +140,7 @@ void main() {
           reasoning: 'reasoning',
           sizeBytes: 5 * _gib,
           vramBytes: 5 * _gib,
+          kvBytesPerToken: 147456,
         ),
         ModelInfo(
           id: 'vision-model:7b',
@@ -139,6 +149,7 @@ void main() {
           quant: 'Q4_K_M',
           vision: true,
           sizeBytes: 4 * _gib,
+          kvBytesPerToken: 131072,
         ),
       ],
     );
@@ -155,10 +166,11 @@ void main() {
       providers: fleet,
       suggestion: suggestRoute(fleet, now),
       now: now,
-      width: 64,
+      width: 82,
       color: true,
       clock: '11:43:07',
       depth: ColorDepth.truecolor,
+      applyPalette: true,
     );
     await show(
       Scaffold(

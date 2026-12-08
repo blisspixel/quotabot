@@ -53,6 +53,24 @@ void main() {
     expect(
       providerNeedsConnection(
         quota(
+          provider: 'codex',
+          error: 'no account-wide Codex usage (run codex, or quotabot login codex)',
+        ),
+      ),
+      isTrue,
+    );
+    expect(
+      providerNeedsConnection(
+        quota(
+          provider: 'codex',
+          error: 'unable to refresh Codex grant (run quotabot login codex)',
+        ),
+      ),
+      isTrue,
+    );
+    expect(
+      providerNeedsConnection(
+        quota(
           provider: 'grok',
           ok: true,
           error: 'no token - run: quotabot login grok',

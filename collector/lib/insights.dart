@@ -96,27 +96,37 @@ class HeadroomBucket {
         'n': count,
         'sum': sum,
         'sq': sumSq,
-        'min': count == 0 ? null : min,
-        'max': count == 0 ? null : max,
+        'min': count == 0 || !min.isFinite ? null : min,
+        'max': count == 0 || !max.isFinite ? null : max,
         'x': exhausted,
         'h': hist,
       };
 
   // Every numeric is read through [finiteOrNull] so a corrupt or hostile bucket
-  // file (an Infinity sum, a NaN mean) can neither throw in `.toInt()` nor
-  // survive to crash `jsonEncode` when the analytics are later serialized. A
-  // bad entry degrades to a harmless empty-ish bucket instead of losing the
-  // whole history file.
-  factory HeadroomBucket.fromJson(Map<String, dynamic> j) => HeadroomBucket(
-        start: finiteOrNull(j['s'])?.toInt() ?? 0,
-        count: _nonNegInt(j['n']),
-        sum: finiteOrNull(j['sum']) ?? 0,
-        sumSq: finiteOrNull(j['sq']) ?? 0,
-        min: finiteOrNull(j['min']) ?? double.infinity,
-        max: finiteOrNull(j['max']) ?? double.negativeInfinity,
-        exhausted: _nonNegInt(j['x']),
-        hist: _fixedHist(j['h']),
-      );
+  // file (an Infinity sum, a NaN mean, or missing min/max on a non-empty entry)
+  // can neither throw in `.toInt()` nor survive to crash `jsonEncode` when the
+  // analytics are later serialized. A bad entry degrades to a harmless finite
+  // bucket instead of losing the whole history file.
+  factory HeadroomBucket.fromJson(Map<String, dynamic> j) {
+    final count = _nonNegInt(j['n']);
+    final sum = finiteOrNull(j['sum']) ?? 0.0;
+    final sumSq = finiteOrNull(j['sq']) ?? 0.0;
+    final fallback =
+        count > 0 ? (sum / count).clamp(0.0, 100.0).toDouble() : null;
+    final minVal = finiteOrNull(j['min']) ?? fallback ?? double.infinity;
+    final maxVal =
+        finiteOrNull(j['max']) ?? fallback ?? double.negativeInfinity;
+    return HeadroomBucket(
+      start: finiteOrNull(j['s'])?.toInt() ?? 0,
+      count: count,
+      sum: sum,
+      sumSq: sumSq,
+      min: minVal,
+      max: maxVal,
+      exhausted: _nonNegInt(j['x']),
+      hist: _fixedHist(j['h']),
+    );
+  }
 }
 
 /// Sums a set of buckets into one aggregate (the monoid fold). The result
@@ -1268,9 +1278,10 @@ Pace? computePace({
   if (burnPerHour == null) return null;
   final burn = burnPerHour < 0 ? 0.0 : burnPerHour;
   String fmtH(double h) {
-    if (h < 1) return '${(h * 60).round()}m';
-    final hh = h.floor();
-    final mm = ((h - hh) * 60).round();
+    final totalMins = (h * 60).round();
+    if (totalMins < 60) return '${totalMins}m';
+    final hh = totalMins ~/ 60;
+    final mm = totalMins % 60;
     return mm == 0 ? '${hh}h' : '${hh}h${mm}m';
   }
 

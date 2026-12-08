@@ -559,25 +559,20 @@ class CodexAdapter {
   static _HostCredential? _readHostCredentialFile(File authFile,
       {bool requireAccountLogin = false}) {
     try {
-      if (!authFile.existsSync()) return null;
+      if (FileSystemEntity.typeSync(authFile.path, followLinks: false) !=
+          FileSystemEntityType.file) {
+        return null;
+      }
       final Object? auth;
-      if (requireAccountLogin) {
-        if (FileSystemEntity.typeSync(authFile.path, followLinks: false) !=
-            FileSystemEntityType.file) {
-          return null;
-        }
-        final handle = authFile.openSync();
-        try {
-          final length = handle.lengthSync();
-          if (length > 128 * 1024) return null;
-          final bytes = handle.readSync(length + 1);
-          if (bytes.length != length) return null;
-          auth = jsonDecode(utf8.decode(bytes));
-        } finally {
-          handle.closeSync();
-        }
-      } else {
-        auth = jsonDecode(authFile.readAsStringSync());
+      final handle = authFile.openSync();
+      try {
+        final length = handle.lengthSync();
+        if (length > 128 * 1024) return null;
+        final bytes = handle.readSync(length + 1);
+        if (bytes.length != length) return null;
+        auth = jsonDecode(utf8.decode(bytes));
+      } finally {
+        handle.closeSync();
       }
       if (auth is! Map<String, dynamic>) return null;
       if (requireAccountLogin) {

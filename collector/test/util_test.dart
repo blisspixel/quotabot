@@ -240,8 +240,12 @@ void main() {
 
       expect(calls, hasLength(2));
       for (final call in calls) {
-        expect(call.executable, 'powershell.exe');
+        expect(
+          call.executable.toLowerCase(),
+          endsWith(r'\system32\windowspowershell\v1.0\powershell.exe'),
+        );
         expect(call.arguments, contains('-NoProfile'));
+        expect(call.arguments.last, contains('FromBase64String'));
         expect(call.arguments.last, contains('GetAccessControl'));
         expect(call.arguments.last, contains('SetAccessControl'));
         expect(call.arguments.last, contains('SetAccessRuleProtection'));
@@ -335,11 +339,85 @@ void main() {
       );
 
       expect(calls, hasLength(1));
-      expect(calls.single.executable, 'powershell.exe');
+      expect(
+        calls.single.executable.toLowerCase(),
+        endsWith(r'\system32\windowspowershell\v1.0\powershell.exe'),
+      );
       expect(calls.single.arguments, contains('-NoProfile'));
+      expect(calls.single.arguments.last, contains('FromBase64String'));
       expect(calls.single.arguments.last, contains('GetAccessControl'));
       expect(calls.single.arguments.last, contains('SetAccessControl'));
       expect(calls.single.arguments.last, contains('SetAccessRuleProtection'));
+    });
+
+    test('Windows hardening encodes smart-quote paths without shell injection',
+        () {
+      if (!Platform.isWindows) return;
+      final temp = Directory.systemTemp.createTempSync('quotabot_quote_acl_');
+      final file = File('${temp.path}\\user\u2019s;calc.txt')..createSync();
+      addTearDown(() {
+        if (temp.existsSync()) temp.deleteSync(recursive: true);
+      });
+      final calls = <({String executable, List<String> arguments})>[];
+      enforceOwnerOnlyFile(
+        file,
+        run: (executable, arguments) {
+          calls.add((executable: executable, arguments: arguments));
+          return ProcessResult(1, 0, '', '');
+        },
+        identityLookup: () => ProcessResult(
+          2,
+          0,
+          '"User Name","SID"\n"alice","S-1-5-21-1-2-3-4"\n',
+          '',
+        ),
+      );
+      expect(calls, hasLength(1));
+      expect(calls.single.arguments.last, isNot(contains('\u2019')));
+      expect(calls.single.arguments.last, isNot(contains('calc.txt')));
+      expect(calls.single.arguments.last, contains('FromBase64String'));
+      // Real PowerShell execution succeeds on a path containing U+2019.
+      enforceOwnerOnlyFile(file);
+    });
+
+    test('parseWhoamiUserSid rejects non-SID injection payloads', () {
+      expect(
+        parseWhoamiUserSid('"User Name","SID"\r\n"alice","S-1-5\');calc;"\r\n'),
+        isNull,
+      );
+    });
+
+    test('resolvePathExecutable skips current working directory', () {
+      final temp = Directory.systemTemp.createTempSync('quotabot_path_res_');
+      final cwd = Directory('${temp.path}/repo')..createSync();
+      final nonExec = Directory('${temp.path}/nonexec')..createSync();
+      final bin = Directory('${temp.path}/bin')..createSync();
+      final exeName = Platform.isWindows ? 'tool.exe' : 'tool';
+      File('${cwd.path}/$exeName').createSync();
+      File('${nonExec.path}/$exeName').createSync();
+      final realExe = File('${bin.path}/$exeName')..createSync();
+      if (!Platform.isWindows) {
+        Process.runSync('/bin/chmod',
+            ['644', File('${nonExec.path}/$exeName').absolute.path]);
+        Process.runSync('/bin/chmod', ['755', realExe.absolute.path]);
+      }
+      addTearDown(() {
+        if (temp.existsSync()) temp.deleteSync(recursive: true);
+      });
+      final sep = Platform.isWindows ? ';' : ':';
+      final pathEntries = Platform.isWindows
+          ? '.$sep${cwd.path}$sep${bin.path}'
+          : '.$sep./bin$sep${cwd.path}$sep${nonExec.path}$sep${bin.path}';
+      final resolved = resolvePathExecutable(
+        exeName,
+        pathEnv: pathEntries,
+        currentDirectory: cwd.path,
+      );
+      expect(resolved, isNotNull);
+      expect(
+        resolved!.replaceAll('/', '\\').toLowerCase(),
+        realExe.path.replaceAll('/', '\\').toLowerCase(),
+      );
     });
 
     test('macOS hardening removes an explicit non-owner ACL', () {

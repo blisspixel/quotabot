@@ -7,6 +7,7 @@ import 'ansi.dart';
 import 'labels.dart';
 import 'models.dart';
 import 'provider_ids.dart';
+import 'util.dart';
 
 /// The one-line human summary of a metered route candidate for the `suggest`
 /// candidates list. It states only what a person acts on: how much headroom
@@ -69,15 +70,20 @@ String routeCandidateGlanceLine(
   // model exists but whose model-budget gate is closed reads "model budget
   // spent"; only a genuinely depleted window reads "spent".
   final hasHeadroom = (c.headroom ?? 0) > kSpentHeadroomFloor;
+  final admissionLabel = requestAdmissionLabel(c.requestAdmission);
   final state = c.available
       ? ''
       : c.driftReason != null || c.stale
           ? style.dim('  unavailable')
-          : c.capabilityLimited && hasHeadroom
-              ? style.dim('  no capable model')
-              : c.capabilityBudgetLimited && hasHeadroom
-                  ? style.dim('  model budget spent')
-                  : style.red('  spent');
+          : c.requestAdmission.blocksRequests && admissionLabel != null
+              ? (c.requestAdmission == RequestAdmission.denied
+                  ? style.red('  $admissionLabel')
+                  : style.dim('  $admissionLabel'))
+              : c.capabilityLimited && hasHeadroom
+                  ? style.dim('  no capable model')
+                  : c.capabilityBudgetLimited && hasHeadroom
+                      ? style.dim('  model budget spent')
+                      : style.red('  spent');
   return '    ${c.provider.padRight(12)} $head $qualifier  $provenance$state';
 }
 
@@ -204,7 +210,8 @@ HumanRouteGlance humanRouteGlance(
     final bits = <String>[
       if (local.hardwareFit != null && local.hardwareFit != 'unknown')
         local.hardwareFit!,
-      if (local.contextTokens != null) '${local.contextTokens} context',
+      if (local.contextTokens != null)
+        '${formatContextTokens(local.contextTokens!)} context',
       if (local.localReadiness != null &&
           local.localReadiness != local.hardwareFit)
         local.localReadiness!,

@@ -709,11 +709,11 @@ void main() {
     await tester.pumpAndSettle();
 
     const message =
-        'All providers in Default are hidden. Use the Providers menu to show one.';
+        'All providers in Default are hidden. Open Settings > Providers to show one.';
     expect(find.text(message), findsOneWidget);
     expect(find.bySemanticsLabel(message), findsOneWidget);
     expect(find.textContaining('No providers in'), findsNothing);
-    expect(find.text('Edit profile'), findsOneWidget);
+    expect(find.text('Open Settings'), findsOneWidget);
   });
 
   testWidgets('desktop routing applies model capability budget gates', (
@@ -3799,4 +3799,122 @@ void main() {
     }
     semantics.dispose();
   });
+
+  testWidgets(
+    'card context menu shows account, plan, refresh, copy, and Codex connect',
+    (tester) async {
+      await _useDesktopSurface(tester);
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      var collections = 0;
+      final connectedProviders = <String>[];
+      final codex = ProviderQuota(
+        provider: 'codex',
+        displayName: 'Codex',
+        account: 'builder@example.com',
+        plan: 'pro',
+        asOf: now,
+        windows: [
+          QuotaWindow(label: '5h', usedPercent: 25, resetsAt: now + 3600),
+        ],
+      );
+
+      await tester.pumpWidget(
+        _wrap(
+          Dashboard.test(
+            prefs: const Prefs(enableNotifications: false, setupDone: true),
+            demoMode: false,
+            collector: () async {
+              collections++;
+              return [codex];
+            },
+            providerConnector: (provider) async {
+              connectedProviders.add(provider);
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(collections, 1);
+
+      await tester.longPress(find.byType(ProviderTile).first);
+      await tester.pumpAndSettle();
+      expect(find.text('Codex  |  pro'), findsOneWidget);
+      expect(find.text('Account: builder@example.com'), findsOneWidget);
+      expect(find.text('Refresh now'), findsOneWidget);
+      expect(find.text('Copy account'), findsOneWidget);
+      expect(find.text('Add Codex account'), findsOneWidget);
+      expect(find.text('Set up Codex'), findsOneWidget);
+      expect(find.text('Hide Codex'), findsOneWidget);
+
+      await tester.tap(find.text('Add Codex account'));
+      await tester.pumpAndSettle();
+      expect(connectedProviders, ['codex']);
+      expect(collections, 2);
+
+      // Setup dialog also displays structured account/plan details.
+      await tester.longPress(find.byType(ProviderTile).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Set up Codex'));
+      await tester.pumpAndSettle();
+      expect(find.text('Account: builder@example.com'), findsOneWidget);
+      expect(find.text('Plan: pro'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Add account'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, 'Close'));
+      await tester.pumpAndSettle();
+
+      // Providers dialog exposes account subtitle and one-click add chips.
+      await tester.tap(find.byMaterialTooltip('Setup and help'));
+      await tester.pumpAndSettle();
+      expect(find.text('builder@example.com - pro'), findsOneWidget);
+      expect(find.text('Connect or add account'), findsOneWidget);
+      expect(find.widgetWithText(ActionChip, 'Add Codex'), findsOneWidget);
+      expect(find.widgetWithText(ActionChip, 'Add Grok'), findsOneWidget);
+      expect(
+        find.widgetWithText(ActionChip, 'Add Antigravity'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.widgetWithText(ActionChip, 'Add Codex'));
+      await tester.pumpAndSettle();
+      expect(connectedProviders, ['codex', 'codex']);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'settings theme dropdown handles legacy alias and missing custom slug',
+    (tester) async {
+      await _useDesktopSurface(tester);
+      final priorTheme = appThemeSpec.value;
+      addTearDown(() => appThemeSpec.value = priorTheme);
+      for (final (slug, expectedKey) in [
+        ('green-screen', 'settings-theme:hacker'),
+        ('missing-custom', 'settings-theme:missing-custom'),
+      ]) {
+        appThemeSpec.value = slug;
+        await tester.pumpWidget(
+          _wrap(
+            Dashboard.test(
+              prefs: const Prefs(enableNotifications: false, setupDone: true),
+              testProfiles: [
+                QuotaProfile(name: defaultProfileName, theme: slug),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byMaterialTooltip('Settings'));
+        await tester.pumpAndSettle();
+        await selectSettingsCategory(tester, SettingsCategory.display);
+        expect(find.byKey(ValueKey(expectedKey)), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+      }
+    },
+  );
 }

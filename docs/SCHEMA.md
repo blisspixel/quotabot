@@ -9,7 +9,7 @@ The Omarchy bar widget writes a separate redacted display file,
 [integrations/omarchy/README.md](../integrations/omarchy/README.md).
 That file is not a snapshot, a suggestion, or an MCP response.
 
-Source 0.11.14 adds presentation fields `read_state` and optional `next_step`
+Version 0.11.14 adds presentation fields `read_state` and optional `next_step`
 to observed provider rows in the `doctor --json` snapshot. Undetected sources are
 omitted, as with other snapshot commands; `verify` reports registry coverage.
 `sign-in needed` is readiness without quota evidence. The normalized `ok`,
@@ -492,9 +492,11 @@ when known, `estimated_memory_bytes`, `fit_available_bytes`, `fit_total_bytes`,
 and `hardware_observed_at`. Fit is a metadata-only ranking signal, not an
 availability gate or performance claim. Unknown load state yields unknown fit
 with `hardware_fit_basis: "load_state_unreported"`. A local provider snapshot
-can carry the underlying `local_hardware` object with `as_of`, system-memory
-total/available bytes, largest-single-GPU total/available bytes, optional host-scoped
-`gpu_utilization_percent`, `gpu_count`, and optional `gpu_name`. Separate GPU
+can carry the underlying `local_hardware` object with `as_of`,
+`system_memory_total_bytes`, `system_memory_available_bytes`,
+`gpu_memory_total_bytes`, `gpu_memory_available_bytes` (largest single GPU),
+optional host-scoped `gpu_utilization_percent`, `gpu_count`, and optional
+`gpu_name`. Separate GPU
 pools are not summed. Without usable `nvidia-smi` evidence, Windows can retain
 GPU names and count from `Win32_VideoController`, but it omits memory and
 utilization fields. A 32-bit compatibility value or an aggregate GPU Engine

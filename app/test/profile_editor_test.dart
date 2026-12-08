@@ -150,7 +150,7 @@ void main() {
     await tester.pump();
     expect(_button(tester, 'Save').onPressed, isNotNull);
 
-    await _choose(tester, 'System', 'Hacker');
+    await _choose(tester, 'System', 'Green Screen');
 
     await tester.tap(find.widgetWithText(CheckboxListTile, 'Codex'));
     await tester.pump();

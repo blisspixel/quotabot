@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:quotabot_collector/profiles.dart';
 import 'package:quotabot_collector/util.dart';
@@ -469,27 +470,48 @@ Future<void> _drainPrefsWrites() async {
   _prefsDrain = null;
 }
 
+final Random _prefsTmpRandom = Random.secure();
+int _prefsTmpSeq = 0;
+
 Future<void> _savePrefsEncoded(String encoded) async {
   File? tmp;
   try {
     // prefs.json can hold a webhook URL (a secret-bearing capability for chat
     // webhooks), so fail closed unless its storage is owner-only.
+    final bytes = utf8.encode(encoded);
+    if (bytes.length > _maxPrefsBytes) {
+      throw const PrefsStorageException();
+    }
     final f = Prefs._file();
     final elapsed = Stopwatch()..start();
     await _ensurePrefsStorage(f, _prefsProtectionTimeout);
-    tmp = File('${f.path}.$pid.tmp');
-    if (tmp.existsSync()) tmp.deleteSync();
-    tmp.createSync(recursive: true);
+    for (var attempt = 0; attempt < 8; attempt++) {
+      final seq = ++_prefsTmpSeq;
+      final nonce = _prefsTmpRandom.nextInt(0x7fffffff).toRadixString(16);
+      final candidate = File('${f.path}.$pid.$seq.$nonce.tmp');
+      try {
+        candidate.createSync(exclusive: true);
+        tmp = candidate;
+        break;
+      } on FileSystemException {
+        if (attempt == 7) rethrow;
+      }
+    }
+    final staged = tmp!;
     await _hardenPrefsFile(
-      tmp,
+      staged,
       _remainingPrefsProtection(elapsed, _prefsProtectionTimeout),
     );
-    tmp.writeAsStringSync(encoded);
-    tmp.renameSync(f.path);
+    staged.writeAsBytesSync(bytes, flush: true);
+    staged.renameSync(f.path);
     _hardenedPrefsFilePath = f.path;
   } catch (_) {
     try {
-      if (tmp?.existsSync() ?? false) tmp!.deleteSync();
+      if (tmp != null &&
+          FileSystemEntity.typeSync(tmp.path, followLinks: false) ==
+              FileSystemEntityType.file) {
+        tmp.deleteSync();
+      }
     } catch (_) {}
     throw const PrefsStorageException();
   }

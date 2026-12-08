@@ -1343,7 +1343,7 @@ List<String> renderTopFrame({
     if (!q.ok || q.windows.isEmpty || _isCollapsedSpent(q, now)) return widest;
     final label = _topEvidenceLabel(q, now);
     if (label == null) return widest;
-    final extra = label.length - 5;
+    final extra = label.length + 2;
     return extra > widest ? extra : widest;
   });
   var tagWidth = 0;

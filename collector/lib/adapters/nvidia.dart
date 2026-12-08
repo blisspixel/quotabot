@@ -48,11 +48,14 @@ class NvidiaAdapter {
       return _noKey(asOf);
     }
     try {
-      final get = _http?.get ?? sharedHttpClient.get;
-      final resp = await get(
+      final resp = await sendMetadataRequest(
+        _http ?? sharedHttpClient,
         Uri.parse('$_base/models'),
         headers: {'Authorization': 'Bearer $key'},
-      ).timeout(const Duration(seconds: 5));
+        followRedirects: false,
+        maxResponseBytes: _maxNvidiaModelsBytes,
+        timeout: const Duration(seconds: 5),
+      );
       if (resp.statusCode != 200) {
         final retryAfter =
             retryAfterSeconds(resp.headers['retry-after'], now: asOf);

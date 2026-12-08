@@ -111,9 +111,19 @@ class ProviderReadOperation {
     Uri uri, {
     required Map<String, String> headers,
     required Duration timeout,
+    bool followRedirects = false,
+    int? maxResponseBytes = 256 * 1024,
   }) =>
       track(
-          sendMetadataRequest(client, uri, headers: headers, timeout: timeout));
+        sendMetadataRequest(
+          client,
+          uri,
+          headers: headers,
+          timeout: timeout,
+          followRedirects: followRedirects,
+          maxResponseBytes: maxResponseBytes,
+        ),
+      );
 }
 
 /// Serializes one provider / exact credential generation / metadata purpose.

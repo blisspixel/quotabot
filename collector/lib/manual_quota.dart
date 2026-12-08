@@ -131,10 +131,11 @@ List<ManualQuotaEntry> loadManualQuotaEntries({
 }) {
   try {
     final file = manualQuotaFile(dir: dir, create: create);
-    if (!file.existsSync() || file.lengthSync() > _maxManualQuotaBytes) {
+    final raw = readBoundedLocalFile(file, maxBytes: _maxManualQuotaBytes);
+    if (raw == null) {
       return const [];
     }
-    final decoded = jsonDecode(file.readAsStringSync());
+    final decoded = jsonDecode(raw);
     final entries = decoded is Map ? decoded['entries'] : null;
     if (entries is! List) return const [];
     return [
@@ -171,16 +172,16 @@ void saveManualQuotaEntries(
   }
   final out = normalized.values.toList()..sort(_compareEntries);
   final file = manualQuotaFile(dir: dir);
-  final tmp = File('${file.path}.$pid.tmp');
   final restrictFile =
       _restrictManualQuotaFileForTesting ?? restrictOwnerOnlyFile;
-  if (!tmp.existsSync()) tmp.createSync(recursive: true);
-  restrictFile(tmp);
-  tmp.writeAsStringSync(jsonEncode({
-    'schema': manualQuotaSchema,
-    'entries': out.map((entry) => entry.toJson()).toList(),
-  }));
-  tmp.renameSync(file.path);
+  writeAtomicOwnerOnlyString(
+    file,
+    jsonEncode({
+      'schema': manualQuotaSchema,
+      'entries': out.map((entry) => entry.toJson()).toList(),
+    }),
+    hardenFile: restrictFile,
+  );
   restrictFile(file);
 }
 

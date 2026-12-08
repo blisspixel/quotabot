@@ -60,7 +60,11 @@ function Invoke-QuotabotUninstall {
     if (-not $item) { return }
     try {
       if ($item.LinkType) {
-        Remove-Item -LiteralPath $resolved -Force -ErrorAction Stop
+        if ($item.PSIsContainer) {
+          [IO.Directory]::Delete($resolved)
+        } else {
+          Remove-Item -LiteralPath $resolved -Force -ErrorAction Stop
+        }
       } else {
         Remove-Item -LiteralPath $resolved -Recurse -Force -ErrorAction Stop
       }

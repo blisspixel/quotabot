@@ -113,11 +113,12 @@ class _ProfileEditorDialogState extends State<ProfileEditorDialog> {
 
   String _themeForEditor(QuotaProfile profile) {
     final raw = profile.theme?.trim();
-    if (raw != null && raw.isNotEmpty) return normalizeAppTheme(raw);
-    if (profile.name == defaultProfileName) {
-      return normalizeAppTheme(widget.liveTheme);
-    }
-    return appThemeSystem;
+    final resolved = raw != null && raw.isNotEmpty
+        ? normalizeAppTheme(raw)
+        : profile.name == defaultProfileName
+        ? normalizeAppTheme(widget.liveTheme)
+        : appThemeSystem;
+    return resolved == appThemeGreenScreen ? appThemeHacker : resolved;
   }
 
   bool _themeListed(String slug) {
@@ -209,8 +210,7 @@ class _ProfileEditorDialogState extends State<ProfileEditorDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final muted = dark ? const Color(0xFF8A91A0) : const Color(0xFF6B7280);
+    final muted = AppChromeTheme.of(context).muted;
     return AlertDialog(
       title: const Text('Profiles'),
       content: ConstrainedBox(
@@ -323,10 +323,11 @@ class _ProfileEditorDialogState extends State<ProfileEditorDialog> {
                   ),
                   const DropdownMenuItem(
                     value: appThemeHacker,
-                    child: Text('Hacker'),
+                    child: Text('Green Screen'),
                   ),
                   for (final theme in widget.extraThemes)
-                    if (theme.slug != appThemeLight &&
+                    if (theme.slug != appThemeSystem &&
+                        theme.slug != appThemeLight &&
                         theme.slug != appThemeDark &&
                         theme.slug != appThemeHacker &&
                         theme.slug != appThemeGreenScreen)

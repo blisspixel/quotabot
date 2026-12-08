@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-const String quotabotAppVersion = '0.11.24';
-const String quotabotAppBuild = '0.11.24+79';
+const String quotabotAppVersion = '0.11.26';
+const String quotabotAppBuild = '0.11.26+81';
 const String quotabotReleasesUrl =
     'https://github.com/blisspixel/quotabot/releases';
 const String quotabotReleasesApi =
@@ -541,11 +541,24 @@ Future<ProcessResult> _runTimedProcess(
   List<String> arguments, {
   required Duration timeout,
 }) async {
+  const maxOutputBytes = 256 * 1024;
   final process = await Process.start(executable, arguments);
-  final stdoutBytes = <int>[];
-  final stderrBytes = <int>[];
-  final stdoutSub = process.stdout.listen(stdoutBytes.addAll);
-  final stderrSub = process.stderr.listen(stderrBytes.addAll);
+  final stdoutBytes = BytesBuilder(copy: false);
+  final stderrBytes = BytesBuilder(copy: false);
+  final stdoutSub = process.stdout.listen((chunk) {
+    final remaining = maxOutputBytes - stdoutBytes.length;
+    if (remaining <= 0) return;
+    stdoutBytes.add(
+      chunk.length <= remaining ? chunk : chunk.sublist(0, remaining),
+    );
+  });
+  final stderrSub = process.stderr.listen((chunk) {
+    final remaining = maxOutputBytes - stderrBytes.length;
+    if (remaining <= 0) return;
+    stderrBytes.add(
+      chunk.length <= remaining ? chunk : chunk.sublist(0, remaining),
+    );
+  });
   // Register completion before any await: a short --version process can close
   // both pipes before exitCode completes. One deadline owns exit and draining.
   final stdoutDone = stdoutSub.asFuture<void>();
@@ -562,8 +575,8 @@ Future<ProcessResult> _runTimedProcess(
     return ProcessResult(
       process.pid,
       code,
-      utf8.decode(stdoutBytes, allowMalformed: true),
-      utf8.decode(stderrBytes, allowMalformed: true),
+      utf8.decode(stdoutBytes.takeBytes(), allowMalformed: true),
+      utf8.decode(stderrBytes.takeBytes(), allowMalformed: true),
     );
   } on TimeoutException {
     process.kill();
