@@ -115,8 +115,15 @@ void main() {
       expect(response.statusCode, 202);
       expect(response.reasonPhrase, 'Accepted');
       expect(response.headers['etag'], 'test');
-      expect(response.request?.followRedirects, isTrue,
-          reason: 'cloud callers retain their existing redirect behavior');
+      expect(response.request?.followRedirects, isFalse,
+          reason: 'metadata callers refuse redirects by default');
+      final optedIn = await sendMetadataRequest(
+          client, Uri.parse('http://127.0.0.1/metadata'),
+          maxResponseBytes: 2,
+          timeout: const Duration(seconds: 1),
+          followRedirects: true);
+      expect(optedIn.request?.followRedirects, isTrue,
+          reason: 'explicit opt-in preserves redirect behavior');
     } finally {
       client.close();
     }
