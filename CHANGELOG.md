@@ -4,7 +4,7 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
-## 0.11.25 - 2026-12-08
+## 0.11.26 - 2026-12-08
 
 - Security and trust-boundary hardening:
   - Windows ACL enforcement passes target paths as UTF-8 Base64 into PowerShell

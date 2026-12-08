@@ -1168,6 +1168,7 @@ class QuotabotRouter(CustomLogger):
                 try:
                     os.fchmod(fd, 0o600)
                 except OSError:
+                    # Best-effort mode hardening on filesystems that reject fchmod.
                     pass
             with os.fdopen(fd, "a", encoding="utf-8") as fh:
                 fd = None
