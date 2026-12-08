@@ -5804,6 +5804,15 @@ String? doctorRecoveryHint(ProviderQuota q, String state) {
     return q.error ??
         'start the local runtime and expose an on-device model, then re-run';
   }
+  if (state == 'ERROR' &&
+      !q.isLocal &&
+      !q.ok &&
+      q.pipeHealth == providerPipeHealthThrottled &&
+      q.retryAfterSeconds != null &&
+      q.retryAfterSeconds! > 0) {
+    final status = q.httpStatus != null ? ' (HTTP ${q.httpStatus})' : '';
+    return 'rate limited$status; retry in ${_formatShortDelay(q.retryAfterSeconds!)}';
+  }
   if ((state == 'ERROR' || state == 'sign-in needed') &&
       !q.isLocal &&
       !q.ok &&
@@ -5849,3 +5858,12 @@ String? doctorRecoveryHint(ProviderQuota q, String state) {
 
 bool _looksLikeCredentialFailure(String message) =>
     quotaFailureNeedsSignIn(message);
+
+String _formatShortDelay(int seconds) {
+  if (seconds < 60) return '${seconds}s';
+  final minutes = (seconds + 59) ~/ 60;
+  if (minutes < 60) return '${minutes}m';
+  final hours = minutes ~/ 60;
+  final remMinutes = minutes % 60;
+  return remMinutes == 0 ? '${hours}h' : '${hours}h${remMinutes}m';
+}

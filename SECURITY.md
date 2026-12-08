@@ -31,10 +31,10 @@ reads and writes helps scope any report:
   provenance. Repository rules block updates and deletion of `v*` tags, and
   GitHub release immutability locks an audited release's tag and assets when the
   draft is published.
-  The current audited release is [v0.11.22](https://github.com/blisspixel/quotabot/releases/tag/v0.11.22).
-  Its [Release workflow](https://github.com/blisspixel/quotabot/actions/runs/47144722355) enforces the exact immutable 14-asset
-  contract. Its [three-OS Install smoke](https://github.com/blisspixel/quotabot/actions/runs/47160431829) covers exact-tag
-  installation, upgrade from 0.11.21, persistent state, source setup,
+  The current audited release is [v0.11.23](https://github.com/blisspixel/quotabot/releases/tag/v0.11.23).
+  Its [Release workflow](https://github.com/blisspixel/quotabot/actions/runs/47946808133) enforces the exact immutable 14-asset
+  contract. Its [three-OS Install smoke](https://github.com/blisspixel/quotabot/actions/runs/47964876626) covers exact-tag
+  installation, upgrade from 0.11.22, persistent state, source setup,
   stable-channel resolution, and canonical unversioned acquisition.
   Desktop checks cover Windows/Linux startup and the installed macOS bundle.
   The preceding v0.10.2

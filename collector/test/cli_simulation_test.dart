@@ -120,6 +120,22 @@ void main() {
       expect(cli.doctorRecoveryHint(quota, 'ERROR'), isNull, reason: error);
       expect(cli.doctorProviderState(quota, 1782046566), 'ERROR');
     }
+
+    final deferred = ProviderQuota(
+      provider: 'claude',
+      displayName: 'Claude',
+      account: 'default',
+      asOf: 1782046566,
+      ok: false,
+      error: 'Claude usage read deferred',
+      pipeHealth: providerPipeHealthThrottled,
+      httpStatus: 429,
+      retryAfterSeconds: 2040,
+    );
+    expect(
+      cli.doctorRecoveryHint(deferred, 'ERROR'),
+      'rate limited (HTTP 429); retry in 34m',
+    );
   });
 
   test('analytics storage diagnostics stay scoped and identity safe', () {

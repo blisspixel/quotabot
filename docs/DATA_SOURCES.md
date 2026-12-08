@@ -462,6 +462,12 @@ State lives in the Antigravity globalStorage SQLite database at
   summary is the pool Antigravity spends: named Gemini and Claude/GPT groups,
   each with a weekly bucket and a five-hour bucket carrying
   `remainingFraction`, `resetTime`, and a `window` of `weekly` or `5h`. When
+  the Cloud Code summary omits active resets (for example untouched 100%
+  buckets) or a pure `agy` CLI host lacks a direct Cloud Code load response,
+  the adapter may consult the first-party `agy usage --json` subcommand (with a
+  strict zero-turn and zero-token check: `num_turns == 0` and
+  `usage.total_tokens == 0`, bounded timeout and byte cap) or fall back to
+  `:fetchAvailableModels`. When
   `window` is absent, a bucket id or display name identifies the five-hour
   bar only by a bounded `5h` token, such as `gemini-5h` or "five hour". A
   model id such as `gemini-2.5h`, or an allowance id such as `15h`, is not
