@@ -395,6 +395,31 @@ enabled; use `spend: quota_plan` only for included quota plans with overages
 disabled, and add `overages_disabled: true` or `overages: disabled` to make that
 route eligible. It runs the same on all three platforms.
 
+## 7. Working across multiple machines (optional)
+
+Authoritative cloud quota reads (`Claude`, `Codex`, `Grok`, `Antigravity`) are
+already account-wide, so a single machine sees usage spent on your other
+devices. When you run coding agents on two or more workstations:
+
+- **Do not sync host OAuth files across machines.** Copying
+  `~/.claude/.credentials.json` or `~/.codex/auth.json` between hosts breaks
+  single-use refresh-token rotation and triggers provider HTTP 429 cooldowns.
+- **Prefer one local poller hub over private transport.** Run
+  `quotabot serve` bound to `127.0.0.1` on the machine that holds your active
+  credentials, and reach it from other workstations over an SSH local port
+  forward (`ssh -N -L 7842:127.0.0.1:7842 your-hub`) or a private mesh such as
+  Tailscale. Keep `quotabot serve` bound to loopback; do not expose it on
+  `0.0.0.0` or the public internet.
+- **Keep local runtimes per host.** Ollama, Lemonade, LM Studio, and llama.cpp
+  capacity is machine-specific, so run `quotabot models` locally on each host
+  when selecting local GPU weights.
+- **On an idle machine without a hub,** use `quotabot login <provider>` (for
+  supported providers in step 4) to hold an independent refreshable grant
+  without touching the host CLI's credential file.
+
+See [Multi-machine quota collection](research/2026-12-07-multi-machine-quota.md)
+for the full topology tradeoffs and credential-isolation analysis.
+
 ---
 
 ## Update, uninstall, and rollback

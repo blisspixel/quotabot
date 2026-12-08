@@ -65,6 +65,13 @@ class ClaudeAdapter {
   static const _profileDeadline = Duration(seconds: 4);
   static const _maxProfileBodyBytes = 64 * 1024;
   static const _duplicateFallbackDeadline = Duration(seconds: 8);
+
+  /// Host access tokens more than five minutes past their recorded expiry are
+  /// skipped before contacting Anthropic's OAuth endpoints. Sending
+  /// long-expired tokens triggers edge HTTP 429 cooldowns instead of returning
+  /// 401, masking the actual refresh step for up to an hour. Tokens within the
+  /// grace window still get a last-chance read in case of modest clock skew.
+  static const hostTokenExpiredSkipGraceSeconds = 300;
   static final _poolStore = CredentialPoolStore(id);
 
   final http.Client? _http;
@@ -161,16 +168,22 @@ class ClaudeAdapter {
       }
 
       // A stale host token is the last chance after the self-refreshing grant.
-      // Its expiry estimate can be wrong, so a successful read still wins.
+      // Its expiry estimate can be slightly off, so a recently expired token
+      // still gets one last-chance read. Long-expired tokens skip network calls
+      // so they do not trip edge HTTP 429 cooldowns.
       if (host != null && !host.fresh) {
-        final outcome = await _read(
-          host.credential,
-          hostPlan,
-          asOf,
-        );
-        if (outcome.quota != null) return outcome.quota!;
-        if (!outcome.unauthorized) return outcome.error!;
-        lastError = outcome;
+        if (host.isDefinitivelyExpired(asOf)) {
+          lastError ??= _expiredHostOutcome(host, asOf);
+        } else {
+          final outcome = await _read(
+            host.credential,
+            hostPlan,
+            asOf,
+          );
+          if (outcome.quota != null) return outcome.quota!;
+          if (!outcome.unauthorized) return outcome.error!;
+          lastError = outcome;
+        }
       }
 
       if (host == null && grantCredential == null) {
@@ -212,14 +225,17 @@ class ClaudeAdapter {
 
       // Start a healthy host read before resolving the independent grant. A
       // slow or broken grant must never consume the provider-wide deadline and
-      // hide current host evidence.
+      // hide current host evidence. Skip long-expired host tokens before making
+      // a network call so they never burn a 429 cooldown window.
       final hostOutcomeFuture = host == null
           ? null
-          : _read(
-              host.credential,
-              host.planEvidence,
-              asOf,
-            );
+          : host.isDefinitivelyExpired(asOf)
+              ? Future.value(_expiredHostOutcome(host, asOf))
+              : _read(
+                  host.credential,
+                  host.planEvidence,
+                  asOf,
+                );
       final grant = await _resolveGrantCredential().timeout(
         _grantResolutionDeadline,
         onTimeout: () => null,
@@ -290,6 +306,26 @@ class ClaudeAdapter {
         asOf,
         account: identity,
       );
+
+  _ReadOutcome _expiredHostOutcome(_HostCredential host, int asOf) {
+    final cachedPool = _poolStore.lookup(host.identity)?.pool;
+    final plan = host.planEvidence;
+    final message = host.hasValidRefreshToken(asOf)
+        ? 'token expired (open claude to refresh, or run: quotabot login claude)'
+        : 'token expired (re-run claude, or quotabot login claude)';
+    return _ReadOutcome.unauthorized(
+      ProviderQuota.error(
+        id,
+        name,
+        message,
+        asOf,
+        account: cachedPool ?? host.identity,
+        plan: plan?.plan,
+        planEvidenceSource: plan?.source,
+        planEvidenceAsOf: plan?.asOf,
+      ),
+    );
+  }
 
   bool _isDisconnected() =>
       (_disconnectReader ?? () => ProviderDisconnectStore.isDisconnected(id))();
@@ -788,6 +824,9 @@ class ClaudeAdapter {
       }
       final expiresAtMs = oauth['expiresAt'];
       final expiresAt = expiresAtMs is int ? expiresAtMs ~/ 1000 : null;
+      final refreshExpiresAtMs = oauth['refreshTokenExpiresAt'];
+      final refreshTokenExpiresAt =
+          refreshExpiresAtMs is int ? refreshExpiresAtMs ~/ 1000 : null;
       final now = nowEpoch();
       final fresh = expiresAt != null && expiresAt > now + 60;
       return _HostCredential(
@@ -803,6 +842,8 @@ class ClaudeAdapter {
                 asOf: planEvidenceAsOf,
               ),
         fresh: fresh,
+        expiresAt: expiresAt,
+        refreshTokenExpiresAt: refreshTokenExpiresAt,
       );
     } catch (_) {
       // A partially-written or corrupt host credential must not mask
@@ -816,13 +857,24 @@ class _HostCredential {
   final ClaudeCredential credential;
   final _PlanEvidence? planEvidence;
   final bool fresh;
+  final int? expiresAt;
+  final int? refreshTokenExpiresAt;
   _HostCredential({
     required this.credential,
     this.planEvidence,
     required this.fresh,
+    this.expiresAt,
+    this.refreshTokenExpiresAt,
   });
 
   String get identity => credential.identity;
+
+  bool isDefinitivelyExpired(int now) =>
+      expiresAt != null &&
+      expiresAt! < now - ClaudeAdapter.hostTokenExpiredSkipGraceSeconds;
+
+  bool hasValidRefreshToken(int now) =>
+      refreshTokenExpiresAt != null && refreshTokenExpiresAt! > now;
 }
 
 class _PlanEvidence {

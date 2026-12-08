@@ -143,4 +143,40 @@ void main() {
     expect(embeddingLine, isNot(contains('loaded')));
     expect(embeddingLine, isNot(contains('cold')));
   });
+
+  test('models display includes estimated memory and context for KV-aware fit',
+      () {
+    const gib = 1024 * 1024 * 1024;
+    final registry = buildModelRegistry(
+      [
+        _quota(const [
+          ModelInfo(
+            id: 'qwen3.5:27b',
+            sizeBytes: 6 * gib,
+            contextTokens: 32768,
+            kvBytesPerToken: 131072,
+          ),
+        ])
+      ],
+      _now,
+      requirements: const ModelRequirements(minContextTokens: 32000),
+    );
+    final output = _render(() => cli.printModelRegistry(registry, _now));
+    expect(output, contains('qwen3.5:27b'));
+    expect(output, contains('comfortable fit (~10.0 GB @ 32K)'));
+    final sizeOnlyRegistry = buildModelRegistry([
+      _quota(const [
+        ModelInfo(
+          id: 'qwen3.5:27b',
+          sizeBytes: 6 * gib,
+          contextTokens: 32768,
+          kvBytesPerToken: 131072,
+        ),
+      ])
+    ], _now);
+    final sizeOnlyOutput =
+        _render(() => cli.printModelRegistry(sizeOnlyRegistry, _now));
+    expect(sizeOnlyOutput, contains('comfortable fit, captured'));
+    expect(sizeOnlyOutput, isNot(contains('@ 32K')));
+  });
 }
