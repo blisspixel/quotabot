@@ -61,6 +61,7 @@ typedef AntigravityFetchQuotaSummary = Future<Map<String, dynamic>?> Function(
   String access,
   String? project,
 );
+typedef AntigravityFetchAgyUsage = Future<Map<String, dynamic>?> Function();
 
 class _AntigravityRequestFailure implements Exception {
   final String method;
@@ -107,6 +108,7 @@ class AntigravityAdapter {
   final AntigravityOnboardUser? _onboardUserFn;
   final AntigravityFetchModels? _fetchModelsFn;
   final AntigravityFetchQuotaSummary? _fetchQuotaSummaryFn;
+  final AntigravityFetchAgyUsage? _fetchAgyUsageFn;
   final http.Client? _http;
   final Duration _requestTimeout;
   final List<String> Function()? _dbPathSource;
@@ -124,6 +126,7 @@ class AntigravityAdapter {
     AntigravityOnboardUser? onboardUser,
     AntigravityFetchModels? fetchModels,
     AntigravityFetchQuotaSummary? fetchQuotaSummary,
+    AntigravityFetchAgyUsage? fetchAgyUsage,
     http.Client? client,
     Duration requestTimeout = const Duration(seconds: 15),
     List<String> Function()? dbPathSource,
@@ -139,6 +142,7 @@ class AntigravityAdapter {
         _onboardUserFn = onboardUser,
         _fetchModelsFn = fetchModels,
         _fetchQuotaSummaryFn = fetchQuotaSummary,
+        _fetchAgyUsageFn = fetchAgyUsage,
         _http = client,
         _requestTimeout = requestTimeout,
         _dbPathSource = dbPathSource,
@@ -683,6 +687,31 @@ class AntigravityAdapter {
           ? null
           : await (_loadCodeAssistFn ?? _loadCodeAssist)(access);
       if (access == null || load == null) {
+        if (allowDefaultGrant || source.useCliToken) {
+          final agySummary = await _agyUsageSummary();
+          final agyWindows =
+              antigravityQuotaSummaryWindows(agySummary, now: asOf);
+          if (agySummary != null &&
+              agyWindows != null &&
+              agyWindows.isNotEmpty) {
+            final agyModelQuotas =
+                antigravityQuotaSummaryModelQuotas(agySummary);
+            return ProviderQuota(
+              provider: id,
+              displayName: name,
+              account: account,
+              plan: plan,
+              asOf: asOf,
+              source: 'agy_usage_cli',
+              status: source.localModel,
+              details: [
+                if (source.localNote != null) source.localNote!,
+              ],
+              windows: agyWindows,
+              modelQuotas: agyModelQuotas,
+            );
+          }
+        }
         return offline(
           'no live quota (this machine only) - run: quotabot login antigravity (then sign in with this account)',
         );
@@ -770,28 +799,51 @@ class AntigravityAdapter {
         access,
         project,
       );
-      final summaryWindows = antigravityQuotaSummaryWindows(summary, now: asOf);
-      if (summary != null && summaryWindows == null) {
+      var effectiveSummary = summary;
+      var effectiveSummaryWindows =
+          antigravityQuotaSummaryWindows(summary, now: asOf);
+      if (summary != null && effectiveSummaryWindows == null) {
         return offline(
           source.localModel != null
               ? 'connected (this machine only); Antigravity local status is available, but live quota windows are unreadable'
               : 'connected (this machine only); Antigravity live quota summary is unreadable',
         );
       }
-      // Grouped weekly and five-hour buckets from retrieveUserQuotaSummary are
-      // the pool agy spends. The model catalog is per-model gates, and a
-      // fallback only when tests inject that catalog without a summary.
+      var quotaSource = null as String?;
+      // When the Cloud Code summary returned no active metered windows (for
+      // example, untouched buckets that omit resetTime or a free-tier grant
+      // that omits the Gemini pool), consult the first-party zero-token
+      // `agy usage --json` CLI command for this host's active login before
+      // falling back to per-model quota windows.
+      if ((effectiveSummary == null || effectiveSummaryWindows!.isEmpty) &&
+          (allowDefaultGrant || source.useCliToken)) {
+        final agySummary = await _agyUsageSummary();
+        final agyWindows =
+            antigravityQuotaSummaryWindows(agySummary, now: asOf);
+        if (agySummary != null && agyWindows != null && agyWindows.isNotEmpty) {
+          effectiveSummary = agySummary;
+          effectiveSummaryWindows = agyWindows;
+          quotaSource = 'agy_usage_cli';
+        }
+      }
+      // Grouped weekly and five-hour buckets from retrieveUserQuotaSummary (or
+      // first-party `agy usage --json`) are the pool agy spends. Fall back to
+      // the live model table when the summary returned no metered windows.
       final windows =
-          summary == null ? antigravityWindows(models, asOf) : summaryWindows!;
+          (effectiveSummary == null || effectiveSummaryWindows!.isEmpty)
+              ? antigravityWindows(models, asOf)
+              : effectiveSummaryWindows;
       // Authoritative live quota from the Cloud Code endpoint. The local
       // userStatus cache is this-machine state, so it is only used by the
       // offline path and must not override a successful live read.
-      var liveModelQuotas = antigravityModelQuotasFromLive(
-        models,
-        windows: windows,
-      );
+      var liveModelQuotas = quotaSource == 'agy_usage_cli'
+          ? antigravityQuotaSummaryModelQuotas(effectiveSummary)
+          : antigravityModelQuotasFromLive(
+              models,
+              windows: windows,
+            );
       if (liveModelQuotas.isEmpty) {
-        liveModelQuotas = antigravityQuotaSummaryModelQuotas(summary);
+        liveModelQuotas = antigravityQuotaSummaryModelQuotas(effectiveSummary);
       }
 
       if (windows.isEmpty) {
@@ -811,6 +863,7 @@ class AntigravityAdapter {
         account: account,
         plan: plan ?? _planFromLoad(load),
         asOf: asOf,
+        source: quotaSource,
         status: source.localModel,
         details: [
           if (source.localNote != null) source.localNote!,
@@ -1051,6 +1104,90 @@ class AntigravityAdapter {
     }
     return jsonDecode(resp.body) as Map<String, dynamic>;
   }
+
+  bool get _hasInjectedTestHooks =>
+      _accountSource != null ||
+      _tokenResolver != null ||
+      _emailResolver != null ||
+      _loadCodeAssistFn != null ||
+      _onboardUserFn != null ||
+      _fetchModelsFn != null ||
+      _fetchQuotaSummaryFn != null ||
+      _http != null;
+
+  Future<Map<String, dynamic>?> _agyUsageSummary() async {
+    if (_fetchAgyUsageFn != null) {
+      return _fetchAgyUsageFn();
+    }
+    if (_hasInjectedTestHooks) return null;
+    return _runAgyUsageCli();
+  }
+
+  // Subprocess execution of the user's installed `agy` CLI is tied to the host
+  // machine; parser and adapter integration are tested via `fetchAgyUsage`.
+  // coverage:ignore-start
+  static const int _maxAgyUsageBytes = 256 * 1024;
+  static const Duration _agyUsageTimeout = Duration(seconds: 8);
+
+  static String? _findAgyExecutable() {
+    final candidates = <String>[
+      if (Platform.isWindows) ...[
+        if (Platform.environment['LOCALAPPDATA'] case final local?
+            when local.isNotEmpty)
+          '$local\\agy\\bin\\agy.exe',
+        '${home()}\\AppData\\Local\\agy\\bin\\agy.exe',
+        'agy.exe',
+      ] else ...[
+        '${home()}/.local/bin/agy',
+        '/usr/local/bin/agy',
+        'agy',
+      ],
+    ];
+    for (final candidate in candidates) {
+      if (candidate.contains('/') || candidate.contains('\\')) {
+        if (File(candidate).existsSync()) return candidate;
+      } else {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  static Future<Map<String, dynamic>?> _runAgyUsageCli() async {
+    final exe = _findAgyExecutable();
+    if (exe == null) return null;
+    Process? process;
+    try {
+      process = await Process.start(
+        exe,
+        const ['usage', '--json'],
+        runInShell: false,
+      );
+      final bytes = <int>[];
+      var overflow = false;
+      final stdoutDone = process.stdout.listen((chunk) {
+        if (overflow) return;
+        if (bytes.length + chunk.length > _maxAgyUsageBytes) {
+          overflow = true;
+          process?.kill();
+          return;
+        }
+        bytes.addAll(chunk);
+      }).asFuture<void>();
+      final stderrDrain = process.stderr.drain<void>();
+      final exitCode = await process.exitCode.timeout(_agyUsageTimeout);
+      await Future.wait([stdoutDone, stderrDrain]).timeout(_agyUsageTimeout);
+      if (overflow || exitCode != 0 || bytes.isEmpty) return null;
+      final decoded = jsonDecode(utf8.decode(bytes, allowMalformed: false));
+      return antigravityQuotaSummaryFromAgyUsageJson(decoded);
+    } catch (_) {
+      try {
+        process?.kill();
+      } catch (_) {}
+      return null;
+    }
+  }
+  // coverage:ignore-end
 
   // --- Local state ------------------------------------------------------------
 

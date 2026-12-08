@@ -2255,6 +2255,155 @@ void main() {
       expect(models.first.windowLabel, '5h');
     });
 
+    test('parses zero-token agy usage --json and preserves untouched pools',
+        () {
+      final summary = antigravityQuotaSummaryFromAgyUsageJson({
+        'status': 'SUCCESS',
+        'num_turns': 0,
+        'usage': {
+          'input_tokens': 0,
+          'output_tokens': 0,
+          'thinking_tokens': 0,
+          'total_tokens': 0,
+        },
+        'command': {
+          'name': 'usage',
+          'data': {
+            'groups': [
+              {
+                'name': 'Gemini Models',
+                'buckets': [
+                  {
+                    'id': 'gemini-weekly',
+                    'name': 'Weekly Limit Remaining',
+                    'window': 'weekly',
+                    'remaining_fraction': 0.78,
+                    'reset_time': '2026-12-14T17:34:05Z',
+                  },
+                  {
+                    'id': 'gemini-5h',
+                    'name': 'Five Hour Limit Remaining',
+                    'window': '5h',
+                    'remaining_fraction': 0.79,
+                    'reset_time': '2026-12-08T03:34:05Z',
+                  },
+                ],
+              },
+              {
+                'name': 'Claude and GPT models',
+                'buckets': [
+                  {
+                    'id': '3p-weekly',
+                    'name': 'Weekly Limit Remaining',
+                    'window': 'weekly',
+                    'remaining_fraction': 1,
+                    'reset_time': '1970-01-01T00:00:00Z',
+                  },
+                  {
+                    'id': '3p-5h',
+                    'name': 'Five Hour Limit Remaining',
+                    'window': '5h',
+                    'remaining_fraction': 1,
+                    'reset_time': '1970-01-01T00:00:00Z',
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      });
+      expect(summary, isNotNull);
+      final windows = antigravityQuotaSummaryWindows(summary, now: now);
+      expect(windows, isNotNull);
+      expect(windows!.map((w) => w.label), ['5h', 'weekly']);
+      expect(windows.first.usedPercent, closeTo(21, 0.01));
+      expect(windows.last.usedPercent, closeTo(22, 0.01));
+      final pools = antigravityQuotaSummaryModelQuotas(summary);
+      expect(pools.map((p) => p.model), [
+        'Gemini Models',
+        'Claude and GPT models',
+      ]);
+      expect(pools.last.usedPercent, 0);
+      expect(pools.last.resetsAt, isNull);
+    });
+
+    test('rejects agy usage --json when turns or tokens are nonzero or invalid',
+        () {
+      Map<String, dynamic> validBase() => {
+            'status': 'SUCCESS',
+            'num_turns': 0,
+            'usage': {'total_tokens': 0},
+            'command': {
+              'name': 'usage',
+              'data': {
+                'groups': [
+                  {
+                    'name': 'Gemini Models',
+                    'buckets': [
+                      {
+                        'id': 'gemini-weekly',
+                        'window': 'weekly',
+                        'remaining_fraction': 0.8,
+                        'reset_time': '2026-12-14T17:34:05Z',
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          };
+
+      expect(
+        antigravityQuotaSummaryFromAgyUsageJson(
+            {...validBase(), 'num_turns': 1}),
+        isNull,
+      );
+      expect(
+        antigravityQuotaSummaryFromAgyUsageJson({
+          ...validBase(),
+          'usage': {'total_tokens': 5},
+        }),
+        isNull,
+      );
+      expect(
+        antigravityQuotaSummaryFromAgyUsageJson({
+          ...validBase(),
+          'command': {
+            'name': 'other',
+            'data': {'groups': <Object?>[]},
+          },
+        }),
+        isNull,
+      );
+      // Consumed bucket with epoch-0 reset fails closed.
+      expect(
+        antigravityQuotaSummaryFromAgyUsageJson({
+          'status': 'SUCCESS',
+          'num_turns': 0,
+          'usage': {'total_tokens': 0},
+          'command': {
+            'name': 'usage',
+            'data': {
+              'groups': [
+                {
+                  'name': 'Gemini Models',
+                  'buckets': [
+                    {
+                      'id': 'gemini-weekly',
+                      'window': 'weekly',
+                      'remaining_fraction': 0.5,
+                      'reset_time': '1970-01-01T00:00:00Z',
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        }),
+        isNull,
+      );
+    });
+
     test('surfaces the most-constrained binding limit as one weekly window',
         () {
       // The endpoint reports each model's single binding limit with no window
