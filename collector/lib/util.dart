@@ -141,9 +141,10 @@ void enforceOwnerOnlyFile(
       );
     } else {
       final chmod = _posixChmodExecutable();
-      _requirePermissionCommand(execute(chmod, ['--', '600', file.path]));
+      final targetPath = file.absolute.path;
+      _requirePermissionCommand(execute(chmod, ['600', targetPath]));
       if (Platform.isMacOS) {
-        _requirePermissionCommand(execute(chmod, ['-N', '--', file.path]));
+        _requirePermissionCommand(execute(chmod, ['-N', targetPath]));
       }
       if (file.statSync().mode & 0x3f != 0) {
         throw const _PermissionHardeningFailed();
@@ -190,8 +191,9 @@ Future<void> enforceOwnerOnlyFileAsync(
       }
 
       final chmod = _posixChmodExecutable();
-      await checked(chmod, ['--', '600', file.path]);
-      if (Platform.isMacOS) await checked(chmod, ['-N', '--', file.path]);
+      final targetPath = file.absolute.path;
+      await checked(chmod, ['600', targetPath]);
+      if (Platform.isMacOS) await checked(chmod, ['-N', targetPath]);
       if (file.statSync().mode & 0x3f != 0) {
         throw const _PermissionHardeningFailed();
       }
@@ -228,8 +230,9 @@ void restrictOwnerOnlyFile(
       );
     } else {
       final chmod = _posixChmodExecutable();
-      Process.runSync(chmod, ['--', '600', file.path]);
-      if (Platform.isMacOS) Process.runSync(chmod, ['-N', '--', file.path]);
+      final targetPath = file.absolute.path;
+      Process.runSync(chmod, ['600', targetPath]);
+      if (Platform.isMacOS) Process.runSync(chmod, ['-N', targetPath]);
     }
   } catch (_) {}
 }
@@ -255,9 +258,10 @@ void enforceOwnerOnlyDirectory(
       );
     } else {
       final chmod = _posixChmodExecutable();
-      _requirePermissionCommand(execute(chmod, ['--', '700', dir.path]));
+      final targetPath = dir.absolute.path;
+      _requirePermissionCommand(execute(chmod, ['700', targetPath]));
       if (Platform.isMacOS) {
-        _requirePermissionCommand(execute(chmod, ['-N', '--', dir.path]));
+        _requirePermissionCommand(execute(chmod, ['-N', targetPath]));
       }
       if (dir.statSync().mode & 0x3f != 0) {
         throw const _PermissionHardeningFailed();
@@ -303,8 +307,9 @@ Future<void> enforceOwnerOnlyDirectoryAsync(
       }
 
       final chmod = _posixChmodExecutable();
-      await checked(chmod, ['--', '700', dir.path]);
-      if (Platform.isMacOS) await checked(chmod, ['-N', '--', dir.path]);
+      final targetPath = dir.absolute.path;
+      await checked(chmod, ['700', targetPath]);
+      if (Platform.isMacOS) await checked(chmod, ['-N', targetPath]);
       if (dir.statSync().mode & 0x3f != 0) {
         throw const _PermissionHardeningFailed();
       }
@@ -363,8 +368,9 @@ void restrictOwnerOnlyDirectory(
       );
     } else {
       final chmod = _posixChmodExecutable();
-      Process.runSync(chmod, ['--', '700', dir.path]);
-      if (Platform.isMacOS) Process.runSync(chmod, ['-N', '--', dir.path]);
+      final targetPath = dir.absolute.path;
+      Process.runSync(chmod, ['700', targetPath]);
+      if (Platform.isMacOS) Process.runSync(chmod, ['-N', targetPath]);
     }
     if (cacheable) _hardenedDirectories.add(key);
   } catch (_) {}

@@ -397,9 +397,9 @@ void main() {
       File('${nonExec.path}/$exeName').createSync();
       final realExe = File('${bin.path}/$exeName')..createSync();
       if (!Platform.isWindows) {
-        Process.runSync(
-            '/bin/chmod', ['--', '644', '${nonExec.path}/$exeName']);
-        Process.runSync('/bin/chmod', ['--', '755', realExe.path]);
+        Process.runSync('/bin/chmod',
+            ['644', File('${nonExec.path}/$exeName').absolute.path]);
+        Process.runSync('/bin/chmod', ['755', realExe.absolute.path]);
       }
       addTearDown(() {
         if (temp.existsSync()) temp.deleteSync(recursive: true);
