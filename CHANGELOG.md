@@ -4,15 +4,29 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+## 0.11.24 - 2026-12-08
+
 - Antigravity now supports the first-party zero-token `agy usage --json`
   subcommand (verifying `num_turns == 0` and `usage.total_tokens == 0`, with
   bounded timeout and output size) and falls back to `fetchAvailableModels`
   when `retrieveUserQuotaSummary` returns only untouched buckets without
   `resetTime`, while preserving untouched 100%-remaining named pools beside
   active metered pools.
+- Claude skips network calls for host OAuth access tokens more than five
+  minutes past their recorded expiry instead of sending stale tokens into edge
+  HTTP 429 cooldown windows, reporting explicit refresh guidance (`open claude
+  to refresh` when a valid refresh token is present) and letting independent
+  grants run cleanly.
 - `quotabot doctor` reports the remaining retry delay on deferred rate-limited
   provider reads (`rate limited (HTTP 429); retry in ...`) instead of an
-  opaque error row without a cooldown window.
+  opaque error row without a cooldown window, and normalizes native Windows
+  path separators in Diagnostics.
+- `quotabot models` surfaces KV-cache memory estimates and context targets
+  (such as `comfortable fit (~10.0 GB @ 32K)`) for unloaded local models when
+  a context target is active.
+- `docs/SETUP.md` adds a concise multi-machine workflow section covering
+  credential isolation, loopback `quotabot serve` over SSH or Tailscale, and
+  per-host local runtimes.
 
 ## 0.11.23 - 2026-12-07
 

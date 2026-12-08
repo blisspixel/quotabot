@@ -44,7 +44,7 @@ import 'package:quotabot_collector/webhook.dart';
 /// Live reads may contact provider metadata endpoints and refresh bounded local
 /// state.
 
-const _version = '0.11.23';
+const _version = '0.11.24';
 
 /// Documented, stable CLI exit codes a shell or agent can branch on:
 /// 0 success; 64 usage error (bad arguments or an unknown provider); 65 a
@@ -4645,7 +4645,10 @@ void _printDoctor(
   }
 
   _humanLine('\n${style.cyan('Diagnostics:')}');
-  _humanLine('  Cache directory: ${cacheDir().path}');
+  final cachePath = Platform.isWindows
+      ? cacheDir().path.replaceAll('/', '\\')
+      : cacheDir().path;
+  _humanLine('  Cache directory: $cachePath');
   try {
     final ledger = File('${cacheDir().path}/leases.json');
     final sz = ledger.existsSync() ? ledger.lengthSync() : 0;
@@ -5406,12 +5409,25 @@ String _modelEntryProvenance(ModelEntry e, int decisionAsOf) {
   if (spendClass != null && spendClass != parts.first) {
     parts.add(spendClass);
   }
-  final fit = e.hardwareFit?.status;
+  final hardwareFit = e.hardwareFit;
+  final fit = hardwareFit?.status;
   if (e.local &&
       !e.model.hasLocalExecutionVeto &&
       fit != null &&
       fit != LocalHardwareFitStatus.loaded) {
-    parts.add('${fit.wireName} fit');
+    final estimatedBytes = hardwareFit!.estimatedMemoryBytes;
+    final fitContext = hardwareFit.contextTokens;
+    if (hardwareFit.estimateBasis == 'weights_and_kv_cache' &&
+        estimatedBytes != null &&
+        fitContext != null &&
+        fitContext > 0) {
+      parts.add(
+        '${fit.wireName} fit '
+        '(~${formatCompactBytes(estimatedBytes)} @ ${_ctxLabel(fitContext)})',
+      );
+    } else {
+      parts.add('${fit.wireName} fit');
+    }
   }
   if (_modelHasAccountIdentity(e)) {
     parts.add(quotaAccountDisplayLabel(e.account));

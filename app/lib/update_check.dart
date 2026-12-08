@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-const String quotabotAppVersion = '0.11.23';
-const String quotabotAppBuild = '0.11.23+78';
+const String quotabotAppVersion = '0.11.24';
+const String quotabotAppBuild = '0.11.24+79';
 const String quotabotReleasesUrl =
     'https://github.com/blisspixel/quotabot/releases';
 const String quotabotReleasesApi =

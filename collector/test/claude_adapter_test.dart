@@ -1499,6 +1499,126 @@ void main() {
     expect(q.httpStatus, 429);
     expect(q.retryAfterSeconds, 120);
   });
+
+  test(
+      'skips network calls for long-expired host token with valid refresh token',
+      () async {
+    final now = nowEpoch();
+    credentials.writeAsStringSync(jsonEncode({
+      'claudeAiOauth': {
+        'accessToken': 'stale-host-token',
+        'refreshToken': hostRefreshToken,
+        'subscriptionType': 'max',
+        'expiresAt': (now - 3600) * 1000,
+        'refreshTokenExpiresAt': (now + 86400) * 1000,
+      },
+    }));
+    var requests = 0;
+    final client = MockClient((_) async {
+      requests++;
+      return http.Response('{}', 429, headers: {'retry-after': '3600'});
+    });
+
+    final single = await ClaudeAdapter(
+      readGate: readGate,
+      credentialsFile: credentials,
+      grantToken: () async => null,
+      client: client,
+    ).collect();
+    final accounts = await ClaudeAdapter(
+      readGate: readGate,
+      credentialsFile: credentials,
+      grantToken: () async => null,
+      client: client,
+    ).collectAccounts();
+
+    expect(requests, 0);
+    for (final q in [single, accounts.single]) {
+      expect(q.ok, isFalse);
+      expect(
+        q.error,
+        'token expired (open claude to refresh, or run: quotabot login claude)',
+      );
+      expect(q.httpStatus, isNull);
+      expect(q.account, hostIdentity());
+      expect(q.plan, 'max');
+    }
+  });
+
+  test(
+      'skips network calls for long-expired host token without valid refresh token',
+      () async {
+    final now = nowEpoch();
+    credentials.writeAsStringSync(jsonEncode({
+      'claudeAiOauth': {
+        'accessToken': 'stale-host-token',
+        'refreshToken': hostRefreshToken,
+        'subscriptionType': 'pro',
+        'expiresAt': (now - 3600) * 1000,
+        'refreshTokenExpiresAt': (now - 60) * 1000,
+      },
+    }));
+    var requests = 0;
+    final accounts = await ClaudeAdapter(
+      readGate: readGate,
+      credentialsFile: credentials,
+      grantToken: () async => null,
+      client: MockClient((_) async {
+        requests++;
+        return http.Response('{}', 429);
+      }),
+    ).collectAccounts();
+
+    expect(requests, 0);
+    expect(accounts, hasLength(1));
+    expect(accounts.single.ok, isFalse);
+    expect(
+      accounts.single.error,
+      'token expired (re-run claude, or quotabot login claude)',
+    );
+    expect(accounts.single.plan, 'pro');
+  });
+
+  test(
+      'long-expired host token does not hit network when independent grant succeeds',
+      () async {
+    final now = nowEpoch();
+    credentials.writeAsStringSync(jsonEncode({
+      'claudeAiOauth': {
+        'accessToken': 'stale-host-token',
+        'refreshToken': hostRefreshToken,
+        'subscriptionType': 'max',
+        'expiresAt': (now - 7200) * 1000,
+        'refreshTokenExpiresAt': (now + 86400) * 1000,
+      },
+    }));
+    final seenAuth = <String>[];
+    final grantIdentity =
+        opaqueCredentialIdentity(ClaudeAdapter.id, 'fresh-grant');
+    final accounts = await ClaudeAdapter(
+      readGate: readGate,
+      credentialsFile: credentials,
+      grantCredential: () async => ClaudeCredential(
+        accessToken: 'grant-token',
+        identity: grantIdentity,
+      ),
+      client: MockClient((request) async {
+        final auth = request.headers['Authorization']!;
+        seenAuth.add(auth);
+        if (_isProfileRequest(request)) {
+          return http.Response(_profileBody(accountUuid: 'account-live'), 200);
+        }
+        return http.Response(_usageBody(), 200);
+      }),
+    ).collectAccounts();
+
+    expect(seenAuth, isNotEmpty);
+    expect(seenAuth, everyElement('Bearer grant-token'));
+    expect(accounts, hasLength(1));
+    expect(accounts.single.ok, isTrue);
+    expect(accounts.single.hasWindows, isTrue);
+    expect(accounts.single.account, profileIdentity('account-live'));
+  });
 }
 
 String _usageBody() => jsonEncode({
