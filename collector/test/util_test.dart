@@ -390,17 +390,27 @@ void main() {
     test('resolvePathExecutable skips current working directory', () {
       final temp = Directory.systemTemp.createTempSync('quotabot_path_res_');
       final cwd = Directory('${temp.path}/repo')..createSync();
+      final nonExec = Directory('${temp.path}/nonexec')..createSync();
       final bin = Directory('${temp.path}/bin')..createSync();
       final exeName = Platform.isWindows ? 'tool.exe' : 'tool';
       File('${cwd.path}/$exeName').createSync();
+      File('${nonExec.path}/$exeName').createSync();
       final realExe = File('${bin.path}/$exeName')..createSync();
+      if (!Platform.isWindows) {
+        Process.runSync(
+            '/bin/chmod', ['--', '644', '${nonExec.path}/$exeName']);
+        Process.runSync('/bin/chmod', ['--', '755', realExe.path]);
+      }
       addTearDown(() {
         if (temp.existsSync()) temp.deleteSync(recursive: true);
       });
       final sep = Platform.isWindows ? ';' : ':';
+      final pathEntries = Platform.isWindows
+          ? '.$sep${cwd.path}$sep${bin.path}'
+          : '.$sep./bin$sep${cwd.path}$sep${nonExec.path}$sep${bin.path}';
       final resolved = resolvePathExecutable(
         exeName,
-        pathEnv: '.$sep${cwd.path}$sep${bin.path}',
+        pathEnv: pathEntries,
         currentDirectory: cwd.path,
       );
       expect(resolved, isNotNull);

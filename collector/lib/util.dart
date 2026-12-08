@@ -141,7 +141,7 @@ void enforceOwnerOnlyFile(
       );
     } else {
       final chmod = _posixChmodExecutable();
-      _requirePermissionCommand(execute(chmod, ['600', '--', file.path]));
+      _requirePermissionCommand(execute(chmod, ['--', '600', file.path]));
       if (Platform.isMacOS) {
         _requirePermissionCommand(execute(chmod, ['-N', '--', file.path]));
       }
@@ -190,7 +190,7 @@ Future<void> enforceOwnerOnlyFileAsync(
       }
 
       final chmod = _posixChmodExecutable();
-      await checked(chmod, ['600', '--', file.path]);
+      await checked(chmod, ['--', '600', file.path]);
       if (Platform.isMacOS) await checked(chmod, ['-N', '--', file.path]);
       if (file.statSync().mode & 0x3f != 0) {
         throw const _PermissionHardeningFailed();
@@ -228,7 +228,7 @@ void restrictOwnerOnlyFile(
       );
     } else {
       final chmod = _posixChmodExecutable();
-      Process.runSync(chmod, ['600', '--', file.path]);
+      Process.runSync(chmod, ['--', '600', file.path]);
       if (Platform.isMacOS) Process.runSync(chmod, ['-N', '--', file.path]);
     }
   } catch (_) {}
@@ -255,7 +255,7 @@ void enforceOwnerOnlyDirectory(
       );
     } else {
       final chmod = _posixChmodExecutable();
-      _requirePermissionCommand(execute(chmod, ['700', '--', dir.path]));
+      _requirePermissionCommand(execute(chmod, ['--', '700', dir.path]));
       if (Platform.isMacOS) {
         _requirePermissionCommand(execute(chmod, ['-N', '--', dir.path]));
       }
@@ -303,7 +303,7 @@ Future<void> enforceOwnerOnlyDirectoryAsync(
       }
 
       final chmod = _posixChmodExecutable();
-      await checked(chmod, ['700', '--', dir.path]);
+      await checked(chmod, ['--', '700', dir.path]);
       if (Platform.isMacOS) await checked(chmod, ['-N', '--', dir.path]);
       if (dir.statSync().mode & 0x3f != 0) {
         throw const _PermissionHardeningFailed();
@@ -363,7 +363,7 @@ void restrictOwnerOnlyDirectory(
       );
     } else {
       final chmod = _posixChmodExecutable();
-      Process.runSync(chmod, ['700', '--', dir.path]);
+      Process.runSync(chmod, ['--', '700', dir.path]);
       if (Platform.isMacOS) Process.runSync(chmod, ['-N', '--', dir.path]);
     }
     if (cacheable) _hardenedDirectories.add(key);

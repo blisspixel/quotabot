@@ -438,9 +438,25 @@ fi
 
 stop_managed_executable() {
   local target="$1"
-  local line pid args
-  local -a ps_args
+  local bundle_root="${2:-}"
+  local line pid args resolved_dir resolved_target versions_prefix rel_exe
+  local attempt remaining
+  local -a ps_args matched_pids
   managed_desktop_was_running=0
+  matched_pids=()
+  resolved_target=""
+  versions_prefix=""
+  rel_exe=""
+  if resolved_dir="$(cd "$(dirname "$target")" 2>/dev/null && pwd -P)"; then
+    resolved_target="${resolved_dir}/$(basename "$target")"
+  fi
+  if [[ -n "$bundle_root" ]]; then
+    local bundle_parent bundle_name
+    bundle_parent="$(dirname "$bundle_root")"
+    bundle_name="$(basename "$bundle_root")"
+    versions_prefix="${bundle_parent}/.${bundle_name}-versions/"
+    rel_exe="${target#"$bundle_root"/}"
+  fi
   if [[ "$(uname -s)" == Darwin ]]; then
     ps_args=(-axo pid=,command=)
   else
@@ -452,15 +468,49 @@ stop_managed_executable() {
     [[ "$pid" =~ ^[1-9][0-9]*$ ]] || continue
     args="${line#"$pid"}"
     args="${args#"${args%%[![:space:]]*}"}"
+    local matched=0
     case "$args" in
-      "$target"|"$target "*)
-        if [[ -n "$pid" && "$pid" != "$$" && "$pid" != "$PPID" ]]; then
-          kill "$pid" 2>/dev/null || true
-          managed_desktop_was_running=1
-        fi
-        ;;
+      "$target"|"$target "*) matched=1 ;;
     esac
+    if [[ "$matched" -eq 0 && -n "$resolved_target" ]]; then
+      case "$args" in
+        "$resolved_target"|"$resolved_target "*) matched=1 ;;
+      esac
+    fi
+    if [[ "$matched" -eq 0 && -n "$versions_prefix" && -n "$rel_exe" ]]; then
+      case "$args" in
+        "$versions_prefix"*"/$rel_exe"|"$versions_prefix"*"/$rel_exe "*) matched=1 ;;
+      esac
+    fi
+    if [[ "$matched" -eq 1 && "$pid" != "$$" && "$pid" != "$PPID" ]]; then
+      kill "$pid" 2>/dev/null || true
+      matched_pids+=("$pid")
+      managed_desktop_was_running=1
+    fi
   done < <(ps "${ps_args[@]}")
+  if [[ "${#matched_pids[@]}" -gt 0 ]]; then
+    for attempt in $(seq 1 50); do
+      remaining=0
+      for pid in "${matched_pids[@]}"; do
+        if kill -0 "$pid" 2>/dev/null; then remaining=1; fi
+      done
+      [[ "$remaining" -eq 0 ]] && break
+      sleep 0.1
+    done
+    for pid in "${matched_pids[@]}"; do
+      if kill -0 "$pid" 2>/dev/null; then
+        kill -KILL "$pid" 2>/dev/null || true
+      fi
+    done
+    for attempt in $(seq 1 10); do
+      remaining=0
+      for pid in "${matched_pids[@]}"; do
+        if kill -0 "$pid" 2>/dev/null; then remaining=1; fi
+      done
+      [[ "$remaining" -eq 0 ]] && break
+      sleep 0.1
+    done
+  fi
 }
 
 download_verified_release_asset() {
@@ -665,7 +715,11 @@ case "$OS" in
     ;;
 esac
 desktop_work=""
+previous_desktop_link=""
 if [[ -n "$managed_desktop" ]]; then
+  if [[ -L "$managed_desktop" ]]; then
+    previous_desktop_link="$(readlink "$managed_desktop" || true)"
+  fi
   echo "Updating the managed desktop app from ${VERSION}"
   desktop_work="$(mktemp -d)"
   download_verified_release_asset \
@@ -677,7 +731,7 @@ if [[ -n "$managed_desktop" ]]; then
       echo "Downloaded desktop archive did not contain quotabot.app" >&2
       exit 1
     fi
-    stop_managed_executable "$managed_desktop/Contents/MacOS/quotabot"
+    stop_managed_executable "$managed_desktop/Contents/MacOS/quotabot" "$managed_desktop"
     install_versioned_tree \
       "$desktop_work/expanded/quotabot.app" "$managed_desktop" macos-app
   else
@@ -686,7 +740,7 @@ if [[ -n "$managed_desktop" ]]; then
       echo "Downloaded desktop archive did not contain quotabot" >&2
       exit 1
     fi
-    stop_managed_executable "$managed_desktop/quotabot"
+    stop_managed_executable "$managed_desktop/quotabot" "$managed_desktop"
     install_versioned_tree \
       "$desktop_work/expanded" "$managed_desktop" linux-desktop
   fi
@@ -698,7 +752,20 @@ fi
 # is one symlink, so upgrades become visible through one atomic rename.
 if ! install_versioned_tree "$extract_dir" "$INSTALL_ROOT" cli; then
   if [[ -n "$managed_desktop" ]]; then
-    echo "CLI activation failed after the managed desktop app was updated." >&2
+    if [[ -n "$previous_desktop_link" ]]; then
+      activate_install_link "$managed_desktop" "$previous_desktop_link" || true
+      echo "CLI activation failed; restored the previous managed desktop app." >&2
+    else
+      echo "CLI activation failed after the managed desktop app was updated." >&2
+    fi
+    if [[ "$managed_desktop_was_running" -eq 1 ]]; then
+      if [[ "$OS" == darwin ]]; then
+        open "$managed_desktop" >/dev/null 2>&1 || true
+      else
+        nohup "$managed_desktop/quotabot" >/dev/null 2>&1 &
+        disown || true
+      fi
+    fi
   fi
   exit 1
 fi

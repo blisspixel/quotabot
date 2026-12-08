@@ -51,15 +51,23 @@ Notable changes to quotabot. Newest first.
     availability order in `quotaStretch`; `install.ps1` avoids leading `;` on
     empty user `Path`.
 - Desktop UI, TUI, and documentation polish:
+  - Card right-click/long-press menus show the active account, plan, read
+    status, and recovery hint with `Refresh now`, `Copy account`, and
+    `Connect / add account` actions; `Set up` dialogs show structured
+    account/status metadata; the `Providers` dialog adds per-row account/plan
+    subtitles and one-click `Add Codex`, `Add Grok`, and `Add Antigravity`
+    account flows (wiring `OpenAiAuth().loginLoopback` in-app).
   - Frameless desktop chrome and compact route badge use `Material` surfaces so
     hover, ripple, and keyboard focus rings render reliably; Settings > Display
-    adds a Theme picker usable on the Default profile; all-hidden empty state
-    links directly to Settings; expanded route banner is clickable with 28px
-    accessibility target height; Analytics fixes Donut/Calendar clipping, adds
-    Distribution `0%`/`50%`/`100%` axis labels, and repaints on dark-to-dark
-    theme switches; FirstRunWizard improves Light-theme contrast, adds Back,
-    and cleans up `_connecting` on error; `_quit()` disposes single-instance
-    and analytics workers cleanly and failed collection workers recover.
+    adds a Theme picker usable on the Default profile (safely handling legacy
+    `green-screen` aliases and missing custom theme slugs); all-hidden empty
+    state links directly to Settings; expanded route banner is clickable with
+    28px accessibility target height; Analytics fixes Donut/Calendar clipping,
+    adds Distribution `0%`/`50%`/`100%` axis labels with dynamic axis height,
+    and repaints on dark-to-dark theme switches; FirstRunWizard improves
+    Light-theme contrast, adds Back, and cleans up `_connecting` on error;
+    `_quit()` disposes single-instance and analytics workers cleanly and failed
+    collection workers recover.
   - `quotabot top` aligns cursor navigation (`j`/`k`, `x`, `m`) with rendered
     section order, fixes stale/shared evidence width budgeting, and shows
     `refreshing...` immediately on `r`.

@@ -23,7 +23,13 @@ try {
     requestInit: {
       headers,
       redirect: "error",
-      signal: AbortSignal.timeout(60_000),
+    },
+    fetch: (input, init) => {
+      const timeout = AbortSignal.timeout(60_000);
+      const signal = init?.signal
+        ? AbortSignal.any([init.signal, timeout])
+        : timeout;
+      return fetch(input, { ...init, redirect: "error", signal });
     },
   });
   await client.connect(transport);

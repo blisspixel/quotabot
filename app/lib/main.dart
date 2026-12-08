@@ -12,6 +12,7 @@ import 'package:quotabot_collector/analysis.dart';
 import 'package:quotabot_collector/ansi.dart';
 import 'package:quotabot_collector/auth/google_auth.dart';
 import 'package:quotabot_collector/auth/oauth_util.dart';
+import 'package:quotabot_collector/auth/openai_auth.dart';
 import 'package:quotabot_collector/auth/xai_auth.dart';
 import 'package:quotabot_collector/cache.dart';
 import 'package:quotabot_collector/collector.dart';
@@ -2191,57 +2192,381 @@ class _DashboardState extends State<Dashboard>
     unawaited(_persistPrefs(saveProfileUiState: true));
   }
 
-  /// Right-click / long-press menu on a provider card: quick set-up help and
-  /// hide, without opening the main menu.
+  String _cardAccountSummary(ProviderQuota q) {
+    if (q.isLocal) {
+      final acct = q.account.trim();
+      return acct.isEmpty || acct == 'default' ? 'Local runtime' : acct;
+    }
+    if (quotaHasSpecificAccount(q)) {
+      return quotaAccountDisplayLabel(q.account);
+    }
+    return q.ok ? 'Host credential' : 'No account detected';
+  }
+
+  String? _cardDiagnosticSummary(ProviderQuota q) {
+    final err = q.error?.trim();
+    if (err == null || err.isEmpty) return null;
+    return providerRetrySummary(q, showingLastKnown: q.hasWindows) ?? err;
+  }
+
+  bool _canConnectInApp(String provider) => widget.providerConnector != null
+      ? provider == 'codex' || provider == 'grok' || provider == 'antigravity'
+      : widget._hostIntegration && _canConnectProvider(provider);
+
+  void _copyAccountToClipboard(String accountLabel) {
+    unawaited(Clipboard.setData(ClipboardData(text: accountLabel)));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('Copied account: $accountLabel')));
+  }
+
+  /// Right-click / long-press menu on a provider card: account/plan/status
+  /// summary plus quick refresh, connect/add account, copy account, setup help,
+  /// and hide without opening the main menu.
   Future<void> _showCardMenu(ProviderQuota q, Offset globalPos) async {
     final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    final chrome = AppChromeTheme.of(context);
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final plan = q.plan?.trim();
+    final hasPlan = plan != null && plan.isNotEmpty;
+    final titleLine = hasPlan ? '${q.displayName}  |  $plan' : q.displayName;
+    final accountLabel = _cardAccountSummary(q);
+    final trustLine = desktopProviderTrustLine(q, now);
+    final diagnostic = _cardDiagnosticSummary(q);
+    final canCopyAccount = !q.isLocal && quotaHasSpecificAccount(q);
+    final canConnect = _canConnectInApp(q.provider);
+    final needsConnect = canConnect && providerNeedsConnection(q);
+    final hideLabel = _shouldShowAccount(q, _providerCounts(_profiledData))
+        ? 'Hide ${q.displayName} (${quotaAccountDisplayLabel(q.account)})'
+        : 'Hide ${q.displayName}';
+
     final choice = await showMenu<String>(
       context: context,
+      color: chrome.scaffold,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: chrome.border),
+      ),
       position: RelativeRect.fromRect(
         Rect.fromLTWH(globalPos.dx, globalPos.dy, 0, 0),
         Offset.zero & overlay.size,
       ),
       items: [
-        PopupMenuItem(value: 'setup', child: Text('Set up ${q.displayName}')),
-        PopupMenuItem(
+        PopupMenuItem<String>(
+          enabled: false,
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 260),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  titleLine,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: AppType.bodySmall,
+                    fontWeight: FontWeight.w700,
+                    color: chrome.foreground,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  q.isLocal
+                      ? 'Runtime: $accountLabel'
+                      : 'Account: $accountLabel',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: AppType.caption,
+                    fontWeight: FontWeight.w500,
+                    color: chrome.foreground.withValues(alpha: 0.85),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  trustLine,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: AppType.small,
+                    color: chrome.muted,
+                  ),
+                ),
+                if (diagnostic != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    diagnostic,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: AppType.small,
+                      color: chrome.warning,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const PopupMenuDivider(height: 8),
+        PopupMenuItem<String>(
+          value: 'refresh',
+          height: 36,
+          child: Row(
+            children: [
+              Icon(Icons.refresh_rounded, size: 15, color: chrome.muted),
+              const SizedBox(width: 8),
+              const Text('Refresh now'),
+            ],
+          ),
+        ),
+        if (canConnect)
+          PopupMenuItem<String>(
+            value: 'connect',
+            height: 36,
+            child: Row(
+              children: [
+                Icon(
+                  Icons.person_add_alt_1_rounded,
+                  size: 15,
+                  color: chrome.accent,
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    needsConnect
+                        ? 'Connect ${q.displayName}'
+                        : 'Add ${q.displayName} account',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (canCopyAccount)
+          PopupMenuItem<String>(
+            value: 'copy_account',
+            height: 36,
+            child: Row(
+              children: [
+                Icon(Icons.copy_rounded, size: 15, color: chrome.muted),
+                const SizedBox(width: 8),
+                const Text('Copy account'),
+              ],
+            ),
+          ),
+        PopupMenuItem<String>(
+          value: 'setup',
+          height: 36,
+          child: Row(
+            children: [
+              Icon(Icons.tune_rounded, size: 15, color: chrome.muted),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  'Set up ${q.displayName}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+        PopupMenuItem<String>(
           value: 'hide',
-          child: Text(
-            _shouldShowAccount(q, _providerCounts(_profiledData))
-                ? 'Hide ${q.displayName} '
-                      '(${quotaAccountDisplayLabel(q.account)})'
-                : 'Hide ${q.displayName}',
+          height: 36,
+          child: Row(
+            children: [
+              Icon(
+                Icons.visibility_off_outlined,
+                size: 15,
+                color: chrome.muted,
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  hideLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
           ),
         ),
       ],
     );
-    if (choice == 'hide') {
-      _toggleQuotaHidden(q);
-    } else if (choice == 'setup') {
-      _showProviderSetup(q);
+    if (!mounted) return;
+    switch (choice) {
+      case 'refresh':
+        unawaited(_refresh());
+      case 'connect':
+        unawaited(
+          _connectAndValidate(
+            q.provider,
+            account: needsConnect ? q.account : null,
+          ),
+        );
+      case 'copy_account':
+        _copyAccountToClipboard(accountLabel);
+      case 'setup':
+        _showProviderSetup(q);
+      case 'hide':
+        _toggleQuotaHidden(q);
     }
   }
 
-  /// A setup-help dialog tailored to the provider, with an inline "Connect now"
-  /// when an explicit authentication failure can be repaired in the app.
+  /// A setup-help and account-details dialog tailored to the provider, with
+  /// structured account/plan/status metadata and an inline connect/add action
+  /// when supported in-app.
   void _showProviderSetup(ProviderQuota q) {
-    final canConnect =
-        widget._hostIntegration &&
-        _canConnectProvider(q.provider) &&
-        providerNeedsConnection(q);
+    final chrome = AppChromeTheme.of(context);
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final canConnect = _canConnectInApp(q.provider);
+    final needsConnect = canConnect && providerNeedsConnection(q);
+    final accountLabel = _cardAccountSummary(q);
+    final canCopyAccount = !q.isLocal && quotaHasSpecificAccount(q);
+    final plan = q.plan?.trim();
+    final hasPlan = plan != null && plan.isNotEmpty;
+    final trustLine = desktopProviderTrustLine(q, now);
+    final diagnostic = _cardDiagnosticSummary(q);
+
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Set up ${q.displayName}'),
-        content: Text(providerSetupText(q.provider)),
+        backgroundColor: chrome.scaffold,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: chrome.border),
+        ),
+        title: Row(
+          children: [
+            ProviderLogo(q.provider, size: 18, color: chrome.foreground),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Set up ${q.displayName}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: chrome.card,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: chrome.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              q.isLocal
+                                  ? 'Runtime: $accountLabel'
+                                  : 'Account: $accountLabel',
+                              style: TextStyle(
+                                fontSize: AppType.bodySmall,
+                                fontWeight: FontWeight.w600,
+                                color: chrome.foreground,
+                              ),
+                            ),
+                          ),
+                          if (canCopyAccount)
+                            IconButton(
+                              tooltip: 'Copy account',
+                              icon: Icon(
+                                Icons.copy_rounded,
+                                size: 15,
+                                color: chrome.muted,
+                              ),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 28,
+                                minHeight: 28,
+                              ),
+                              onPressed: () =>
+                                  _copyAccountToClipboard(accountLabel),
+                            ),
+                        ],
+                      ),
+                      if (hasPlan) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          'Plan: $plan',
+                          style: TextStyle(
+                            fontSize: AppType.caption,
+                            color: chrome.muted,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 3),
+                      Text(
+                        'Status: $trustLine',
+                        style: TextStyle(
+                          fontSize: AppType.caption,
+                          color: chrome.muted,
+                        ),
+                      ),
+                      if (diagnostic != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          diagnostic,
+                          style: TextStyle(
+                            fontSize: AppType.caption,
+                            color: chrome.warning,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  providerSetupText(q.provider),
+                  style: TextStyle(
+                    fontSize: AppType.bodySmall,
+                    height: 1.35,
+                    color: chrome.foreground,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
         actions: [
           if (canConnect)
             TextButton(
               onPressed: () {
                 Navigator.pop(ctx);
-                _connectAndValidate(q.provider, account: q.account);
+                _connectAndValidate(
+                  q.provider,
+                  account: needsConnect ? q.account : null,
+                );
               },
-              child: const Text('Connect now'),
+              child: Text(needsConnect ? 'Connect now' : 'Add account'),
             ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              unawaited(_refresh());
+            },
+            child: const Text('Refresh'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Close'),
@@ -3327,46 +3652,70 @@ class _DashboardState extends State<Dashboard>
                 title: 'Display',
                 icon: Icons.desktop_windows_outlined,
                 children: [
-                  DropdownButtonFormField<String>(
-                    key: ValueKey('settings-theme:${appThemeSpec.value}'),
-                    initialValue: normalizeAppTheme(appThemeSpec.value),
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Theme',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    items: [
-                      const DropdownMenuItem(
-                        value: appThemeSystem,
-                        child: Text('System'),
-                      ),
-                      const DropdownMenuItem(
-                        value: appThemeLight,
-                        child: Text('Light'),
-                      ),
-                      const DropdownMenuItem(
-                        value: appThemeDark,
-                        child: Text('Dark'),
-                      ),
-                      const DropdownMenuItem(
-                        value: appThemeHacker,
-                        child: Text('Green Screen'),
-                      ),
-                      for (final theme in installedUserThemes())
-                        if (theme.slug != appThemeLight &&
-                            theme.slug != appThemeDark &&
-                            theme.slug != appThemeHacker &&
-                            theme.slug != appThemeGreenScreen)
-                          DropdownMenuItem(
-                            value: theme.slug,
-                            child: Text(theme.name),
+                  Builder(
+                    builder: (context) {
+                      final rawTheme = normalizeAppTheme(appThemeSpec.value);
+                      final selectedTheme = rawTheme == appThemeGreenScreen
+                          ? appThemeHacker
+                          : rawTheme;
+                      final userThemes = [
+                        for (final theme in installedUserThemes())
+                          if (theme.slug != appThemeSystem &&
+                              theme.slug != appThemeLight &&
+                              theme.slug != appThemeDark &&
+                              theme.slug != appThemeHacker &&
+                              theme.slug != appThemeGreenScreen)
+                            theme,
+                      ];
+                      final hasSelected =
+                          selectedTheme == appThemeSystem ||
+                          selectedTheme == appThemeLight ||
+                          selectedTheme == appThemeDark ||
+                          selectedTheme == appThemeHacker ||
+                          userThemes.any((t) => t.slug == selectedTheme);
+                      return DropdownButtonFormField<String>(
+                        key: ValueKey('settings-theme:$selectedTheme'),
+                        initialValue: selectedTheme,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Theme',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: [
+                          const DropdownMenuItem(
+                            value: appThemeSystem,
+                            child: Text('System'),
                           ),
-                    ],
-                    onChanged: (value) {
-                      if (value == null) return;
-                      _setTheme(value);
-                      setDialogState(() {});
+                          const DropdownMenuItem(
+                            value: appThemeLight,
+                            child: Text('Light'),
+                          ),
+                          const DropdownMenuItem(
+                            value: appThemeDark,
+                            child: Text('Dark'),
+                          ),
+                          const DropdownMenuItem(
+                            value: appThemeHacker,
+                            child: Text('Green Screen'),
+                          ),
+                          for (final theme in userThemes)
+                            DropdownMenuItem(
+                              value: theme.slug,
+                              child: Text(theme.name),
+                            ),
+                          if (!hasSelected)
+                            DropdownMenuItem(
+                              value: selectedTheme,
+                              child: Text(selectedTheme),
+                            ),
+                        ],
+                        onChanged: (value) {
+                          if (value == null) return;
+                          _setTheme(value);
+                          setDialogState(() {});
+                        },
+                      );
                     },
                   ),
                   const SizedBox(height: 10),
@@ -4670,10 +5019,10 @@ class _DashboardState extends State<Dashboard>
     _applySize();
   }
 
-  /// Compact setup/help panel: a short intro, then every provider account from
-  /// the latest snapshot with its live status and an inline Connect only for
-  /// actionable Grok/Antigravity login failures. Reachable from the help
-  /// button; never pops up on its own.
+  /// Compact setup/help panel: every provider account from the latest snapshot
+  /// with its account/plan metadata, live status, inline Connect for actionable
+  /// login failures, and one-click actions to add Codex/Grok/Antigravity
+  /// accounts. Reachable from the help button; never pops up on its own.
   /// All path/state reads are portable, so it works the same on every OS.
   Future<void> _showSetup() async {
     // Mid-connect providers; declared outside the builder so it survives the
@@ -4690,18 +5039,29 @@ class _DashboardState extends State<Dashboard>
             final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
             final setupRows = _currentSetupRows(now);
             final setupCounts = _providerCounts(setupRows);
+            final addableProviders = <(String, String)>[
+              if (_canConnectInApp('codex')) ('codex', 'Codex'),
+              if (_canConnectInApp('grok')) ('grok', 'Grok'),
+              if (_canConnectInApp('antigravity'))
+                ('antigravity', 'Antigravity'),
+            ];
             return Dialog(
+              backgroundColor: chrome.scaffold,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(color: chrome.border),
+              ),
               insetPadding: const EdgeInsets.symmetric(
                 horizontal: 16,
                 vertical: 24,
               ),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(
-                  maxWidth: 320,
-                  maxHeight: 460,
+                  maxWidth: 390,
+                  maxHeight: 520,
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -4767,10 +5127,80 @@ class _DashboardState extends State<Dashboard>
                                     setupCounts,
                                   ),
                                 ),
-                              const SizedBox(height: 4),
+                              if (addableProviders.isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                Divider(height: 1, color: chrome.border),
+                                const SizedBox(height: 10),
+                                Text(
+                                  'Connect or add account',
+                                  style: TextStyle(
+                                    fontSize: AppType.bodySmall,
+                                    fontWeight: FontWeight.w600,
+                                    color: fg,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Sign in via browser or device code to keep '
+                                  'account-wide quota live without keeping '
+                                  'the CLI open.',
+                                  style: TextStyle(
+                                    fontSize: AppType.caption,
+                                    height: 1.3,
+                                    color: muted,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: [
+                                    for (final (id, name) in addableProviders)
+                                      ActionChip(
+                                        avatar: connecting.contains(id)
+                                            ? const SizedBox(
+                                                width: 14,
+                                                height: 14,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                    ),
+                                              )
+                                            : ProviderLogo(
+                                                id,
+                                                size: 14,
+                                                color: fg,
+                                              ),
+                                        label: Text(
+                                          'Add $name',
+                                          style: TextStyle(
+                                            fontSize: AppType.caption,
+                                            color: fg,
+                                          ),
+                                        ),
+                                        backgroundColor: chrome.card,
+                                        side: BorderSide(color: chrome.border),
+                                        onPressed: connecting.contains(id)
+                                            ? null
+                                            : () async {
+                                                setDlg(
+                                                  () => connecting.add(id),
+                                                );
+                                                await _connectAndValidate(id);
+                                                if (ctx.mounted) {
+                                                  setDlg(
+                                                    () => connecting.remove(id),
+                                                  );
+                                                }
+                                              },
+                                      ),
+                                  ],
+                                ),
+                              ],
+                              const SizedBox(height: 8),
                               Text(
-                                'Tip: right-click any card to set it up or hide '
-                                'it.',
+                                'Tip: right-click any card to see its account, '
+                                'refresh, connect, or hide it.',
                                 style: TextStyle(
                                   fontSize: AppType.caption,
                                   color: muted,
@@ -4839,14 +5269,18 @@ class _DashboardState extends State<Dashboard>
       now,
       errorColor: Theme.of(ctx).colorScheme.error,
     );
-    final canConnect = widget.providerConnector != null
-        ? q.provider == 'grok' || q.provider == 'antigravity'
-        : widget._hostIntegration && _canConnectProvider(q.provider);
+    final canConnect = _canConnectInApp(q.provider);
     final needsConnection = canConnect && providerNeedsConnection(q);
     final busy = connecting.contains(q.provider);
     final displayLabel = showAccount
         ? '${q.displayName} (${quotaAccountDisplayLabel(q.account)})'
         : q.displayName;
+    final subtitleParts = <String>[
+      if (!showAccount && !q.isLocal && quotaHasSpecificAccount(q))
+        quotaAccountDisplayLabel(q.account),
+      if (q.plan != null && q.plan!.trim().isNotEmpty) q.plan!.trim(),
+    ];
+    final subtitle = subtitleParts.isEmpty ? null : subtitleParts.join(' - ');
     final state = Tooltip(
       message: label,
       excludeFromSemantics: true,
@@ -4894,6 +5328,25 @@ class _DashboardState extends State<Dashboard>
             constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
             onPressed: () => _showProviderSetup(q),
           );
+    final Widget titleColumn = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          displayLabel,
+          style: TextStyle(fontSize: AppType.subtitle, color: fg),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        if (subtitle != null)
+          Text(
+            subtitle,
+            style: TextStyle(fontSize: AppType.small, color: muted),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+      ],
+    );
     final largeText = MediaQuery.textScalerOf(ctx).scale(10) > 14;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -4905,14 +5358,7 @@ class _DashboardState extends State<Dashboard>
                   children: [
                     ProviderLogo(q.provider, size: 18, color: fg),
                     const SizedBox(width: 9),
-                    Expanded(
-                      child: Text(
-                        displayLabel,
-                        style: TextStyle(fontSize: AppType.subtitle, color: fg),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+                    Expanded(child: titleColumn),
                   ],
                 ),
                 Padding(
@@ -4931,14 +5377,7 @@ class _DashboardState extends State<Dashboard>
               children: [
                 ProviderLogo(q.provider, size: 18, color: fg),
                 const SizedBox(width: 9),
-                Expanded(
-                  child: Text(
-                    displayLabel,
-                    style: TextStyle(fontSize: AppType.subtitle, color: fg),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
+                Expanded(child: titleColumn),
                 Flexible(child: state),
                 const SizedBox(width: 8),
                 action,
@@ -4952,15 +5391,42 @@ class _DashboardState extends State<Dashboard>
   /// flow, only that same account identity can satisfy validation.
   Future<bool> _connectAndValidate(String provider, {String? account}) async {
     final messenger = ScaffoldMessenger.of(context);
-    // The connect flow only handles these two, and their display names are
-    // fixed, so the toast can use the same capitalized label as the dialog
-    // title instead of the raw provider id.
-    final label = provider == 'antigravity' ? 'Antigravity' : 'Grok';
+    final label = switch (provider) {
+      'antigravity' => 'Antigravity',
+      'codex' => 'Codex',
+      'grok' => 'Grok',
+      _ => provider,
+    };
     try {
       final connector = widget.providerConnector;
       if (connector != null) {
-        if (provider != 'antigravity' && provider != 'grok') return false;
+        if (provider != 'antigravity' &&
+            provider != 'codex' &&
+            provider != 'grok') {
+          return false;
+        }
         await connector(provider);
+      } else if (provider == 'codex') {
+        await OpenAiAuth().loginLoopback(
+          showUrl: (url) {
+            if (!mounted) return;
+            showDialog<void>(
+              context: context,
+              builder: (c) => AlertDialog(
+                title: const Text('Connect Codex'),
+                content: SelectableText(
+                  'If the browser does not open, visit this URL:\n\n$url',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(c),
+                    child: const Text('OK'),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
       } else if (provider == 'antigravity') {
         await GoogleAuth().loginLoopback(
           showUrl: (url) {
@@ -5048,7 +5514,7 @@ class _DashboardState extends State<Dashboard>
   }
 
   static bool _canConnectProvider(String provider) {
-    if (provider == 'grok') return true;
+    if (provider == 'codex' || provider == 'grok') return true;
     if (provider != 'antigravity') return false;
     final auth = GoogleAuth();
     return auth.clientId.isNotEmpty && auth.clientSecret.isNotEmpty;

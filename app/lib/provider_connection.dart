@@ -7,7 +7,9 @@ import 'package:quotabot_collector/collector.dart';
 /// by itself, and drift quarantine. Only explicit authentication evidence for
 /// a provider with an in-app login exposes the Connect action.
 bool providerNeedsConnection(ProviderQuota quota) {
-  if ((quota.provider != 'grok' && quota.provider != 'antigravity') ||
+  if ((quota.provider != 'codex' &&
+          quota.provider != 'grok' &&
+          quota.provider != 'antigravity') ||
       quota.isLocal ||
       quota.sourceClassViolation != null ||
       quota.driftReason != null ||
@@ -28,6 +30,9 @@ bool providerNeedsConnection(ProviderQuota quota) {
     return true;
   }
 
+  if (quota.provider == 'codex') {
+    return error.contains('quotabot login codex');
+  }
   if (quota.provider == 'grok') {
     return error.contains('no ~/.grok/auth.json') ||
         error.contains('no grok account') ||

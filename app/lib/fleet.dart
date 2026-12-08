@@ -723,12 +723,13 @@ class _FleetScreenState extends State<FleetScreen> {
             child: SizedBox(
               height:
                   stats.length *
-                  _scaledChartRowHeight(
-                    textScaler,
-                    fontSize: AppType.bodySmall,
-                    minimum: 26,
-                    padding: 10,
-                  ),
+                      _scaledChartRowHeight(
+                        textScaler,
+                        fontSize: AppType.bodySmall,
+                        minimum: 26,
+                        padding: 10,
+                      ) +
+                  math.max(14.0, textScaler.scale(AppType.micro) + 3),
               child: CustomPaint(
                 painter: _DistPainter(
                   stats,
