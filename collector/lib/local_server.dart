@@ -170,7 +170,8 @@ Future<HttpServer> startLocalQuotabotServer({
   );
 
   String pseudonymizeAccount(String provider, String account) {
-    final identity = '${provider.trim().toLowerCase()}\u0000${account.trim()}';
+    final identity =
+        'quotabot-account-pseudonym-v1\u0000${provider.trim().toLowerCase()}\u0000${account.trim()}';
     final digest = Hmac(sha256, accountPseudonymKey)
         .convert(utf8.encode(identity))
         .toString();
@@ -1168,9 +1169,7 @@ Future<HttpServer> startLocalQuotabotServer({
       default:
         if (path.startsWith('/providers/')) {
           if (rejectUnknownQuery(request)) return;
-          final rawName = Uri.decodeComponent(
-            path.substring('/providers/'.length),
-          );
+          final rawName = path.substring('/providers/'.length);
           final parsed = parseExactProviderSelector(rawName);
           if (parsed.error != null || parsed.value == null) {
             writeJson(
@@ -1208,9 +1207,13 @@ Future<HttpServer> startLocalQuotabotServer({
       await handleRequest(request);
     } catch (error) {
       // Do not leak internal exception detail to the client.
+      final safePath = stripTerminalControl(request.uri.path);
+      final boundedPath = safePath.length <= 160
+          ? safePath
+          : '${safePath.substring(0, 160)}...';
       log?.call(
-        'local server ${request.method} ${request.uri.path} failed: '
-        '${error.runtimeType}',
+        'local server ${stripTerminalControl(request.method)} $boundedPath '
+        'failed: ${error.runtimeType}',
       );
       try {
         writeJson(

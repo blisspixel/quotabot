@@ -1314,6 +1314,33 @@ RouteSuggestion _suggestFor(
       ).route;
     }();
 
+Map<String, List<HeadroomBucket>> _calibrationBucketsFor(
+  List<ProviderQuota> results,
+) {
+  final nonLocal = results.where((q) => !q.isLocal).toList();
+  final counts = <String, int>{};
+  for (final q in nonLocal) {
+    counts[q.provider] = (counts[q.provider] ?? 0) + 1;
+  }
+  final byKey = <String, List<HeadroomBucket>>{};
+  for (final q in nonLocal) {
+    final duplicate = (counts[q.provider] ?? 0) > 1;
+    final account = hasSpecificQuotaAccount(q.account) ? q.account : null;
+    final buckets = _historyBuckets(
+      q.provider,
+      account: account,
+      fallbackToProvider: !duplicate,
+    );
+    if (buckets.isNotEmpty) {
+      final key = duplicate
+          ? '${q.provider}:${stripTerminalControl(q.account)}'
+          : q.provider;
+      byKey[key] = buckets;
+    }
+  }
+  return byKey;
+}
+
 Map<String, BurnStat> _burnStatsFor(
   List<ProviderQuota> results,
   int now, {
@@ -1326,11 +1353,7 @@ Map<String, BurnStat> _burnStatsFor(
   // evidence keeps the shipped default.
   int? lookback;
   if (tuned) {
-    final byProvider = <String, List<HeadroomBucket>>{
-      for (final q in results.where((q) => !q.isLocal))
-        if (_historyBuckets(q.provider).isNotEmpty)
-          q.provider: _historyBuckets(q.provider),
-    };
+    final byProvider = _calibrationBucketsFor(results);
     lookback = tuneBurnLookback(byProvider, now).burnLookbackHours;
   }
   return recentBurnStatsByQuota(results, now, lookbackHours: lookback);
@@ -2520,9 +2543,11 @@ Future<void> _runTop(
   var progressDone = 0;
   final progressPending = <String>{};
   var loadStart = nowEpoch();
+  var refreshing = false;
 
-  // The sorted, unhidden providers plus the routing suggestion for this frame,
-  // computed together so the cursor, the rows, and the route line agree.
+  // The sorted, unhidden providers in rendered section order (active, needs
+  // attention, idle) plus the routing suggestion for this frame, computed
+  // together so the cursor, the rows, and the route line agree.
   ({List<ProviderQuota> visible, RouteSuggestion suggestion}) frame() {
     final now = nowEpoch();
     final routable = filterHiddenProvidersForTop(data, hidden);
@@ -2531,7 +2556,12 @@ Future<void> _runTop(
       now,
       preferenceOrder: preferenceOrder,
     );
-    final visible = sortProvidersForTop(routable, suggestion, now, sort);
+    final sorted = sortProvidersForTop(routable, suggestion, now, sort);
+    final groups = partitionTopSections(
+      [...sorted.where((q) => !q.isLocal), ...sorted.where((q) => q.isLocal)],
+      now,
+    );
+    final visible = [...groups.active, ...groups.cached, ...groups.idle];
     return (visible: visible, suggestion: suggestion);
   }
 
@@ -2571,9 +2601,11 @@ Future<void> _runTop(
         applyPalette: applyPalette,
         updated: _usingSimulation
             ? 'SIMULATION'
-            : refreshFailure.isEmpty
-                ? _agoLabel(lastCollect, now)
-                : refreshFailure,
+            : refreshing
+                ? 'refreshing...'
+                : refreshFailure.isEmpty
+                    ? _agoLabel(lastCollect, now)
+                    : refreshFailure,
         sort: sort.label,
         selected: (selected >= 0 && selected < visible.length)
             ? visible[selected].provider
@@ -2624,6 +2656,7 @@ Future<void> _runTop(
       data = fresh;
       lastCollect = nowEpoch();
       loading = false;
+      refreshing = false;
       refreshFailure = '';
       final anyLive = fresh.any((q) => q.ok && q.hasWindows && !q.stale);
       failStreak = anyLive ? 0 : failStreak + 1;
@@ -2635,6 +2668,7 @@ Future<void> _runTop(
           : 'refresh failed - showing last known';
       data = retainSnapshotAfterRefreshFailure(data, note: note);
       loading = false;
+      refreshing = false;
       refreshFailure = note;
       failStreak += 1;
       draw();
@@ -2724,6 +2758,8 @@ Future<void> _runTop(
       if (b == 113 || b == 81 || b == 3) return stop(); // q, Q, Ctrl-C
       if (b == 114 || b == 82) {
         copied = '';
+        refreshing = true;
+        draw();
         unawaited(reloader.refreshNow()); // r, R: coalesced refresh now
       } else if (b == 115 || b == 83) {
         copied = '';
@@ -3202,7 +3238,7 @@ void _printHelp([String? command]) {
         '  running; LM Studio needs its local server started (lms server start).'),
   );
   _helpLine(
-    style.dim('  Agents: see AGENTS.md. MCP server: quotabot mcp.'),
+    style.dim('  Agents: see docs/AGENT-GUIDE.md. MCP server: quotabot mcp.'),
   );
 }
 
@@ -3328,7 +3364,7 @@ void _printSuggestHelp() {
   _helpLine('');
   _helpLine(head('SHARED OPTIONS'));
   _helpLine(
-    '  --json --profile=NAME --exclude=A,B --color --no-color',
+    '  --json --fresh --verbose --profile=NAME --exclude=A,B --color --no-color',
   );
   _helpLine(
     '  --mock-provider=NAME --state=STATE   deterministic simulation',
@@ -3399,7 +3435,7 @@ void _printModelsHelp() {
   _helpLine('');
   _helpLine(head('SHARED OPTIONS'));
   _helpLine(
-    '  --json --profile=NAME --exclude=A,B --color --no-color',
+    '  --json --fresh --verbose --profile=NAME --exclude=A,B --color --no-color',
   );
   _helpLine(
     '  --mock-provider=NAME --state=STATE   deterministic simulation',
@@ -3580,33 +3616,44 @@ Future<void> _runWatch(
   }
 
   final quit = Completer<void>();
+  Timer? timer;
+  Future<void>? inFlight;
   final sigint = ProcessSignal.sigint.watch().listen((_) {
+    timer?.cancel();
     if (!quit.isCompleted) quit.complete();
   });
 
-  Timer? timer;
   late final Future<void> Function() loop;
-  loop = () async {
-    String? healthMessage;
-    try {
-      final result = await pass();
-      healthMessage = result.healthMessage;
-    } catch (_) {
-      healthMessage = health.recordPollFailed();
-    }
-    if (healthMessage != null) {
-      stderr.writeln(healthMessage);
-    }
-    final secs = nextRefreshSeconds(data, nowEpoch(),
-        failStreak: health.failStreak,
-        fixedIntervalSeconds: fixedInterval,
-        providersWithUsageCooldowns: providersWithMetadataUsageCooldowns());
-    timer = RefreshTimer.seconds(secs, loop);
+  loop = () {
+    if (quit.isCompleted) return Future<void>.value();
+    final run = () async {
+      String? healthMessage;
+      try {
+        final result = await pass();
+        healthMessage = result.healthMessage;
+      } catch (_) {
+        healthMessage = health.recordPollFailed();
+      }
+      if (healthMessage != null) {
+        stderr.writeln(healthMessage);
+      }
+      if (quit.isCompleted) return;
+      final secs = nextRefreshSeconds(data, nowEpoch(),
+          failStreak: health.failStreak,
+          fixedIntervalSeconds: fixedInterval,
+          providersWithUsageCooldowns: providersWithMetadataUsageCooldowns());
+      if (!quit.isCompleted) {
+        timer = RefreshTimer.seconds(secs, loop);
+      }
+    }();
+    inFlight = run;
+    return run;
   };
 
   await loop();
   await quit.future;
   timer?.cancel();
+  await inFlight;
   await sigint.cancel();
   client.close();
 }
@@ -4431,15 +4478,17 @@ void _printDoctor(
       detail,
       if (provenance.isNotEmpty) provenance,
     ].where((part) => part.isNotEmpty).join(' ');
+    final detailHang = 2 + nameWidth + 1 + _stateColumn('').length + 1;
     _humanLine(
       '  ${namePart.padRight(nameWidth)} ${_stateStyled(state)} $trail',
-      hang: 2 + nameWidth,
+      hang: detailHang,
     );
-    if (q.provider == 'claude') {
+    if (q.provider == 'claude' && q.ok && q.windows.isNotEmpty) {
       _humanLine(
         '  $indent ${_stateColumn('shared reads')} '
         '${ProviderReadGate.claudeUsageReuseWindowLabel()} window; '
         '--fresh requests new metadata, subject to provider backoff.',
+        hang: detailHang,
       );
     }
     // A redeemable off-cycle reset is the most actionable thing on a tight or
@@ -4511,7 +4560,7 @@ void _printDoctor(
     if (storageWarning != null) {
       _humanLine(
         '  $indent ${_stateColumn('')} '
-        '${style.yellow('! $storageWarning')} ',
+        '${style.yellow('! $storageWarning')}',
       );
       final notice = storageNoticesByIdentity[quotaIdentityKeyFor(q)]!;
       _humanLine(
@@ -4595,11 +4644,7 @@ void _printDoctor(
   // Surface a precisely named agreement score once enough forecasts have
   // resolved. A thin history prints nothing rather than a percentage it cannot
   // stand behind.
-  final calBuckets = <String, List<HeadroomBucket>>{};
-  for (final q in results.where((q) => !q.isLocal)) {
-    final b = _historyBuckets(q.provider);
-    if (b.isNotEmpty) calBuckets[q.provider] = b;
-  }
+  final calBuckets = _calibrationBucketsFor(results);
   final calHeadline = calibrationAcross(calBuckets, now).headline;
   if (calHeadline != null) {
     _humanLine(
@@ -4650,7 +4695,7 @@ void _printDoctor(
       : cacheDir().path;
   _humanLine('  Cache directory: $cachePath');
   try {
-    final ledger = File('${cacheDir().path}/leases.json');
+    final ledger = File('${leaseDir().path}/route_leases.json');
     final sz = ledger.existsSync() ? ledger.lengthSync() : 0;
     _humanLine(
         '  Local ledger:    ${sz > 0 ? '$sz bytes' : 'empty or missing'}');
@@ -5207,11 +5252,7 @@ Future<void> _runCalibration(
 ) async {
   final results = await _read(profile, excludedProviders);
   final now = nowEpoch();
-  final byProvider = <String, List<HeadroomBucket>>{};
-  for (final q in results.where((q) => !q.isLocal)) {
-    final b = _historyBuckets(q.provider);
-    if (b.isNotEmpty) byProvider[q.provider] = b;
-  }
+  final byProvider = _calibrationBucketsFor(results);
   final overall = calibrationAcross(byProvider, now);
   final tuning = tuneBurnLookback(byProvider, now);
   if (wantsJson) {

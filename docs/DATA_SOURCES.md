@@ -25,7 +25,7 @@ it is not a substitute for `source_class`. Current snapshots, routing
 candidates, model candidates, reports, checks, and verification records carry
 the normalized class. CLI and report surfaces use the concise labels in the
 first column, without stacking redundant `this machine`, `local`, or `manual`
-tags. The desktop uses the plain-language scope label `account-wide` for
+tags. The desktop uses the plain-language scope label `scope: whole account` for
 `authoritative_live`; it is the same provenance class, not a seventh value.
 
 The frozen `quotabot.v1` schema keeps `source_class` optional so snapshots from
@@ -721,8 +721,14 @@ fit or per-device activity. Separate GPU memory pools are never summed. The read
 30 seconds, has bounded output and deadlines, and fails soft. It does not load a
 model, reserve memory, execute inference, or measure throughput.
 
-For a cold model with an installed byte size, quotabot estimates required memory
-as the file size plus the larger of 25 percent or 512 MiB. Each observed memory
+For a cold model with an installed byte size and Ollama architecture KV
+metadata (`kv_bytes_per_token`) when a target context is supplied, quotabot
+estimates required memory as installed weights plus F16 KV cache at the
+requested context plus 64 MiB runtime overhead (`weights_and_kv_cache`,
+accounting for hybrid per-layer `head_count_kv` arrays and
+`sliding_window_pattern`). Without KV metadata or a context target, it falls
+back to the file size plus the larger of 25 percent or 512 MiB (`size_only`).
+Each observed memory
 pool retains a reserve of the larger of 10 percent, 2 GiB for system RAM, or 1
 GiB for GPU memory. `comfortable` means the estimate fits current availability
 after that reserve; `tight` means it fits total capacity after the reserve but

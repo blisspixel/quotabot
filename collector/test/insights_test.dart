@@ -119,6 +119,28 @@ void main() {
         () => jsonEncode(Insights.from([b], 7200).toJson()),
         returnsNormally,
       );
+
+      // A non-empty bucket missing min/max must still encode as finite JSON.
+      final partial = HeadroomBucket.fromJson({
+        's': 3600,
+        'n': 2,
+        'sum': 120,
+        'sq': 7200,
+      });
+      expect(partial.min.isFinite, isTrue);
+      expect(partial.max.isFinite, isTrue);
+      expect(() => jsonEncode(partial.toJson()), returnsNormally);
+
+      // Hours rounding across a 60m boundary formats as whole hours, not 1h60m.
+      final pace = computePace(
+        headroom: 20,
+        resetsAt: 1000 + 3600 * 10,
+        burnPerHour: 20 / 8.001, // early exhaust = 1.999h -> 2h
+        now: 1000,
+      );
+      expect(pace, isNotNull);
+      expect(pace!.verdict, isNot(contains('h60m')));
+      expect(pace.verdict, contains('~2h'));
     });
   });
 

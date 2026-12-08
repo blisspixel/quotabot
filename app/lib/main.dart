@@ -1410,15 +1410,25 @@ class _DashboardState extends State<Dashboard>
     _refreshTimer?.cancel();
     _windowMoveRevision++;
     _windowMovePersistTimer?.cancel();
+    _analyticsScheduler?.dispose();
+    await _singleInstance.dispose();
     await _persistPrefs();
     await Prefs.flush();
     await waitForDesktopCollectionBeforeExit(
       _collectionWorker?.close(),
       exitProcess: () => exit(0),
     );
-    await windowManager.setPreventClose(false);
-    await trayManager.destroy();
-    await windowManager.destroy();
+    try {
+      await windowManager.setPreventClose(false);
+    } catch (_) {}
+    try {
+      await trayManager.destroy();
+    } catch (_) {}
+    try {
+      await windowManager.destroy();
+    } catch (_) {
+      exit(0);
+    }
   }
 
   @override
@@ -1566,6 +1576,9 @@ class _DashboardState extends State<Dashboard>
   /// never starts an overlapping fallback collection in the UI isolate.
   Future<List<ProviderQuota>> _collectProviders() {
     if (widget.collector != null) return widget.collector!();
+    if (_collectionWorker?.hasExitedAfterFailure ?? false) {
+      _collectionWorker = null;
+    }
     return (_collectionWorker ??= DesktopCollectionWorker()).collect();
   }
 
@@ -2247,12 +2260,12 @@ class _DashboardState extends State<Dashboard>
       // and scrolls internally, so the chrome never changes between views.
       return Scaffold(
         backgroundColor: Colors.transparent,
-        body: Container(
+        body: Material(
+          color: chrome.scaffold,
           clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: chrome.scaffold,
+          shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: chrome.border),
+            side: BorderSide(color: chrome.border),
           ),
           child: Column(
             children: [
@@ -2322,12 +2335,13 @@ class _DashboardState extends State<Dashboard>
   }
 
   Widget _contentBox(AppChromeTheme chrome, Key? key) {
-    return Container(
+    return Material(
       key: key,
-      decoration: BoxDecoration(
-        color: chrome.scaffold,
+      color: chrome.scaffold,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: chrome.border),
+        side: BorderSide(color: chrome.border),
       ),
       child: _loading
           ? SizedBox(
@@ -2415,7 +2429,7 @@ class _DashboardState extends State<Dashboard>
         ? repairMessage
         : allProfileProvidersHidden
         ? 'All providers in ${profileLabel(_activeProfile)} are hidden. '
-              'Use the Providers menu to show one.'
+              'Open Settings > Providers to show one.'
         : 'No providers in ${profileLabel(_activeProfile)}';
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
@@ -2438,12 +2452,16 @@ class _DashboardState extends State<Dashboard>
               ),
             ),
             TextButton(
-              onPressed: _showProfileEditor,
+              onPressed: allProfileProvidersHidden
+                  ? _showSettings
+                  : _showProfileEditor,
               style: TextButton.styleFrom(
                 padding: const EdgeInsets.only(top: 4),
                 minimumSize: const Size(0, 30),
               ),
-              child: const Text('Edit profile'),
+              child: Text(
+                allProfileProvidersHidden ? 'Open Settings' : 'Edit profile',
+              ),
             ),
           ],
         ),
@@ -2754,58 +2772,63 @@ class _DashboardState extends State<Dashboard>
       excludeSemantics: true,
       child: Tooltip(
         message: routeDetail,
-        child: InkWell(
-          key: const ValueKey('compact-route-decision'),
-          focusNode: _routeExplanationFocusNode,
-          onTap: showExplanation,
-          borderRadius: radius,
-          child: Container(
-            constraints: BoxConstraints(
-              minHeight: 30,
-              maxWidth:
-                  maxWidth ??
-                  (iconOnly
-                      ? 28
-                      : providerName == null
-                      ? 100
-                      : largeText
-                      ? 360
-                      : 240),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            decoration: BoxDecoration(
-              color: tone.withValues(alpha: 0.10),
-              borderRadius: radius,
-              border: Border.all(color: tone.withValues(alpha: 0.55)),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  noRoute ? Icons.block_rounded : Icons.alt_route_rounded,
-                  size: 13,
-                  color: tone,
-                ),
-                if (!iconOnly) ...[
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      routeLine,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: AppType.small,
-                        fontWeight: FontWeight.w700,
-                        color: noRoute ? tone : fg,
-                      ),
+        child: Material(
+          color: tone.withValues(alpha: 0.10),
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: radius,
+            side: BorderSide(color: tone.withValues(alpha: 0.55)),
+          ),
+          child: InkWell(
+            key: const ValueKey('compact-route-decision'),
+            focusNode: _routeExplanationFocusNode,
+            onTap: showExplanation,
+            borderRadius: radius,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: 30,
+                maxWidth:
+                    maxWidth ??
+                    (iconOnly
+                        ? 28
+                        : providerName == null
+                        ? 100
+                        : largeText
+                        ? 360
+                        : 240),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      noRoute ? Icons.block_rounded : Icons.alt_route_rounded,
+                      size: 13,
+                      color: tone,
                     ),
-                  ),
-                ],
-                if (candidate != null && !iconOnly) ...[
-                  const SizedBox(width: 5),
-                  ProviderLogo(candidate.provider, size: 14, color: fg),
-                ],
-              ],
+                    if (!iconOnly) ...[
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          routeLine,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: AppType.small,
+                            fontWeight: FontWeight.w700,
+                            color: noRoute ? tone : fg,
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (candidate != null && !iconOnly) ...[
+                      const SizedBox(width: 5),
+                      ProviderLogo(candidate.provider, size: 14, color: fg),
+                    ],
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -3022,29 +3045,46 @@ class _DashboardState extends State<Dashboard>
               padding: const EdgeInsets.only(top: 2),
               child: Row(
                 children: [
-                  Icon(
-                    suggestion.recommended == null
-                        ? Icons.block_rounded
-                        : Icons.alt_route_rounded,
-                    size: 13,
-                    color: suggestion.recommended == null
-                        ? warning
-                        : chrome.accent,
-                  ),
-                  const SizedBox(width: 5),
                   Expanded(
                     child: Tooltip(
                       message: routeDetail,
-                      child: Text(
-                        routeLine,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: AppType.body,
-                          fontWeight: FontWeight.w600,
-                          color: suggestion.recommended == null
-                              ? warning
-                              : chrome.accent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: () =>
+                            _showRouteExplanation(suggestion, routeLine),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 28),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 2),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  suggestion.recommended == null
+                                      ? Icons.block_rounded
+                                      : Icons.alt_route_rounded,
+                                  size: 13,
+                                  color: suggestion.recommended == null
+                                      ? warning
+                                      : chrome.accent,
+                                ),
+                                const SizedBox(width: 5),
+                                Expanded(
+                                  child: Text(
+                                    routeLine,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: AppType.body,
+                                      fontWeight: FontWeight.w600,
+                                      color: suggestion.recommended == null
+                                          ? warning
+                                          : chrome.accent,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -3287,6 +3327,49 @@ class _DashboardState extends State<Dashboard>
                 title: 'Display',
                 icon: Icons.desktop_windows_outlined,
                 children: [
+                  DropdownButtonFormField<String>(
+                    key: ValueKey('settings-theme:${appThemeSpec.value}'),
+                    initialValue: normalizeAppTheme(appThemeSpec.value),
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Theme',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: appThemeSystem,
+                        child: Text('System'),
+                      ),
+                      const DropdownMenuItem(
+                        value: appThemeLight,
+                        child: Text('Light'),
+                      ),
+                      const DropdownMenuItem(
+                        value: appThemeDark,
+                        child: Text('Dark'),
+                      ),
+                      const DropdownMenuItem(
+                        value: appThemeHacker,
+                        child: Text('Green Screen'),
+                      ),
+                      for (final theme in installedUserThemes())
+                        if (theme.slug != appThemeLight &&
+                            theme.slug != appThemeDark &&
+                            theme.slug != appThemeHacker &&
+                            theme.slug != appThemeGreenScreen)
+                          DropdownMenuItem(
+                            value: theme.slug,
+                            child: Text(theme.name),
+                          ),
+                    ],
+                    onChanged: (value) {
+                      if (value == null) return;
+                      _setTheme(value);
+                      setDialogState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 10),
                   DropdownButtonFormField<ProviderSort>(
                     key: const ValueKey('settings-sort'),
                     initialValue: _sort,
@@ -3328,6 +3411,7 @@ class _DashboardState extends State<Dashboard>
                   const SizedBox(height: 4),
                   Wrap(
                     spacing: 6,
+                    runSpacing: 6,
                     children: [
                       _settingsChoice<TextSize>(
                         key: const ValueKey('settings-text-small'),
@@ -3387,6 +3471,7 @@ class _DashboardState extends State<Dashboard>
                   const SizedBox(height: 4),
                   Wrap(
                     spacing: 6,
+                    runSpacing: 6,
                     children: [
                       _settingsChoice<Cadence>(
                         key: const ValueKey('settings-cadence-smart'),
@@ -4104,6 +4189,33 @@ class _DashboardState extends State<Dashboard>
   void _setCadence(Cadence c) {
     setState(() => _cadence = c);
     _scheduleNext(); // apply the new cadence immediately
+    unawaited(_persistPrefs());
+  }
+
+  void _setTheme(String value) {
+    final normalized = normalizeAppTheme(value);
+    if (normalizeAppTheme(appThemeSpec.value) == normalized) return;
+    final updated = QuotaProfile(
+      name: _activeProfile.name,
+      providers: _activeProfile.providers,
+      accounts: _activeProfile.accounts,
+      hiddenProviders: _activeProfile.hiddenProviders,
+      routingPolicy: _activeProfile.routingPolicy,
+      preferenceOrder: _activeProfile.preferenceOrder,
+      theme: storedAppTheme(normalized),
+      sort: _activeProfile.sort,
+    );
+    setState(() {
+      _themeNotice = null;
+      _activeProfile = updated;
+      _upsertProfile(updated);
+    });
+    _assignAppThemeSpec(normalized);
+    if (widget._hostIntegration) {
+      try {
+        saveProfile(updated);
+      } catch (_) {}
+    }
     unawaited(_persistPrefs());
   }
 
@@ -4921,12 +5033,16 @@ class _DashboardState extends State<Dashboard>
           : hasSpecificTarget && live.isNotEmpty
           ? '$label connected, but the selected account is still unconfirmed'
           : '$label not live yet';
-      messenger.showSnackBar(SnackBar(content: Text(message)));
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(message)));
+      }
       return ok;
     } catch (_) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('Could not connect $label')),
-      );
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('Could not connect $label')),
+        );
+      }
       return false;
     }
   }
@@ -7060,7 +7176,8 @@ class _HeatmapPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_HeatmapPainter old) => old.grid != grid;
+  bool shouldRepaint(_HeatmapPainter old) =>
+      old.grid != grid || old.chrome != chrome;
 }
 
 /// Draws a headroom-over-time sparkline scaled to the widget, fixed to a 0..100
@@ -7103,7 +7220,7 @@ class _SparklinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SparklinePainter old) =>
-      old.values != values || old.color != color;
+      old.values != values || old.color != color || old.baseline != baseline;
 }
 
 /// A compact provider status is informative rather than actionable, but it

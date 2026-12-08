@@ -790,6 +790,20 @@ void main() {
         },
       });
       expect(mismatched!.kvBytesPerToken, isNull);
+
+      // Scalar head_count_kv with sliding_window_pattern (e.g. Gemma 3).
+      final scalarSwa = ollamaShowFromJson({
+        'capabilities': ['completion'],
+        'model_info': {
+          'gemma3.block_count': 30,
+          'gemma3.attention.head_count_kv': 4,
+          'gemma3.attention.sliding_window_pattern': swaPattern,
+          'gemma3.attention.key_length': 256,
+          'gemma3.attention.value_length': 256,
+        },
+      });
+      // 5 full-attention layers * 4 heads * (256 + 256) * 2 = 20,480 bytes/token
+      expect(scalarSwa!.kvBytesPerToken, 20480);
     });
   });
 }

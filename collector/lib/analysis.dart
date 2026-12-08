@@ -1488,11 +1488,12 @@ double riskAdjustedHeadroom(
   double z, {
   double? processSd,
 }) {
-  final b = (burn != null && burn > 0) ? burn : 0.0;
-  final risk = (z > 0 && burnSe != null && leadHours > 0)
-      ? z * _forecastSpread(burnSe, processSd, leadHours)
+  final lead = leadHours.isFinite && leadHours > 0 ? leadHours : 0.0;
+  final b = (burn != null && burn.isFinite && burn > 0) ? burn : 0.0;
+  final risk = (z.isFinite && z > 0 && burnSe != null && lead > 0)
+      ? z * _forecastSpread(burnSe, processSd, lead)
       : 0.0;
-  return (headroom - b * leadHours - risk).clamp(0.0, 100.0);
+  return (headroom - b * lead - risk).clamp(0.0, 100.0);
 }
 
 /// Confidence-weighted runway score for ranking metered subscriptions.
@@ -1543,7 +1544,7 @@ RoutingScoreBreakdown? routingScoreBreakdown({
   if (isLocal || effectiveHeadroom == null) return null;
   final effective = effectiveHeadroom.clamp(0.0, 100.0).toDouble();
   final rawHeadroom = (headroom ?? effectiveHeadroom).clamp(0.0, 100.0);
-  final burn = burnPerHour != null && burnPerHour > 0
+  final burn = burnPerHour != null && burnPerHour.isFinite && burnPerHour > 0
       ? burnPerHour
       : _burnFloorPercentPerHour;
   final runwayHours = effective / math.max(burn, _burnFloorPercentPerHour);
@@ -1551,7 +1552,9 @@ RoutingScoreBreakdown? routingScoreBreakdown({
   final waste = (projectedWastePercent ?? 0).clamp(0.0, 100.0).toDouble();
   final wasteFraction =
       rawHeadroom <= 0 ? 0.0 : (waste / rawHeadroom).clamp(0.0, 1.0).toDouble();
-  final wasteBoost = 1 + math.max(0.0, wasteWeight) * wasteFraction;
+  final safeWasteWeight =
+      wasteWeight.isFinite ? math.max(0.0, wasteWeight) : 0.0;
+  final wasteBoost = 1 + safeWasteWeight * wasteFraction;
   final penalty =
       costPenalty.isFinite ? costPenalty.clamp(0.0, 100.0).toDouble() : 0.0;
   final weight = costWeight.isFinite
@@ -2069,6 +2072,7 @@ RouteSuggestion suggestRoute(
   final orderedLocals = useQuotaStretch
       ? (List<RouteCandidate>.of(locals)
         ..sort((a, b) {
+          if (a.available != b.available) return a.available ? -1 : 1;
           final readiness = (a.localReadiness == 'loaded' ? 0 : 1)
               .compareTo(b.localReadiness == 'loaded' ? 0 : 1);
           if (readiness != 0) return readiness;

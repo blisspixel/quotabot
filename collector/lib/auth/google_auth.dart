@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import '../http_client.dart';
 import 'oauth_http.dart';
 import 'oauth_util.dart';
 import 'provider_disconnect.dart';
@@ -182,15 +183,24 @@ class GoogleAuth {
     try {
       final url = Uri.parse(_userinfoEndpoint);
       final headers = {'Authorization': 'Bearer $accessToken'};
-      final client = _client;
-      final request = client == null
-          ? http.get(url, headers: headers)
-          : client.get(url, headers: headers);
-      final resp = await request.timeout(const Duration(seconds: 15));
-      if (resp.statusCode != 200) return null;
-      final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
-      final email = decoded['email'];
-      return email is String && email.isNotEmpty ? email : null;
+      final ownsClient = _client == null;
+      final client = _client ?? http.Client();
+      try {
+        final resp = await sendMetadataRequest(
+          client,
+          url,
+          headers: headers,
+          followRedirects: false,
+          maxResponseBytes: 64 * 1024,
+          timeout: const Duration(seconds: 15),
+        );
+        if (resp.statusCode != 200) return null;
+        final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+        final email = decoded['email'];
+        return email is String && email.isNotEmpty ? email : null;
+      } finally {
+        if (ownsClient) client.close();
+      }
     } catch (_) {
       return null;
     }

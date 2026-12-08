@@ -337,23 +337,7 @@ ClaudeStatusIngest _deleteProjection() {
 
 void _writeProjection(ClaudeStatusProjection projection) {
   final file = claudeStatusProjectionFile(create: true);
-  final parent = file.parent;
-  restrictOwnerOnlyDirectory(parent);
-  final tmp = File('${file.path}.$pid.tmp');
-  tmp.createSync(recursive: true);
-  restrictOwnerOnlyFile(tmp);
-  try {
-    tmp.writeAsStringSync(_encodeStored(projection), flush: true);
-    tmp.renameSync(file.path);
-  } catch (_) {
-    if (tmp.existsSync()) {
-      try {
-        tmp.deleteSync();
-      } catch (_) {}
-    }
-    rethrow;
-  }
-  restrictOwnerOnlyFile(file);
+  writeAtomicOwnerOnlyString(file, _encodeStored(projection));
 }
 
 String _encodeStored(ClaudeStatusProjection projection) =>

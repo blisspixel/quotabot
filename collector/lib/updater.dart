@@ -449,9 +449,25 @@ InstallerInvocation packagedInstallerInvocation({
   final lib = Directory(
     '${bundleRoot.path}${Platform.pathSeparator}lib',
   );
-  final childEnvironment = Map<String, String>.from(environment)
-    ..['QUOTABOT_REPO'] = quotabotReleaseRepository
-    ..['QUOTABOT_VERSION'] = targetTag;
+  final childEnvironment = Map<String, String>.from(environment);
+  if (operatingSystem == 'windows') {
+    childEnvironment.removeWhere((key, _) {
+      final lower = key.toLowerCase();
+      return lower == 'quotabot_repo' ||
+          lower == 'quotabot_version' ||
+          lower == 'psmodulepath';
+    });
+  }
+  childEnvironment['QUOTABOT_REPO'] = quotabotReleaseRepository;
+  childEnvironment['QUOTABOT_VERSION'] = targetTag;
+
+  String? envInsensitive(String name) {
+    final targetLower = name.toLowerCase();
+    for (final entry in environment.entries) {
+      if (entry.key.toLowerCase() == targetLower) return entry.value;
+    }
+    return null;
+  }
 
   if (operatingSystem == 'windows') {
     final installer = File(
@@ -462,7 +478,7 @@ InstallerInvocation packagedInstallerInvocation({
         'the packaged Windows updater is missing; reinstall quotabot once with the official installer',
       );
     }
-    final systemRoot = environment['SystemRoot'] ?? environment['SYSTEMROOT'];
+    final systemRoot = envInsensitive('SystemRoot');
     if (systemRoot == null || systemRoot.trim().isEmpty) {
       throw const QuotabotUpdateException(
           'Windows PowerShell could not be located');
@@ -476,14 +492,14 @@ InstallerInvocation packagedInstallerInvocation({
       throw const QuotabotUpdateException(
           'Windows PowerShell could not be located');
     }
-    final localAppData = environment['LOCALAPPDATA'];
+    final localAppData = envInsensitive('LOCALAPPDATA');
     if (localAppData == null || localAppData.trim().isEmpty) {
       throw const QuotabotUpdateException('LOCALAPPDATA is unavailable');
     }
     childEnvironment['PSModulePath'] = windowsPowerShell51ModulePath(
       systemRoot: systemRoot,
-      userProfile: environment['USERPROFILE'],
-      programFiles: environment['ProgramFiles'],
+      userProfile: envInsensitive('USERPROFILE'),
+      programFiles: envInsensitive('ProgramFiles'),
     );
     return InstallerInvocation(
       executable: powershell.path,

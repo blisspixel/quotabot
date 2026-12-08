@@ -709,11 +709,11 @@ void main() {
     await tester.pumpAndSettle();
 
     const message =
-        'All providers in Default are hidden. Use the Providers menu to show one.';
+        'All providers in Default are hidden. Open Settings > Providers to show one.';
     expect(find.text(message), findsOneWidget);
     expect(find.bySemanticsLabel(message), findsOneWidget);
     expect(find.textContaining('No providers in'), findsNothing);
-    expect(find.text('Edit profile'), findsOneWidget);
+    expect(find.text('Open Settings'), findsOneWidget);
   });
 
   testWidgets('desktop routing applies model capability budget gates', (

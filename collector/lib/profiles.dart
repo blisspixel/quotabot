@@ -201,14 +201,9 @@ void saveProfile(QuotaProfile profile, {Directory? dir}) {
   );
   final file = profileFile(normalized, dir: dir);
   // Profile JSON carries account emails and hidden provider/account targets,
-  // so it is owner-only like every other local metadata file: lock the tmp
-  // before the secret lands, then re-lock the final file after the rename.
-  final tmp = File('${file.path}.$pid.tmp');
-  if (!tmp.existsSync()) tmp.createSync(recursive: true);
-  restrictOwnerOnlyFile(tmp);
-  tmp.writeAsStringSync(jsonEncode(safe.toJson()));
-  tmp.renameSync(file.path);
-  restrictOwnerOnlyFile(file);
+  // so it is owner-only like every other local metadata file: create an
+  // exclusive temp file, lock it before writing, then atomically rename.
+  writeAtomicOwnerOnlyString(file, jsonEncode(safe.toJson()));
 }
 
 void deleteProfile(String name, {Directory? dir}) {
@@ -230,9 +225,10 @@ QuotaProfile? loadProfile(String name, {Directory? dir}) {
       normalized == defaultProfileName ? QuotaProfile.defaultProfile() : null;
   try {
     final f = profileFile(normalized, dir: dir, create: false);
-    if (!f.existsSync() || f.lengthSync() > _maxProfileBytes) return fallback;
+    final raw = readBoundedLocalFile(f, maxBytes: _maxProfileBytes);
+    if (raw == null) return fallback;
     return QuotaProfile.fromJson(
-      jsonDecode(f.readAsStringSync()) as Map<String, dynamic>,
+      jsonDecode(raw) as Map<String, dynamic>,
     );
   } catch (_) {
     return fallback;
@@ -256,12 +252,13 @@ List<QuotaProfile> listProfiles({Directory? dir}) {
     return [QuotaProfile.defaultProfile()];
   }
   try {
-    for (final entry in root.listSync()) {
+    for (final entry in root.listSync(followLinks: false)) {
       if (entry is! File || !entry.path.endsWith('.json')) continue;
-      if (entry.lengthSync() > _maxProfileBytes) continue;
+      final raw = readBoundedLocalFile(entry, maxBytes: _maxProfileBytes);
+      if (raw == null) continue;
       try {
         final profile = QuotaProfile.fromJson(
-          jsonDecode(entry.readAsStringSync()) as Map<String, dynamic>,
+          jsonDecode(raw) as Map<String, dynamic>,
         );
         if (seen.add(profile.name)) out.add(profile);
       } catch (_) {}
@@ -478,10 +475,9 @@ const _maxDesktopPrefsBytes = 64 * 1024;
 Set<String> loadDesktopPrefsHiddenTargets() {
   try {
     final file = File('${quotabotDir('app', create: false).path}/prefs.json');
-    if (!file.existsSync() || file.lengthSync() > _maxDesktopPrefsBytes) {
-      return {};
-    }
-    final decoded = jsonDecode(file.readAsStringSync());
+    final raw = readBoundedLocalFile(file, maxBytes: _maxDesktopPrefsBytes);
+    if (raw == null) return {};
+    final decoded = jsonDecode(raw);
     if (decoded is! Map) return {};
     return _hiddenSet(_stringSet(decoded['hidden']));
   } catch (_) {
@@ -492,21 +488,15 @@ Set<String> loadDesktopPrefsHiddenTargets() {
 void saveDesktopPrefsHiddenTargets(Set<String> hidden) {
   try {
     final file = File('${quotabotDir('app', create: false).path}/prefs.json');
-    if (!file.existsSync() || file.lengthSync() > _maxDesktopPrefsBytes) {
-      return;
-    }
-    final decoded = jsonDecode(file.readAsStringSync());
+    final raw = readBoundedLocalFile(file, maxBytes: _maxDesktopPrefsBytes);
+    if (raw == null) return;
+    final decoded = jsonDecode(raw);
     if (decoded is! Map) return;
     final map = Map<String, dynamic>.from(decoded);
     map['hidden'] = _sorted(_hiddenSet(hidden));
     final encoded = jsonEncode(map);
     if (encoded.length > _maxDesktopPrefsBytes) return;
-    final tmp = File('${file.path}.$pid.tmp');
-    if (!tmp.existsSync()) tmp.createSync(recursive: true);
-    restrictOwnerOnlyFile(tmp);
-    tmp.writeAsStringSync(encoded);
-    tmp.renameSync(file.path);
-    restrictOwnerOnlyFile(file);
+    writeAtomicOwnerOnlyString(file, encoded);
   } catch (_) {}
 }
 

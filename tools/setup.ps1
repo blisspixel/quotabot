@@ -621,11 +621,13 @@ function Start-QuotabotAfterSetup {
     return
   }
   Write-Step 'Opening quotabot top'
-  $target = $CliExecutable
-  Start-Process -FilePath 'powershell.exe' -ArgumentList @(
+  $sysRoot = if ($env:SystemRoot -and $env:SystemRoot -match '^[A-Za-z]:[\\/]') { $env:SystemRoot } else { 'C:\Windows' }
+  $psExe = Join-Path $sysRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  $encodedTarget = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($CliExecutable))
+  Start-Process -FilePath $psExe -ArgumentList @(
     '-NoExit',
     '-Command',
-    "& '$target' top"
+    "& ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$encodedTarget'))) top"
   ) | Out-Null
   Write-Ok 'Opened quotabot top in a new window'
 }

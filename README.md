@@ -82,7 +82,7 @@ quotabot suggest
 commands. `suggest` ranks usable accounts and supplies a local fallback when one
 is available. Run `quotabot update` to stay current. See the
 [setup guide](docs/SETUP.md) for inspect-before-run installation, login,
-cross-process capture sharing, updates, rollback, and uninstall.
+multi-machine setup, updates, rollback, and uninstall.
 
 ## Core commands
 

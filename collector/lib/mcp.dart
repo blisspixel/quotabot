@@ -2416,7 +2416,9 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     annotations: _localMaintenance,
     callback: (args, extra) async {
       final n = now();
-      final maxAge = (args['max_age_seconds'] as num?)?.toInt() ?? 300;
+      final rawMaxAge = args['max_age_seconds'];
+      final maxAge =
+          rawMaxAge is num && rawMaxAge.isFinite ? rawMaxAge.toInt() : 300;
       final boundedMaxAge = maxAge.clamp(0, 86400).toInt();
       final costPolicy = _routingCostPolicy(args);
       final routeRequirements = _routeRequirementsFromArgs(args);

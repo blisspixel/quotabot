@@ -5,6 +5,9 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 
+import '../models.dart';
+import '../util.dart';
+
 /// PKCE verifier/challenge pair (RFC 7636, S256).
 typedef Pkce = ({String verifier, String challenge});
 
@@ -47,11 +50,21 @@ Future<int> freePort() async {
 
 /// Opens [url] in the user's default browser (best effort).
 Future<void> openInBrowser(String url) async {
+  final uri = Uri.tryParse(url);
+  if (uri == null ||
+      !uri.isScheme('https') ||
+      uri.host.isEmpty ||
+      stripTerminalControl(url) != url) {
+    return;
+  }
   try {
     if (Platform.isWindows) {
-      // Use rundll32 to avoid cmd.exe parsing issues with & and other chars in OAuth URLs.
-      // This is more reliable than `start` for long query strings.
-      await Process.run('rundll32', ['url.dll,FileProtocolHandler', url]);
+      // Use System32 rundll32 to avoid cmd.exe parsing issues with & and other
+      // chars in OAuth URLs, and avoid Windows CWD executable hijacking.
+      await Process.run(
+        resolveWindowsSystemExecutable(r'System32\rundll32.exe'),
+        ['url.dll,FileProtocolHandler', url],
+      );
     } else if (Platform.isMacOS) {
       await Process.run('open', [url]);
     } else {
@@ -178,7 +191,13 @@ Future<LoopbackCodeCapture> startLoopbackCodeCapture({
             'You can close this tab.</body></html>');
       await req.response.close();
       if (!completer.isCompleted) {
-        completer.completeError(StateError('authorization failed: $error'));
+        final safeError = stripTerminalControl(error).trim();
+        final boundedError = safeError.length <= 120
+            ? safeError
+            : '${safeError.substring(0, 120)}...';
+        completer.completeError(
+          StateError('authorization failed: $boundedError'),
+        );
       }
       return;
     }

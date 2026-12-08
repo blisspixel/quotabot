@@ -593,23 +593,11 @@ T _withEvidenceLock<T>(
 /// app and the CLI can run at once) never sees a half-written file, and two
 /// concurrent writers do not share one temp path.
 void _atomicWrite(File f, String contents) {
-  restrictOwnerOnlyDirectory(f.parent);
-  final tmp = File('${f.path}.$pid.tmp');
-  if (!tmp.existsSync()) tmp.createSync(recursive: true);
-  restrictOwnerOnlyFile(tmp);
-  tmp.writeAsStringSync(contents);
-  tmp.renameSync(f.path);
-  restrictOwnerOnlyFile(f);
+  writeAtomicOwnerOnlyString(f, contents);
 }
 
 void _atomicWriteBytes(File f, List<int> contents) {
-  restrictOwnerOnlyDirectory(f.parent);
-  final tmp = File('${f.path}.$pid.tmp');
-  if (!tmp.existsSync()) tmp.createSync(recursive: true);
-  restrictOwnerOnlyFile(tmp);
-  tmp.writeAsBytesSync(contents, flush: true);
-  tmp.renameSync(f.path);
-  restrictOwnerOnlyFile(f);
+  writeAtomicOwnerOnlyBytes(f, contents);
 }
 
 /// Deletes leftover atomic-write temp files (e.g. from a process killed between
@@ -620,7 +608,7 @@ void sweepStaleTempFiles() {
     final dir = cacheDir();
     if (!dir.existsSync()) return;
     final cutoff = DateTime.now().subtract(const Duration(minutes: 5));
-    for (final e in dir.listSync()) {
+    for (final e in dir.listSync(followLinks: false)) {
       if (e is File &&
           e.path.endsWith('.tmp') &&
           e.statSync().modified.isBefore(cutoff)) {
@@ -4166,28 +4154,27 @@ T? _tryWithAnalyticsDigestLock<T>(
   String accountDigest,
   T Function() run,
 ) {
-  RandomAccessFile? lock;
-  var locked = false;
+  InterprocessFileGuard? guard;
   try {
     final lockFile = _analyticsDigestLockFile(provider, accountDigest);
     if (_analyticsDigestLockPathIsUnsafe(lockFile)) return null;
     restrictOwnerOnlyDirectory(lockFile.parent);
     if (!lockFile.existsSync()) lockFile.createSync(recursive: true);
     restrictOwnerOnlyFile(lockFile);
-    lock = lockFile.openSync(mode: FileMode.write);
-    lock.lockSync(FileLock.exclusive);
-    locked = true;
+    if (_analyticsDigestLockPathIsUnsafe(lockFile)) return null;
+    guard = acquireInterprocessFileGuardSync(
+      lockFile,
+      hardenClaim: restrictOwnerOnlyFile,
+      acquisitionTimeout: const Duration(milliseconds: 500),
+      reclaimSameProcessClaims: false,
+    );
+    if (_analyticsDigestLockPathIsUnsafe(lockFile)) return null;
     return run();
   } catch (_) {
     return null;
   } finally {
-    if (locked) {
-      try {
-        lock?.unlockSync();
-      } catch (_) {}
-    }
     try {
-      lock?.closeSync();
+      guard?.release();
     } catch (_) {}
   }
 }
@@ -4746,12 +4733,20 @@ void recordHeadroomSample(
       final start = bucketStart(now);
       final cutoff = now - kRetentionDays * 86400;
       buckets.removeWhere((b) => b.start < cutoff);
-      var current = buckets.isNotEmpty && buckets.last.start == start
-          ? buckets.last
-          : null;
+      HeadroomBucket? current;
+      for (var i = buckets.length - 1; i >= 0; i--) {
+        if (buckets[i].start == start) {
+          current = buckets[i];
+          break;
+        }
+      }
       if (current == null) {
         current = HeadroomBucket(start: start);
         buckets.add(current);
+        if (buckets.length >= 2 &&
+            buckets[buckets.length - 2].start > current.start) {
+          buckets.sort((a, b) => a.start.compareTo(b.start));
+        }
       }
       current.add(headroom);
       _atomicWrite(
@@ -5021,15 +5016,17 @@ List<ProviderQuota> _loadHistoryFile(
     // Last 48 raw checks: enough for a readable sparkline and a stable average.
     for (final line in lines.reversed.take(48)) {
       if (line.trim().isEmpty) continue;
-      final content = jsonDecode(line) as Map<String, dynamic>;
-      final quota = _persistedQuotaFromJson(content);
-      if (quota.provider == provider &&
-          (exactAccount == null || quota.account == exactAccount) &&
-          _isRegisteredCacheEvidence(quota) &&
-          quota.asOf <= observedAt + kQuotaEvidenceClockSkewSeconds &&
-          isTrustedQuotaEvidenceAtCapture(quota)) {
-        results.add(quota);
-      }
+      try {
+        final content = jsonDecode(line) as Map<String, dynamic>;
+        final quota = _persistedQuotaFromJson(content);
+        if (quota.provider == provider &&
+            (exactAccount == null || quota.account == exactAccount) &&
+            _isRegisteredCacheEvidence(quota) &&
+            quota.asOf <= observedAt + kQuotaEvidenceClockSkewSeconds &&
+            isTrustedQuotaEvidenceAtCapture(quota)) {
+          results.add(quota);
+        }
+      } catch (_) {}
     }
   } catch (_) {}
   return results.reversed.toList();

@@ -2817,6 +2817,9 @@ void main() {
         isNull,
       );
       expect(grpcWebTrailerStatus(Uint8List.fromList(data)), isNull);
+      // Standard gRPC-web Trailers-Only error response (no preceding DATA frame).
+      expect(grpcWebTrailerStatus(Uint8List.fromList(denied)), 16);
+      expect(grpcWebTrailerStatus(Uint8List.fromList(exhausted)), 8);
     });
 
     test('grokWindow parses percent and nearest future reset', () {

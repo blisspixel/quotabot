@@ -100,8 +100,10 @@ def load_display(state_dir: Path) -> dict[str, object] | None:
     if path.is_symlink() or not path.is_file():
         return None
     try:
+        if path.stat().st_size > MAX_BYTES:
+            return None
         payload = path.read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeError):
         return None
     if len(payload.encode("utf-8")) > MAX_BYTES:
         return None
@@ -138,7 +140,7 @@ def refresh(
         return RefreshResult(failed, (), False)
     previous = load_display(state_dir)
     lock_path = state_dir / LOCK_NAME
-    lock = _acquire_lock(lock_path, stale_after=timeout_seconds + 5)
+    lock = _acquire_lock(lock_path, stale_after=(timeout_seconds * 2) + 15)
     if lock is None:
         failed = display.preserve_failure(
             previous,
@@ -146,8 +148,7 @@ def refresh(
             now=moment,
             home=home_path,
         )
-        wrote = _write_display(state_dir, failed)
-        return RefreshResult(failed, (), wrote)
+        return RefreshResult(failed, (), False)
     try:
         return _refresh_locked(
             state_dir=state_dir,
@@ -352,8 +353,15 @@ def _which(name: str) -> Path | None:
     for raw in os.environ.get("PATH", "").split(os.pathsep):
         if not raw:
             continue
-        candidate = Path(raw) / name
-        if candidate.is_file() and not candidate.is_symlink():
+        directory = Path(raw)
+        if not directory.is_absolute():
+            continue
+        candidate = directory / name
+        if (
+            candidate.is_file()
+            and not candidate.is_symlink()
+            and (os.name == "nt" or os.access(candidate, os.X_OK))
+        ):
             return candidate
     return None
 
@@ -400,16 +408,46 @@ def _alias_key(state_dir: Path) -> bytes:
 
 def _write_display(state_dir: Path, record: Mapping[str, object]) -> bool:
     path = display_path(state_dir)
-    temporary = path.with_name(f"{DISPLAY_NAME}.tmp")
-    if path.is_symlink() or temporary.is_symlink():
+    if path.is_symlink():
         return False
     payload = _dump(record)
-    if len(payload.encode("utf-8")) > MAX_BYTES:
+    encoded = payload.encode("utf-8")
+    if len(encoded) > MAX_BYTES:
         return False
+    temporary: Path | None = None
+    fd: int | None = None
     try:
-        temporary.write_text(payload, encoding="utf-8", newline="\n")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+        for attempt in range(8):
+            candidate = path.with_name(
+                f"{DISPLAY_NAME}.{os.getpid()}.{time.monotonic_ns()}.{attempt}.tmp"
+            )
+            try:
+                fd = os.open(candidate, flags, 0o600)
+                temporary = candidate
+                break
+            except FileExistsError:
+                if attempt == 7:
+                    return False
+        if fd is None or temporary is None:
+            return False
+        with os.fdopen(fd, "wb") as handle:
+            fd = None
+            handle.write(encoded)
+            handle.flush()
         os.replace(temporary, path)
     except OSError:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if temporary is not None:
+            try:
+                if temporary.exists() and not temporary.is_symlink():
+                    temporary.unlink()
+            except OSError:
+                pass
         return False
     return True
 

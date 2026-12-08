@@ -16,8 +16,8 @@ Future<http.Response> sendMetadataRequest(
   String method = 'GET',
   Map<String, String> headers = const {},
   String? body,
-  bool followRedirects = true,
-  int? maxResponseBytes,
+  bool followRedirects = false,
+  int? maxResponseBytes = 2 * 1024 * 1024,
   required Duration timeout,
 }) async {
   if (timeout.inMicroseconds <= 0) {

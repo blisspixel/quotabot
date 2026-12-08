@@ -589,7 +589,8 @@ try {
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
 $userPaths = @($userPath -split ';' | Where-Object { $_ })
 if ($userPaths -notcontains $installDir) {
-    [Environment]::SetEnvironmentVariable("Path", "$userPath;$installDir", "User")
+    $newPath = if ($userPaths.Count -gt 0) { ($userPaths + $installDir) -join ';' } else { $installDir }
+    [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
     Write-Host ""
     Write-Host "Added $installDir to your user PATH."
     Write-Host "Restart your terminal (or run the following) for the change to take effect:"

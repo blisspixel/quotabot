@@ -209,8 +209,7 @@ class _ProfileEditorDialogState extends State<ProfileEditorDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final muted = dark ? const Color(0xFF8A91A0) : const Color(0xFF6B7280);
+    final muted = AppChromeTheme.of(context).muted;
     return AlertDialog(
       title: const Text('Profiles'),
       content: ConstrainedBox(
@@ -323,7 +322,7 @@ class _ProfileEditorDialogState extends State<ProfileEditorDialog> {
                   ),
                   const DropdownMenuItem(
                     value: appThemeHacker,
-                    child: Text('Hacker'),
+                    child: Text('Green Screen'),
                   ),
                   for (final theme in widget.extraThemes)
                     if (theme.slug != appThemeLight &&

@@ -1,7 +1,7 @@
 # Using quotabot
 
 The widget, the CLI, and the machine interfaces in one place. For first-time
-setup see [SETUP.md](SETUP.md); for agent integration see [../AGENTS.md](../AGENTS.md).
+setup see [SETUP.md](SETUP.md); for agent integration see [AGENT-GUIDE.md](AGENT-GUIDE.md).
 
 ## Reported activity (0.11.21)
 
@@ -121,8 +121,9 @@ other concrete-model policies retain their existing ordering.
   that keeps pushing back backs the schedule off further each cycle - twenty
   minutes, then forty, then ninety - honoring any Retry-After, so quotabot stops
   checking a provider that is not ready. A request timeout reads as "provider
-  slow - retrying", HTTP 429 reads as "rate limited - retrying", and HTTP 5xx
-  reads as "provider error - retrying". Temporary provider pushback does not
+  slow" (recovery note: "quota check delayed"), HTTP 429 reads as "rate limited"
+  ("quota check rate limited"), and HTTP 5xx reads as "provider error" ("quota
+  service error"). Temporary provider pushback does not
   offer a reconnect action; HTTP 401 and 403 keep that repair path.
 - **First run:** The provider dialog records completion when the user finishes
   it, and that choice of providers is saved. "Skip for now", and closing the
@@ -148,10 +149,11 @@ other concrete-model policies retain their existing ordering.
   live read, provider drift, and the last-known label on the bar. Expanding a
   card reveals the full provenance line: live, cached, or provider-drift state,
   normalized source class, spend class, and capture age, so the number is not
-  separated from where it came from. The desktop source labels are `account-wide`,
-  `this-machine fallback`, `passive local`, `local runtime`, `status only`, and
-  `manual`; `account-wide` is its plain-language rendering of the
-  `authoritative_live` wire class. Drift adds a visible, screen-reader-announced
+  separated from where it came from. The desktop source labels are
+  `scope: whole account`, `this-machine fallback`, `passive local`,
+  `local runtime`, `status only`, and `manual`; `scope: whole account` is its
+  plain-language rendering of the `authoritative_live` wire class. Drift adds a
+  visible, screen-reader-announced
   warning and suppresses forecasts from stale evidence.
 - **Forecast:** expanding a card shows a plain-language line on the binding
   window when a provider is visibly burning ("about an hour of usage left", or
@@ -355,19 +357,25 @@ rejects `--json`.
 | `claude-status` | Project a Claude Code status-line payload from stdin into a local file. `--show` prints the stored file. |
 | `update` | Check or install the newest checksum-verified release for the selected channel. |
 | `top`                  | Live dashboard that redraws in place (q quit, r now, s sort, m models). |
+| `watch`                | Stream threshold and projected-waste alerts (`--once`, `--json`, `--webhook`). |
 | `models`               | Catalogued models ordered by routability, with explicit availability and caps. |
 | `calibration`          | Forecast reliability from recorded history.          |
-| `manual`               | List, set, or remove self-reported quota entries.     |
+| `manual`               | List, set, or remove self-reported quota entries (`--plan` optional). |
 | `check <provider>`     | Collect and check one provider; optional exact `--account`. |
-| `suggest`              | Which subscription to use next, ranked.               |
-| `stats [provider]`     | 90-day analytics: distribution, best windows, pace.   |
+| `suggest`              | Which subscription to use next, ranked (`--tuned-burn`, `--cost-weight`, `--risk`). |
+| `stats [provider]`     | 90-day analytics: distribution, best windows, pace (`--tier-plan`, `--tier-risk`). |
 | `report`               | Weekly quota-health markdown export, or JSON with `--json`. |
+| `activity`             | Reported local token activity (`--codex-account` for provider-date Codex usage). |
+| `omarchy-accounts`     | Inspect saved Omarchy multi-account windows on Linux. |
+| `hide` / `unhide` / `hidden` | Hide or restore providers/accounts on the default profile. |
+| `theme`                | List, apply, or install local user themes. |
+| `mcp`                  | Run the built-in MCP server (`quotabot mcp`, `--http`, `--full-schemas`). |
 | `verify`               | Honesty checks over one read; `--require-live` also gates adapter health. |
 | `explain`              | Dry-run manifest of local reads and network hosts.    |
 | `json`                 | Full snapshot as `quotabot.v1` JSON.                  |
 | `login <provider>`     | Connect claude, codex, grok, or antigravity for refreshable reads. |
 | `logout <provider>`    | Disconnect in quotabot without changing host credentials. |
-| `help`, `version`      | `help` and `<command> --help` print that command's options. `version` prints the CLI version. Unknown version flags are a usage error. |
+| `help`, `version`      | `help` and `<command> --help` print that command's options (`--verbose`, `--version` also supported). Unknown version flags are a usage error. |
 
 Color follows the terminal (honors `NO_COLOR`, `CLICOLOR`, `--color/--no-color`).
 Human `doctor` rows include a compact provenance tag with read state, spend
@@ -766,7 +774,7 @@ trusted window resets. If the app first sees that window inside the 15-minute
 lead, it delivers the reminder immediately. A "Reset available" notification
 appears the moment a provider offers a redeemable off-cycle reset (Codex reset
 credits today), edge-triggered so it fires once and re-arms only after the reset
-is gone. The same reset shows as a prominent green "N resets available ...
+is gone. The same reset shows as a prominent green "N banked reset(s) available ...
 redeem now" line in `doctor` and `top` and a green banner on the desktop card.
 These reset notifications are local only, never sent to the webhook.
 
@@ -878,9 +886,14 @@ Concrete model suggestions prefer loaded
 local models before installed-but-cold local models when both meet the requested
 profile. Cold on-device models then rank by passive `hardware_fit`:
 `comfortable`, `tight`, `unknown`, then `constrained`. The human provenance tag
-shows that state, while JSON includes the estimated bytes, chosen RAM or GPU
-pool, current and total capacity, and observation time. The estimate adds a
-conservative runtime reserve to installed size. It never loads a model or runs a
+shows that state (plus estimated memory and target context when KV-cache fit is
+active), while JSON includes `hardware_fit_estimate_basis`
+(`weights_and_kv_cache` or `size_only`), `hardware_fit_context_tokens`,
+estimated bytes, chosen RAM or GPU pool, current and total capacity, and
+observation time. When Ollama architecture KV metadata and a context target are
+present, the estimate sums installed weights, F16 KV cache at the target
+context, and 64 MiB runtime overhead; otherwise it adds a conservative runtime
+reserve to installed size. It never loads a model or runs a
 performance probe, never turns a reachable model unavailable, and may be
 conservative when a runtime can split a model across RAM and VRAM.
 
@@ -1085,7 +1098,8 @@ logs expose counts and status without publishing account-scoped model ids.
 recorded history and reports a Brier score, expected calibration error, and a
 reliability diagram. Its calibration-agreement percentage is `1 - ECE`, not the
 fraction of individual forecasts that were right, and the text headline waits
-for 40 resolved forecasts. JSON retains provisional scores with exact sample
+for 40 resolved forecasts, at least 5 exhaustion events, and positive Brier
+skill over the base rate. JSON retains provisional scores with exact sample
 counts. Burn-lookback self-tuning fits on earlier history, leaves a forecast
 horizon gap, and must improve on a later 25 percent holdout before it is accepted.
 
@@ -1131,8 +1145,9 @@ models fail closed when no safe route exists.
 `quotabot suggest --risk=Z` opts into risk-adjusted ranking (the default `Z=0` is
 the plain mean): a higher `Z` prefers providers whose recent burn is more certain.
 Before ranking, recent burn estimates from thin local histories are conservatively
-shrunk toward the current fleet burn mean so a two-sample spike does not dominate
-the route.
+shrunk within their matching binding window class (short, daily, weekly, or
+monthly) when at least three peers exist in that class, so a two-sample spike
+does not dominate the route.
 The suggestion JSON carries, per candidate, `effective_headroom_percent`,
 `source_class`, `runway_hours`, `routing_score`, `confidence`,
 `strand_probability`, and, when
@@ -1264,19 +1279,19 @@ that resource to get `quotabot.alerts.v1` with the fired `quotabot.alert.v1`
 metadata. Subscribing to `quotas://current` sends resource-updated notifications
 after live subscription-loop reads.
 
-Run stdio with `dart run bin/mcp_server.dart`, or compile a binary:
+Run the built-in MCP server over stdio with `quotabot mcp` (add
+`--full-schemas` for verbose tool descriptions, or run from source with
+`dart run bin/mcp_server.dart` inside `collector/`):
 
 ```bash
-cd collector
-dart compile exe bin/mcp_server.dart -o build/quotabot-mcp.exe
+quotabot mcp
 ```
 
 Run MCP Streamable HTTP only when a client cannot use stdio:
 
 ```bash
-cd collector
 export QUOTABOT_MCP_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
-dart run bin/mcp_server.dart --http --port 8722 --path /mcp --token-env QUOTABOT_MCP_TOKEN
+quotabot mcp --http --port 8722 --path /mcp --token-env QUOTABOT_MCP_TOKEN
 ```
 
 The HTTP transport binds only to `localhost`, `127.0.0.1`, or `::1`, enables
@@ -1296,7 +1311,7 @@ active sessions. Early rejections flush and close incomplete request bodies
 without waiting for the sender. The endpoint is MCP Streamable HTTP, not the
 plain JSON endpoint below.
 
-See [../AGENTS.md](../AGENTS.md) for the routing contract and a decision recipe,
+See [AGENT-GUIDE.md](AGENT-GUIDE.md) for the routing contract and a decision recipe,
 `collector/bin/example_routing_agent.dart` for a Dart routing example, and
 [../integrations/mcp_clients/](../integrations/mcp_clients/) for Python and
 TypeScript MCP client snippets covering stdio and Streamable HTTP.

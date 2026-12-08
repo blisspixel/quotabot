@@ -7,6 +7,7 @@ import 'package:sqlite3/sqlite3.dart';
 
 import '../auth/cli_oauth.dart';
 import '../auth/google_auth.dart';
+import '../auth/oauth_http.dart';
 import '../auth/os_secret_store.dart';
 import '../auth/provider_disconnect.dart';
 import '../auth/tokens.dart';
@@ -1076,18 +1077,22 @@ class AntigravityAdapter {
     String method,
     Map<String, dynamic> body,
   ) async {
-    final post = _http?.post ?? sharedHttpClient.post;
     late final http.Response resp;
     try {
-      resp = await post(
+      resp = await sendMetadataRequest(
+        _http ?? sharedHttpClient,
         Uri.parse('$_api:$method'),
+        method: 'POST',
         headers: {
           'Authorization': 'Bearer $access',
           'Content-Type': 'application/json',
           'User-Agent': 'antigravity',
         },
         body: jsonEncode(body),
-      ).timeout(_requestTimeout);
+        followRedirects: false,
+        maxResponseBytes: 512 * 1024,
+        timeout: _requestTimeout,
+      );
     } on TimeoutException {
       throw _AntigravityRequestFailure(method: method, timedOut: true);
     } on http.ClientException {
@@ -1130,27 +1135,21 @@ class AntigravityAdapter {
   static const Duration _agyUsageTimeout = Duration(seconds: 8);
 
   static String? _findAgyExecutable() {
-    final candidates = <String>[
+    final absoluteCandidates = <String>[
       if (Platform.isWindows) ...[
         if (Platform.environment['LOCALAPPDATA'] case final local?
             when local.isNotEmpty)
           '$local\\agy\\bin\\agy.exe',
         '${home()}\\AppData\\Local\\agy\\bin\\agy.exe',
-        'agy.exe',
       ] else ...[
         '${home()}/.local/bin/agy',
         '/usr/local/bin/agy',
-        'agy',
       ],
     ];
-    for (final candidate in candidates) {
-      if (candidate.contains('/') || candidate.contains('\\')) {
-        if (File(candidate).existsSync()) return candidate;
-      } else {
-        return candidate;
-      }
+    for (final candidate in absoluteCandidates) {
+      if (File(candidate).existsSync()) return candidate;
     }
-    return null;
+    return resolvePathExecutable(Platform.isWindows ? 'agy.exe' : 'agy');
   }
 
   static Future<Map<String, dynamic>?> _runAgyUsageCli() async {
@@ -1348,10 +1347,10 @@ class AntigravityAdapter {
       if (parsed != null) yield parsed;
     }
     for (final path in _geminiOauthPaths()) {
-      final f = File(path);
-      if (!f.existsSync()) continue;
+      final raw = readBoundedLocalFile(File(path));
+      if (raw == null) continue;
       try {
-        final parsed = parseCliOauthSecret(f.readAsStringSync());
+        final parsed = parseCliOauthSecret(raw);
         if (parsed != null) yield parsed;
       } catch (_) {}
     }
@@ -1381,16 +1380,17 @@ class AntigravityAdapter {
       return tok;
     }
 
-    final resp = await sharedHttpClient.post(
-      Uri.parse('https://oauth2.googleapis.com/token'),
-      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-      body: {
+    final resp = await postOAuthTokenRequest(
+      uri: Uri.parse('https://oauth2.googleapis.com/token'),
+      headers: const {'Content-Type': 'application/x-www-form-urlencoded'},
+      bodyFields: {
         'grant_type': 'refresh_token',
         'refresh_token': refresh,
         'client_id': _geminiClientId,
         'client_secret': _geminiClientSecret,
       },
-    ).timeout(const Duration(seconds: 10));
+      timeout: const Duration(seconds: 10),
+    );
     if (resp.statusCode != 200) return material.accessToken;
     final fresh = jsonDecode(resp.body) as Map<String, dynamic>;
     final tok = fresh['access_token']?.toString();
@@ -1410,9 +1410,9 @@ class AntigravityAdapter {
     if (fromIdToken != null) return fromIdToken;
     try {
       for (final path in _geminiAccountsPaths()) {
-        final af = File(path);
-        if (!af.existsSync()) continue;
-        final aj = jsonDecode(af.readAsStringSync()) as Map<String, dynamic>;
+        final raw = readBoundedLocalFile(File(path));
+        if (raw == null) continue;
+        final aj = jsonDecode(raw) as Map<String, dynamic>;
         final act = aj['active']?.toString();
         if (act != null && act.isNotEmpty) return act;
       }
@@ -1426,9 +1426,9 @@ class AntigravityAdapter {
     if (fromIdToken != null) return fromIdToken;
     try {
       for (final path in _geminiAccountsPaths()) {
-        final af = File(path);
-        if (!af.existsSync()) continue;
-        final aj = jsonDecode(af.readAsStringSync()) as Map<String, dynamic>;
+        final raw = readBoundedLocalFile(File(path));
+        if (raw == null) continue;
+        final aj = jsonDecode(raw) as Map<String, dynamic>;
         final act = aj['active']?.toString();
         if (act != null && act.isNotEmpty) return act;
       }
@@ -1463,9 +1463,11 @@ class AntigravityAdapter {
   }
 
   static String? _emailFromJwt(String? token) {
-    if (token == null || token.isEmpty) return null;
+    if (token == null || token.isEmpty || token.length > 16 * 1024) {
+      return null;
+    }
     final parts = token.split('.');
-    if (parts.length < 2) return null;
+    if (parts.length < 2 || parts[1].length > 12 * 1024) return null;
     try {
       final payload =
           utf8.decode(base64Url.decode(base64Url.normalize(parts[1])));

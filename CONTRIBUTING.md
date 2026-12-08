@@ -88,6 +88,7 @@ Bash syntax for macOS and Linux.
 # repository policy and release consistency
 python -m pip install --require-hashes -r tools/requirements-dev.txt
 python -m mypy
+python tools/check_authorship.py
 python -m ruff check .
 python -m ruff format --check .
 python -m unittest discover -s tools -p "test_*.py"

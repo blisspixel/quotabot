@@ -167,7 +167,7 @@ Resources and filters:
   binding window goes red (add `--waste-threshold=N` for projected waste and
   `--webhook URL` for loopback POSTs, or `--allow-external`).
 - `GET http://127.0.0.1:8721/suggest` and `GET /` (run
-  `dart run bin/local_server.dart`). Supports `?exclude=codex,grok`, and on
+  `dart run bin/local_server.dart` from `collector/`). Supports `?exclude=codex,grok`, and on
   `/suggest` supports `?local_first=true`, `?quota_stretch=true`, and
   `&quota_stretch_threshold_percent=N`. Authenticated `POST /leases/reserve` and
   `POST /leases/release` use an owner-only mutation token, 32 KiB body cap, and

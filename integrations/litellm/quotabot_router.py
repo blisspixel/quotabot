@@ -42,6 +42,7 @@ import math
 import os
 import re
 import secrets
+import stat
 import subprocess
 import time
 from pathlib import Path
@@ -87,10 +88,18 @@ def _safe_metrics_path(raw: Optional[str]) -> Optional[str]:
         return None
 
 
+_WINDOWS_SID_PATTERN = re.compile(r"S-1-(?:\d+-)*\d+")
+
+
+def _windows_system_executable(name: str) -> str:
+    root = os.environ.get("SystemRoot") or os.environ.get("WINDIR") or r"C:\Windows"
+    return str(Path(root) / "System32" / name)
+
+
 def _windows_acl_principal() -> Optional[str]:
     try:
         result = subprocess.run(
-            ["whoami", "/user", "/fo", "csv"],
+            [_windows_system_executable("whoami.exe"), "/user", "/fo", "csv"],
             check=False,
             capture_output=True,
             text=True,
@@ -100,7 +109,7 @@ def _windows_acl_principal() -> Optional[str]:
     if result.returncode != 0:
         return None
     for row in csv.reader(result.stdout.splitlines()):
-        if len(row) >= 2 and row[1].startswith("S-1-"):
+        if len(row) >= 2 and _WINDOWS_SID_PATTERN.fullmatch(row[1]):
             return f"*{row[1]}"
     return None
 
@@ -111,14 +120,15 @@ def _restrict_owner_only_file(path: Path) -> None:
             principal = _windows_acl_principal()
             if not principal:
                 return
+            icacls = _windows_system_executable("icacls.exe")
             subprocess.run(
-                ["icacls", str(path), "/inheritance:r"],
+                [icacls, str(path), "/inheritance:r"],
                 check=False,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
             subprocess.run(
-                ["icacls", str(path), "/grant:r", f"{principal}:F"],
+                [icacls, str(path), "/grant:r", f"{principal}:F"],
                 check=False,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -136,14 +146,15 @@ def _restrict_owner_only_directory(path: Path) -> None:
             principal = _windows_acl_principal()
             if not principal:
                 return
+            icacls = _windows_system_executable("icacls.exe")
             subprocess.run(
-                ["icacls", str(path), "/inheritance:r"],
+                [icacls, str(path), "/inheritance:r"],
                 check=False,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
             subprocess.run(
-                ["icacls", str(path), "/grant:r", f"{principal}:(OI)(CI)F"],
+                [icacls, str(path), "/grant:r", f"{principal}:(OI)(CI)F"],
                 check=False,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -193,16 +204,31 @@ def _load_local_http_token() -> Optional[str]:
     supplied = _optional_text(os.environ.get("QUOTABOT_HTTP_TOKEN"))
     if supplied:
         return supplied if re.fullmatch(r"[A-Za-z0-9_-]{32,128}", supplied) else None
+    fd: Optional[int] = None
     try:
         path = _default_http_token_path()
-        if not path.is_file() or path.stat().st_size > 4096:
+        if path.is_symlink():
             return None
-        token = path.read_text(encoding="utf-8").strip()
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(path, flags)
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > 4096:
+            return None
+        raw = os.read(fd, 4097)
+        if len(raw) > 4096:
+            return None
+        token = raw.decode("utf-8").strip()
         if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token):
             return None
         return token
     except (OSError, UnicodeError):
         return None
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
 
 class _Availability(list[dict[str, Any]]):
@@ -1129,16 +1155,28 @@ class QuotabotRouter(CustomLogger):
         if not self.policy.metrics_path:
             return
         path = Path(self.policy.metrics_path)
+        if path.is_symlink():
+            return
         _restrict_owner_only_directory(path.parent)
-        fd: Optional[int] = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+        fd: Optional[int] = os.open(path, flags, 0o600)
         try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                return
+            if os.name != "nt" and hasattr(os, "fchmod"):
+                try:
+                    os.fchmod(fd, 0o600)
+                except OSError:
+                    pass
             with os.fdopen(fd, "a", encoding="utf-8") as fh:
                 fd = None
                 fh.write(json.dumps(record) + "\n")
         finally:
             if fd is not None:
                 os.close(fd)
-        _restrict_owner_only_file(path)
+        if os.name == "nt":
+            _restrict_owner_only_file(path)
 
 
 def _ranked_infos(value: Any) -> list[dict[str, Any]]:

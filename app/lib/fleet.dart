@@ -549,27 +549,26 @@ class _FleetScreenState extends State<FleetScreen> {
               'be verified within the bounded inventory scan. An empty '
               'incident list does not prove that local analytics are clear. '
               'Current quota and routing are unaffected. Run quotabot doctor '
-              'for details. Install the CLI from Setup first if needed.'
+              'for details. Install the CLI first if needed.'
         : notices.isEmpty
         ? _unavailableAnalyticsStorageMessage(incidents)
         : incidents.isEmpty && notices.length == 1
         ? '${notices.single.summary} The desktop cannot perform this '
-              'recovery. Install the CLI from Setup first if needed.'
+              'recovery. Install the CLI first if needed.'
         : incidents.isEmpty
         ? 'History incomplete - local analytics changed unexpectedly '
               'for ${notices.length} provider accounts. Affected analytics '
               'are quarantined. Close every older quotabot process now. '
               'Exact merge is unavailable. Run quotabot doctor for the '
               'scoped archive-and-reset path. The desktop cannot perform '
-              'this recovery. Install the CLI from Setup first if needed.'
+              'this recovery. Install the CLI first if needed.'
         : 'History incomplete - local analytics remain quarantined for '
               '${notices.length} current and ${incidents.length} accounts '
               'not currently available. Current quota and routing are '
               'unaffected. Close every older quotabot process now. Run '
               'quotabot doctor for current accounts. Reconnect any signed-out '
               'account for exact recovery targeting. The desktop cannot '
-              'perform this recovery. Install the CLI from Setup first if '
-              'needed.';
+              'perform this recovery. Install the CLI first if needed.';
     final message = !inventoryPartial || (notices.isEmpty && incidents.isEmpty)
         ? summary
         : '$summary Inventory inspection was also incomplete, so this list '
@@ -592,7 +591,7 @@ class _FleetScreenState extends State<FleetScreen> {
             message,
             style: TextStyle(
               color: c.fg,
-              fontSize: 12,
+              fontSize: AppType.bodySmall,
               height: 1.4,
               fontWeight: FontWeight.w600,
             ),
@@ -616,14 +615,14 @@ class _FleetScreenState extends State<FleetScreen> {
           'currently available has local $tier in quarantine. Current quota '
           'and routing are unaffected. If the account is signed out, reconnect '
           'it, then run quotabot doctor for exact recovery targeting. The '
-          'desktop cannot perform this recovery. Install the CLI from Setup '
-          'first if needed.';
+          'desktop cannot perform this recovery. Install the CLI first if '
+          'needed.';
     }
     return 'History incomplete - local analytics for ${incidents.length} '
         'accounts not currently available remain quarantined. Current quota '
         'and routing are unaffected. Reconnect any signed-out account, then '
         'run quotabot doctor for exact recovery targeting. The desktop cannot '
-        'perform this recovery. Install the CLI from Setup first if needed.';
+        'perform this recovery. Install the CLI first if needed.';
   }
 
   Widget _historyView(
@@ -961,6 +960,8 @@ class _FleetScreenState extends State<FleetScreen> {
           Expanded(
             child: Text(
               rel == null ? '--' : 'usable ${(rel * 100).round()}%',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: AppType.bodySmall,
                 color: c.fg,
@@ -968,13 +969,19 @@ class _FleetScreenState extends State<FleetScreen> {
               ),
             ),
           ),
-          Text(
-            trendStr,
-            style: TextStyle(
-              fontSize: AppType.bodySmall,
-              fontWeight: FontWeight.w600,
-              color: trendCol,
-              fontFeatures: const [FontFeature.tabularFigures()],
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              trendStr,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.end,
+              style: TextStyle(
+                fontSize: AppType.bodySmall,
+                fontWeight: FontWeight.w600,
+                color: trendCol,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
         ],
@@ -1477,10 +1484,11 @@ class _DonutPainter extends CustomPainter {
     var start = -math.pi / 2;
     for (var i = 0; i < spenders.length; i++) {
       final sweep = 2 * math.pi * (spenders[i].used / total);
+      final gap = spenders.length > 1 && sweep > 0.04 ? 0.02 : 0.0;
       canvas.drawArc(
         Rect.fromCircle(center: center, radius: outer),
         start,
-        sweep - 0.02,
+        sweep - gap,
         true,
         Paint()..color = chrome.chart[i % chrome.chart.length],
       );
@@ -1492,13 +1500,6 @@ class _DonutPainter extends CustomPainter {
     final lineHeight = math.max(18.0, textScaler.scale(AppType.caption) + 4);
     var ly = center.dy - (spenders.length * lineHeight / 2);
     for (var i = 0; i < spenders.length; i++) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(lx, ly + 2, 9, 9),
-          const Radius.circular(2),
-        ),
-        Paint()..color = chrome.chart[i % chrome.chart.length],
-      );
       final pct = (spenders[i].used / total * 100).round();
       final tp = TextPainter(
         text: TextSpan(
@@ -1526,7 +1527,14 @@ class _DonutPainter extends CustomPainter {
         textScaler: textScaler,
         maxLines: 1,
         ellipsis: '...',
-      )..layout(maxWidth: math.max(40, size.width - lx - 4));
+      )..layout(maxWidth: math.max(40, size.width - lx - 18));
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(lx, ly + (tp.height - 9) / 2, 9, 9),
+          const Radius.circular(2),
+        ),
+        Paint()..color = chrome.chart[i % chrome.chart.length],
+      );
       tp.paint(canvas, Offset(lx + 14, ly));
       ly += lineHeight;
     }
@@ -1539,7 +1547,7 @@ class _DonutPainter extends CustomPainter {
       old.fg != fg ||
       old.muted != muted ||
       old.textScaler != textScaler ||
-      old.chrome.card != chrome.card;
+      old.chrome != chrome;
 }
 
 /// Floating distribution bars: the p10..p90 free range with a p50 tick.
@@ -1562,7 +1570,9 @@ class _DistPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final track = chrome.gaugeTrack;
-    final rowH = size.height / nodes.length;
+    final axisH = math.max(14.0, textScaler.scale(AppType.micro) + 3);
+    final plotH = math.max(1.0, size.height - axisH);
+    final rowH = plotH / nodes.length;
     final labelW = math.min(
       size.width * 0.45,
       math.max(70.0, textScaler.scale(AppType.bodySmall) * 5.5),
@@ -1575,7 +1585,26 @@ class _DistPainter extends CustomPainter {
       ..color = track
       ..strokeWidth = 1;
     for (final g in const [0.0, 50.0, 100.0]) {
-      canvas.drawLine(Offset(x(g), 0), Offset(x(g), size.height), guide);
+      final gx = x(g);
+      canvas.drawLine(Offset(gx, 0), Offset(gx, plotH), guide);
+      final tp = TextPainter(
+        text: TextSpan(
+          text: '${g.round()}%',
+          style: TextStyle(
+            fontFamily: AppType.fontFamily,
+            fontSize: AppType.micro,
+            color: muted,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: textScaler,
+      )..layout();
+      final dx = g == 0.0
+          ? gx
+          : g == 100.0
+          ? math.max(scaleL, gx - tp.width)
+          : gx - tp.width / 2;
+      tp.paint(canvas, Offset(dx, plotH + 2));
     }
 
     for (var i = 0; i < nodes.length; i++) {
@@ -1584,7 +1613,7 @@ class _DistPainter extends CustomPainter {
       final cy = i * rowH + rowH / 2;
       _label(canvas, nodes[i].label, cy, labelW);
       if (p10 == null || p90 == null) continue;
-      final bh = math.min(12.0, rowH - 10);
+      final bh = math.min(12.0, math.max(4.0, rowH - 8));
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromLTRB(x(p10), cy - bh / 2, x(p90), cy + bh / 2),
@@ -1630,7 +1659,8 @@ class _DistPainter extends CustomPainter {
       old.dark != dark ||
       old.fg != fg ||
       old.muted != muted ||
-      old.textScaler != textScaler;
+      old.textScaler != textScaler ||
+      old.chrome != chrome;
 }
 
 /// Compact sampled-day contribution calendar, one row per provider.
@@ -1667,10 +1697,12 @@ class _CalendarPainter extends CustomPainter {
       _label(canvas, nodes[i].label, cy, labelW);
       final days = nodes[i].insights!.contributionCalendar;
       if (days.isEmpty) continue;
-      final count = math.min(math.max(1, maxDays), days.length);
+      final requested = math.min(math.max(1, maxDays), days.length);
+      final gap = requested > 45 ? 0.6 : 1.2;
+      final maxFit = math.max(1, ((availableW + gap) / (1.4 + gap)).floor());
+      final count = math.min(requested, maxFit);
       final visible = days.sublist(days.length - count);
-      final gap = count > 45 ? 0.8 : 1.2;
-      final cellW = ((availableW - gap * (count - 1)) / count).clamp(2.0, 8.0);
+      final cellW = ((availableW - gap * (count - 1)) / count).clamp(1.4, 8.0);
       final cellH = math.min(10.0, math.max(3.0, rowH - 6));
       final startX = labelW + 6;
       for (var d = 0; d < visible.length; d++) {
@@ -1727,7 +1759,8 @@ class _CalendarPainter extends CustomPainter {
       old.fg != fg ||
       old.muted != muted ||
       old.maxDays != maxDays ||
-      old.textScaler != textScaler;
+      old.textScaler != textScaler ||
+      old.chrome != chrome;
 }
 
 /// Fleet 7x24 heatmap with weekday labels: aggregate best-time-to-run.
@@ -1805,14 +1838,15 @@ class _HeatmapPainter extends CustomPainter {
       old.grid != grid ||
       old.dark != dark ||
       old.muted != muted ||
-      old.textScaler != textScaler;
+      old.textScaler != textScaler ||
+      old.chrome != chrome;
 }
 
-/// Compact reset countdown, e.g. "3h2m", "2d4h", "ready".
+/// Compact reset countdown, e.g. "3h2m", "2d4h", "now".
 String _reset(int? resetsAt, int now) {
   if (resetsAt == null) return '';
   var s = resetsAt - now;
-  if (s <= 0) return 'ready';
+  if (s <= 0) return 'now';
   final d = s ~/ 86400;
   s %= 86400;
   final h = s ~/ 3600;

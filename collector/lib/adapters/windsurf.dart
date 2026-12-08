@@ -65,7 +65,8 @@ class WindsurfAdapter {
           final cfgPath = _devinConfigPath ?? _findDevinConfigPath();
           if (cfgPath != null) {
             try {
-              final cfg = jsonDecode(File(cfgPath).readAsStringSync());
+              final rawCfg = readBoundedLocalFile(File(cfgPath));
+              final cfg = rawCfg == null ? null : jsonDecode(rawCfg);
               String? org;
               if (cfg is Map) {
                 final devin = cfg['devin'];
@@ -204,7 +205,7 @@ class WindsurfAdapter {
         final parsed = decodedByKey[key];
         if (parsed == null) continue;
         final projected = _windsurfQuotaProjection(parsed);
-        if (_looksLikeWindsurfUsage(projected)) usages.add(projected);
+        if (projected.isNotEmpty) usages.add(projected);
       }
       return _WindsurfState(usages: usages, account: account, plan: plan);
     } catch (_) {
@@ -213,25 +214,6 @@ class WindsurfAdapter {
       db.close();
     }
   }
-
-  bool _looksLikeWindsurfUsage(Map<String, dynamic> data) =>
-      data.containsKey('daily_quota_remaining_percent') ||
-      data.containsKey('dailyQuotaRemainingPercent') ||
-      data.containsKey('weekly_quota_remaining_percent') ||
-      data.containsKey('weeklyQuotaRemainingPercent') ||
-      data.containsKey('daily') ||
-      data.containsKey('weekly') ||
-      data.containsKey('quotaUsage') ||
-      data.containsKey('usageQuotas') ||
-      data.containsKey('quotas') ||
-      data.containsKey('quota') ||
-      data.containsKey('usage') ||
-      data.containsKey('planInfo') ||
-      data.containsKey('cachedPlanInfo') ||
-      data.containsKey('usedMessages') ||
-      data.containsKey('usedFlowActions') ||
-      data.containsKey('usageBreakdowns') ||
-      data.containsKey('credits');
 
   // Real-user application and CLI discovery is environment-specific; tests use
   // injected database and config paths for deterministic coverage.

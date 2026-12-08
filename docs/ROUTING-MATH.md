@@ -455,7 +455,7 @@ Properties we can state and defend:
 - **Fail-soft.** Stale cloud snapshots are ineligible for live routing, and every
   decision carries fallback or explicit no-safe-route behavior. Policy tests,
   not the formula alone, pin this invariant.
-- **Units.** `score` is risk-adjusted, reliability-weighted runway-hours after
+- **Units.** `score` is risk-adjusted, confidence-weighted runway-hours after
   explicit waste and cost-policy multipliers: a quantity a board can interrogate,
   not an arbitrary index.
 

@@ -37,8 +37,8 @@ release download fail, it preserves existing launchers and reports the repair
 step. Re-run the same command after adding the tools to
 install the desktop app. On Windows that is Visual Studio C++ ATL plus plugin
 symlink permission from Windows Developer Mode or an elevated terminal; on
-macOS, Xcode command-line tools; on Linux, clang, cmake, ninja, pkg-config, and
-GTK 3. Setup checks both Windows conditions before compiling and uses the exact
+macOS, Xcode command-line tools; on Linux, clang, cmake, ninja, pkg-config,
+GTK 3, and `libayatana-appindicator3-dev`. Setup checks both Windows conditions before compiling and uses the exact
 checksum-verified portable release matching the checkout when source desktop
 prerequisites are unavailable and that release has been published. Setup also
 enables the matching Flutter desktop target before building.

@@ -537,9 +537,13 @@ Map<String, LocalRouteModelAdvice> localRouteModelAdvice(
   final needs =
       requirements ?? const ModelRequirements(minContextTokens: 32768);
   final floor = needs.minContextTokens ?? 0;
-  final inventory = buildModelRegistry(snapshot, now,
-      requirements:
-          const ModelRequirements(budgetPolicy: ModelBudgetPolicy.local));
+  final inventory = buildModelRegistry(
+    snapshot,
+    now,
+    requirements:
+        const ModelRequirements(budgetPolicy: ModelBudgetPolicy.local),
+    fitContextTokens: needs.minContextTokens,
+  );
   final result = <String, LocalRouteModelAdvice>{};
   for (final quota in snapshot.where((q) => q.isLocal)) {
     final available = inventory
@@ -812,6 +816,7 @@ List<ModelEntry> buildModelRegistry(
   int now, {
   Map<String, List<ModelInfo>> catalog = const {},
   ModelRequirements requirements = const ModelRequirements(),
+  int? fitContextTokens,
 }) {
   final entries = <ModelEntry>[];
   for (final q in snapshot) {
@@ -860,7 +865,8 @@ List<ModelEntry> buildModelRegistry(
             ? localModelHardwareFit(
                 m,
                 q.localHardware,
-                requiredContext: requirements.minContextTokens,
+                requiredContext:
+                    fitContextTokens ?? requirements.minContextTokens,
               )
             : null,
         headroomPercent: budget?.headroomPercent,
@@ -1223,7 +1229,13 @@ int _recommendCompare(
   // ahead of entries with no governing quota evidence.
   final ha = a.headroomPercent ?? -1.0;
   final hb = b.headroomPercent ?? -1.0;
-  return hb.compareTo(ha);
+  final headroom = hb.compareTo(ha);
+  if (headroom != 0) return headroom;
+  final modelId = a.model.id.compareTo(b.model.id);
+  if (modelId != 0) return modelId;
+  final provider = a.provider.compareTo(b.provider);
+  if (provider != 0) return provider;
+  return a.account.compareTo(b.account);
 }
 
 String _recommendReason(

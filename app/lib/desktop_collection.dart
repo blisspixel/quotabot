@@ -40,6 +40,8 @@ class DesktopCollectionWorker {
     );
   }
 
+  bool get hasExitedAfterFailure => _failed && _exited.isCompleted;
+
   Future<List<ProviderQuota>> collect() {
     if (_closing || _failed) {
       return Future.error(
