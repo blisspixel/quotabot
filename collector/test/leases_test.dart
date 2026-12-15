@@ -879,6 +879,60 @@ void main() {
     expect(ledger.readAsStringSync(), '{not json');
   });
 
+  test('file store rejects oversized and symlinked ledgers without overwriting',
+      () {
+    final dir = Directory.systemTemp.createTempSync('quotabot-leases-cap-');
+    addTearDown(() {
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    final ledger = File('${dir.path}/route_leases.json')
+      ..writeAsStringSync(' ' * (1024 * 1024 + 1), flush: true);
+    final store = FileRouteLeaseStore(dirFactory: () => dir);
+
+    final oversizedState = store.activeState(100);
+    expect(oversizedState.available, isFalse);
+    expect(store.active(100), isEmpty);
+    final oversizedReserve = store.reserve(
+      provider: 'claude',
+      account: 'work',
+      now: 100,
+      leaseSeconds: 60,
+      weightPercent: 10,
+    );
+    expect(oversizedReserve.reserved, isFalse);
+    expect(oversizedReserve.reason, 'lease store unavailable');
+    expect(ledger.lengthSync(), 1024 * 1024 + 1);
+
+    final target = File('${dir.path}/outside.json')
+      ..writeAsStringSync('[]', flush: true);
+    ledger.deleteSync();
+    try {
+      Link(ledger.path).createSync(target.path);
+    } on FileSystemException catch (error) {
+      if (!Platform.isWindows || error.osError?.errorCode != 1314) rethrow;
+      return;
+    }
+
+    expect(store.activeState(100).available, isFalse);
+    expect(
+      store
+          .reserve(
+            provider: 'claude',
+            account: 'work',
+            now: 100,
+            leaseSeconds: 60,
+            weightPercent: 10,
+          )
+          .reserved,
+      isFalse,
+    );
+    expect(target.readAsStringSync(), '[]');
+
+    // A dangling symlink must still be unavailable rather than empty.
+    target.deleteSync();
+    expect(store.activeState(100).available, isFalse);
+  });
+
   test('file store reads an atomic ledger without creating lock artifacts', () {
     final dir = Directory.systemTemp.createTempSync('quotabot-leases-test-');
     addTearDown(() {

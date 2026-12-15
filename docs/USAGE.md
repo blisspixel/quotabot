@@ -761,7 +761,10 @@ quotabot watch --webhook http://127.0.0.1:9000/quota   # POST each alert
 
 The `--webhook` URL must be loopback unless you add `--allow-external`, so an
 alert can never reach an external service (Slack, Discord, a remote box) by
-accident; a stray or stale URL is refused rather than silently sent. The desktop
+accident; a stray or stale URL is refused rather than silently sent. Alert
+webhooks also reject URLs with embedded credentials (`userInfo`), bypass
+ambient HTTP proxy settings for loopback delivery, and never follow HTTP
+redirects (even with `--allow-external`). The desktop
 widget raises the same low-quota alerts (as a notification) and can POST to the
 same kind of webhook, set from its menu under "Alert webhook"; loopback is the
 default there too, with an explicit "allow external host" checkbox.

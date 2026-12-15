@@ -13,8 +13,12 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'http_client.dart';
 import 'model_catalog.dart';
 import 'models.dart';
+
+/// Maximum byte size accepted per paginated model-list response.
+const int kCatalogAuditMaxResponseBytes = 2 * 1024 * 1024;
 
 typedef ModelFilter = bool Function(String id, Map<String, dynamic>? raw);
 typedef HeaderBuilder = Map<String, String> Function(String? secret);
@@ -420,6 +424,7 @@ Future<CatalogAuditReport> auditModelCatalog({
   Map<String, String> environment = const {},
   http.Client? client,
   Duration timeout = const Duration(seconds: 10),
+  int maxResponseBytes = kCatalogAuditMaxResponseBytes,
 }) async {
   final ownedClient = client == null;
   final httpClient = client ?? http.Client();
@@ -435,6 +440,7 @@ Future<CatalogAuditReport> auditModelCatalog({
         environment: environment,
         client: httpClient,
         timeout: timeout,
+        maxResponseBytes: maxResponseBytes,
         now: now,
       ));
     }
@@ -455,6 +461,7 @@ Future<ProviderCatalogAudit> _auditProvider({
   required Map<String, String> environment,
   required http.Client client,
   required Duration timeout,
+  required int maxResponseBytes,
   required int now,
 }) async {
   final secret = source.secretFrom(environment);
@@ -475,9 +482,14 @@ Future<ProviderCatalogAudit> _auditProvider({
     final endpointIds = <String>{};
     final listed = <ListedModel>[];
     for (var page = 0; page < source.maxPages; page++) {
-      final response = await client
-          .get(uri, headers: source.headers(secret))
-          .timeout(timeout);
+      final response = await sendMetadataRequest(
+        client,
+        uri,
+        headers: source.headers(secret),
+        followRedirects: false,
+        maxResponseBytes: maxResponseBytes,
+        timeout: timeout,
+      );
       if (response.statusCode < 200 || response.statusCode >= 300) {
         return _providerAudit(
           source: source,
@@ -536,6 +548,17 @@ Future<ProviderCatalogAudit> _auditProvider({
       ok: false,
       skipped: false,
       error: 'invalid JSON',
+      now: now,
+    );
+  } on http.ClientException catch (error) {
+    final tooLarge = error.message.contains('too large');
+    return _providerAudit(
+      source: source,
+      catalogIds: catalogIds,
+      endpointIds: const [],
+      ok: false,
+      skipped: false,
+      error: tooLarge ? 'response too large' : error.runtimeType.toString(),
       now: now,
     );
   } on Object catch (error) {

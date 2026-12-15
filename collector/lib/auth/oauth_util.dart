@@ -48,27 +48,57 @@ Future<int> freePort() async {
   return port;
 }
 
-/// Opens [url] in the user's default browser (best effort).
-Future<void> openInBrowser(String url) async {
+/// Signature for launching a detached OS browser command. Tests pass a fake.
+typedef BrowserProcessStarter = Future<void> Function(
+  String executable,
+  List<String> arguments,
+);
+
+/// Signature for binding a loopback HTTP server. Tests pass a fake.
+typedef LoopbackServerBinder = Future<HttpServer> Function(
+  InternetAddress address,
+  int port,
+);
+
+/// Whether [url] is an HTTPS URL safe to pass to an OS browser launcher.
+bool isSafeBrowserUrl(String url) {
   final uri = Uri.tryParse(url);
-  if (uri == null ||
-      !uri.isScheme('https') ||
-      uri.host.isEmpty ||
-      stripTerminalControl(url) != url) {
+  return uri != null &&
+      uri.isScheme('https') &&
+      uri.host.isNotEmpty &&
+      uri.userInfo.isEmpty &&
+      stripTerminalControl(url) == url &&
+      !RegExp(r'[\s"<>]').hasMatch(url);
+}
+
+/// Opens [url] in the user's default browser (best effort).
+Future<void> openInBrowser(
+  String url, {
+  BrowserProcessStarter? startProcess,
+}) async {
+  if (!isSafeBrowserUrl(url)) {
     return;
   }
+  final launch = startProcess ??
+      (executable, arguments) => Process.start(
+            executable,
+            arguments,
+            mode: ProcessStartMode.detached,
+          );
   try {
     if (Platform.isWindows) {
       // Use System32 rundll32 to avoid cmd.exe parsing issues with & and other
       // chars in OAuth URLs, and avoid Windows CWD executable hijacking.
-      await Process.run(
+      await launch(
         resolveWindowsSystemExecutable(r'System32\rundll32.exe'),
         ['url.dll,FileProtocolHandler', url],
       );
     } else if (Platform.isMacOS) {
-      await Process.run('open', [url]);
+      await launch('/usr/bin/open', [url]);
     } else {
-      await Process.run('xdg-open', [url]);
+      final xdgOpen = resolvePathExecutable('xdg-open');
+      if (xdgOpen == null) return;
+      await launch(xdgOpen, [url]);
     }
   } catch (_) {
     // The caller prints the URL as fallback.
@@ -98,23 +128,28 @@ Future<LoopbackCodeCapture> startLoopbackCodeCapture({
   int port = 0,
   required String path,
   required String expectedState,
+  LoopbackServerBinder? bindServer,
 }) async {
-  final ipv4 = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
+  final bind = bindServer ?? HttpServer.bind;
+  final ipv4 = await bind(InternetAddress.loopbackIPv4, port);
   HttpServer? ipv6;
   try {
-    ipv6 = await HttpServer.bind(InternetAddress.loopbackIPv6, ipv4.port);
+    ipv6 = await bind(InternetAddress.loopbackIPv6, ipv4.port);
   } on SocketException catch (e) {
     // A fixed-port flow redirects to a hostname (localhost), which a browser
-    // may resolve to ::1 first. If another local process already holds the
-    // IPv6 loopback port, continuing IPv4-only would silently hand that
-    // process the authorization redirect, so a bind conflict fails the login
-    // instead. A host without IPv6 loopback still proceeds IPv4-only, and an
-    // OS-chosen port (port 0) keeps the lenient behavior because its flows
-    // redirect to the literal 127.0.0.1. 48/98/10048 are EADDRINUSE on macOS,
-    // Linux, and Windows; -1 is the Dart VM's in-process duplicate-bind
-    // signal, the same conflict raised before reaching the OS.
-    const addressInUse = {48, 98, 10048, -1};
-    if (port != 0 && addressInUse.contains(e.osError?.errorCode)) {
+    // may resolve to ::1 first. Only proceed IPv4-only when the host clearly
+    // lacks IPv6 loopback support (EAFNOSUPPORT / EADDRNOTAVAIL /
+    // EPROTONOSUPPORT). Any bind conflict or access error (including Windows
+    // WSAEACCES 10013 when another process holds SO_EXCLUSIVEADDRUSE on ::1,
+    // POSIX EACCES 13, EADDRINUSE, or Dart VM's -1) fails closed so a competing
+    // process cannot intercept the OAuth redirect.
+    const ipv6Unsupported = {
+      43, 47, 49, // macOS/BSD EPROTONOSUPPORT, EAFNOSUPPORT, EADDRNOTAVAIL
+      93, 97, 99, // Linux EPROTONOSUPPORT, EAFNOSUPPORT, EADDRNOTAVAIL
+      10043, 10047,
+      10049, // Windows WSAEPROTONOSUPPORT/AFNOSUPPORT/ADDRNOTAVAIL
+    };
+    if (port != 0 && !ipv6Unsupported.contains(e.osError?.errorCode)) {
       await ipv4.close(force: true);
       throw SocketException(
         'port $port is already in use on the IPv6 loopback interface; close '

@@ -135,38 +135,45 @@ String loadOrCreateLocalHttpMutationToken({
       );
     }
     enforceOwnerOnlyFile(file);
-    final size = file.lengthSync();
-    if (size < 32 || size > _maxLocalHttpMutationTokenFileBytes) {
+    final raw = readBoundedLocalFile(
+      file,
+      maxBytes: _maxLocalHttpMutationTokenFileBytes,
+    );
+    if (raw == null) {
       throw FileSystemException('invalid local HTTP mutation token', file.path);
     }
-    final token = file.readAsStringSync().trim();
+    final token = raw.trim();
     if (!isValidLocalHttpMutationToken(token)) {
       throw FileSystemException('invalid local HTTP mutation token', file.path);
     }
     return token;
   }
 
-  if (file.existsSync()) return readExisting();
+  bool entryPresent() =>
+      FileSystemEntity.typeSync(file.path, followLinks: false) !=
+      FileSystemEntityType.notFound;
+
+  if (entryPresent()) return readExisting();
 
   return _withLocalHttpMutationTokenLock(file, () {
-    if (file.existsSync()) return readExisting();
+    if (entryPresent()) return readExisting();
 
     final token = tokenFactory();
     if (!isValidLocalHttpMutationToken(token)) {
       throw StateError(
           'local HTTP mutation token factory returned invalid data');
     }
-    if (file.existsSync()) return readExisting();
+    if (entryPresent()) return readExisting();
 
     final temporary = _createLocalHttpMutationTokenTemp(file);
     try {
       enforceOwnerOnlyFile(temporary);
       temporary.writeAsStringSync('$token\n', flush: true);
-      if (file.existsSync()) return readExisting();
+      if (entryPresent()) return readExisting();
       try {
         temporary.renameSync(file.path);
       } on FileSystemException {
-        if (file.existsSync()) return readExisting();
+        if (entryPresent()) return readExisting();
         rethrow;
       }
       return token;

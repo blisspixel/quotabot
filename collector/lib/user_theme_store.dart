@@ -160,36 +160,77 @@ class UserThemeStore {
     );
   }
 
-  ThemeFileLoad _readFile(File file) {
+  (ThemeFileLoad, String?) _readFileWithSource(File file) {
     final name = _baseName(file.path);
     final stem = name.toLowerCase().endsWith('.toml')
         ? name.substring(0, name.length - 5).toLowerCase()
         : name.toLowerCase();
     try {
-      if (file.lengthSync() > maxThemeFileBytes) {
-        return ThemeFileLoad(
+      final type = FileSystemEntity.typeSync(file.path, followLinks: false);
+      if (type == FileSystemEntityType.link) {
+        return (
+          ThemeFileLoad(
+            filename: name,
+            result: ThemeParseResult(
+              slug: isThemeSlug(stem) ? stem : null,
+              refusal: 'Theme not loaded: $name is a symlink.',
+              report: 'ignored symlink: $name',
+            ),
+          ),
+          null,
+        );
+      }
+      if (type == FileSystemEntityType.file &&
+          file.lengthSync() > maxThemeFileBytes) {
+        return (
+          ThemeFileLoad(
+            filename: name,
+            result: ThemeParseResult(
+              slug: isThemeSlug(stem) ? stem : null,
+              refusal: 'Theme not loaded: file is over 16 KB.',
+            ),
+          ),
+          null,
+        );
+      }
+      final text = readBoundedLocalFile(file, maxBytes: maxThemeFileBytes);
+      if (text == null) {
+        return (
+          ThemeFileLoad(
+            filename: name,
+            result: ThemeParseResult(
+              slug: isThemeSlug(stem) ? stem : null,
+              refusal: 'Theme not loaded: file could not be read.',
+            ),
+          ),
+          null,
+        );
+      }
+      return (
+        ThemeFileLoad(
+          filename: name,
+          result: parseUserTheme(text, fallbackSlug: stem),
+        ),
+        text,
+      );
+    } catch (_) {
+      return (
+        ThemeFileLoad(
           filename: name,
           result: ThemeParseResult(
             slug: isThemeSlug(stem) ? stem : null,
-            refusal: 'Theme not loaded: file is over 16 KB.',
+            refusal: 'Theme not loaded: file could not be read.',
           ),
-        );
-      }
-      final text = file.readAsStringSync();
-      return ThemeFileLoad(
-        filename: name,
-        result: parseUserTheme(text, fallbackSlug: stem),
-      );
-    } catch (_) {
-      return ThemeFileLoad(
-        filename: name,
-        result: ThemeParseResult(
-          slug: isThemeSlug(stem) ? stem : null,
-          refusal: 'Theme not loaded: file could not be read.',
         ),
+        null,
       );
     }
   }
+
+  /// Reads and validates one theme file without following symlinks.
+  ThemeFileLoad readFile(File file) => _readFileWithSource(file).$1;
+
+  ThemeFileLoad _readFile(File file) => readFile(file);
 
   ThemeCommandResult _copyClonedThemes(Directory staging, String repoName) {
     final files = <File>[];
@@ -207,9 +248,9 @@ class UserThemeStore {
     final reports = <String>[];
     String? firstRefusal;
     for (final file in files) {
-      final loaded = _readFile(file);
+      final (loaded, content) = _readFileWithSource(file);
       final theme = loaded.result.theme;
-      if (theme == null) {
+      if (theme == null || content == null) {
         firstRefusal ??= loaded.result.refusal ?? 'Theme install failed.';
         if (loaded.result.report.isNotEmpty) reports.add(loaded.result.report);
         continue;
@@ -220,11 +261,6 @@ class UserThemeStore {
       );
       if (_isLink(destination.path)) {
         firstRefusal ??= 'Theme "$slug" not loaded: destination is a symlink.';
-        continue;
-      }
-      final content = readBoundedLocalFile(file, maxBytes: 128 * 1024);
-      if (content == null) {
-        firstRefusal ??= 'Theme "$slug" not loaded: source unreadable.';
         continue;
       }
       writeAtomicOwnerOnlyString(destination, content);

@@ -1296,6 +1296,40 @@ void main() {
     },
   );
 
+  test(
+    'oversized mutation token and dangling symlink fail closed without overwrite',
+    () async {
+      final root = await Directory.systemTemp.createTemp('quotabot-http-cap-');
+      final dir = Directory('${root.path}/config')..createSync();
+      final file = localHttpMutationTokenFile(dirFactory: () => dir);
+      final oversized = 'a' * 4097;
+      file.writeAsStringSync(oversized, flush: true);
+      try {
+        expect(
+          () => loadOrCreateLocalHttpMutationToken(dirFactory: () => dir),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(file.readAsStringSync(), oversized);
+
+        file.deleteSync();
+        final missingTarget = '${root.path}/nonexistent-target';
+        try {
+          Link(file.path).createSync(missingTarget);
+        } on FileSystemException catch (error) {
+          if (!Platform.isWindows || error.osError?.errorCode != 1314) rethrow;
+          return;
+        }
+        expect(
+          () => loadOrCreateLocalHttpMutationToken(dirFactory: () => dir),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(File(missingTarget).existsSync(), isFalse);
+      } finally {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      }
+    },
+  );
+
   test('a credential published during creation is not overwritten', () async {
     final root = await Directory.systemTemp.createTemp('quotabot-http-token-');
     final dir = Directory('${root.path}/config');

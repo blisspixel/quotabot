@@ -523,7 +523,7 @@ class GrokAdapter {
       '${home()}/.grok',
     ]) {
       if (root == null || root.isEmpty) continue;
-      final version = _versionFile(File(
+      final version = readVersionFile(File(
           root.endsWith('/') || root.endsWith(r'\')
               ? '${root}version.json'
               : '$root${Platform.pathSeparator}version.json'));
@@ -532,12 +532,13 @@ class GrokAdapter {
     return fallbackClientVersion;
   }
 
-  static String? _versionFile(File file) {
+  /// Reads a bounded local Grok CLI `version.json` without following symlinks.
+  /// Returns null when missing, symlinked, oversized, or invalid.
+  static String? readVersionFile(File file) {
     try {
-      if (!file.existsSync() || file.lengthSync() > _maxVersionBytes) {
-        return null;
-      }
-      final raw = jsonDecode(file.readAsStringSync());
+      final text = readBoundedLocalFile(file, maxBytes: _maxVersionBytes);
+      if (text == null) return null;
+      final raw = jsonDecode(text);
       final version = raw is Map ? raw['version'] : null;
       if (version is String && _clientVersionPattern.hasMatch(version)) {
         return version;

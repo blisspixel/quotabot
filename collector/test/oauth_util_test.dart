@@ -219,4 +219,127 @@ void main() {
     );
     await rebound!.close(force: true);
   });
+
+  group('openInBrowser URL validation', () {
+    test('rejects userInfo, whitespace, quotes, angle brackets, and non-https',
+        () async {
+      final launched = <(String, List<String>)>[];
+      Future<void> spy(String exe, List<String> args) async {
+        launched.add((exe, args));
+      }
+
+      for (final bad in [
+        'https://user@x.ai/activate',
+        'https://user:pass@auth.x.ai/cb',
+        'https://x.ai/activate now',
+        'https://x.ai/activate\tcode',
+        'https://x.ai/activate"quote',
+        'https://x.ai/activate<tag>',
+        'https://x.ai/activate>out',
+        'https://x.ai/activate\x1b[31m',
+        'http://x.ai/activate',
+        'https:///activate',
+        'not a url',
+      ]) {
+        expect(isSafeBrowserUrl(bad), isFalse, reason: bad);
+        await openInBrowser(bad, startProcess: spy);
+      }
+      expect(launched, isEmpty);
+    });
+
+    test('launches a valid HTTPS URL via the platform browser starter',
+        () async {
+      final launched = <(String, List<String>)>[];
+      const good = 'https://auth.x.ai/authorize?client_id=abc&state=xyz';
+      expect(isSafeBrowserUrl(good), isTrue);
+      await openInBrowser(
+        good,
+        startProcess: (exe, args) async {
+          launched.add((exe, args));
+        },
+      );
+      if (Platform.isWindows || Platform.isMacOS || launched.isNotEmpty) {
+        expect(launched, hasLength(1));
+        expect(launched.single.$2, contains(good));
+      }
+    });
+  });
+
+  group('startLoopbackCodeCapture IPv6 fail-closed policy', () {
+    test('fails closed on non-allowlisted IPv6 errors and closes IPv4 socket',
+        () async {
+      for (final errorCode in [10013, 13, 48, 98, 10048, -1, 999, null]) {
+        int? boundPort;
+        await expectLater(
+          () => startLoopbackCodeCapture(
+            port: 41234,
+            path: '/cb',
+            expectedState: 'state-1',
+            bindServer: (address, port) async {
+              if (address == InternetAddress.loopbackIPv4) {
+                // Bind an ephemeral local port to verify cleanup on failure.
+                final server = await HttpServer.bind(
+                  InternetAddress.loopbackIPv4,
+                  0,
+                );
+                boundPort = server.port;
+                return server;
+              }
+              throw SocketException(
+                'simulated ipv6 bind error',
+                osError:
+                    errorCode == null ? null : OSError('simulated', errorCode),
+                port: port,
+              );
+            },
+          ),
+          throwsA(
+            isA<SocketException>().having(
+              (e) => e.message,
+              'message',
+              contains('already in use on the IPv6 loopback interface'),
+            ),
+          ),
+          reason: 'errorCode=$errorCode',
+        );
+        expect(boundPort, isNotNull);
+        final reclaimed = await HttpServer.bind(
+          InternetAddress.loopbackIPv4,
+          boundPort!,
+        );
+        await reclaimed.close(force: true);
+      }
+    });
+
+    test('proceeds IPv4-only when the host reports IPv6 unsupported', () async {
+      for (final errorCode in [43, 47, 49, 93, 97, 99, 10043, 10047, 10049]) {
+        final capture = await startLoopbackCodeCapture(
+          port: 41235,
+          path: '/cb',
+          expectedState: 'ok-state',
+          bindServer: (address, port) async {
+            if (address == InternetAddress.loopbackIPv4) {
+              return HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+            }
+            throw SocketException(
+              'ipv6 unavailable',
+              osError: OSError('unsupported', errorCode),
+              port: port,
+            );
+          },
+        );
+        try {
+          final resp = await http.get(
+            Uri.parse(
+              'http://127.0.0.1:${capture.port}/cb?code=v4only&state=ok-state',
+            ),
+          );
+          expect(resp.statusCode, 200);
+          expect(await capture.code, 'v4only');
+        } finally {
+          await capture.close();
+        }
+      }
+    });
+  });
 }

@@ -183,6 +183,36 @@ void main() {
     expect(attempts, 1);
   });
 
+  test('oversized shared receipt is ignored and symlinked receipt fails closed',
+      () async {
+    final sharing = makeGate(minimumLiveInterval: const Duration(seconds: 30));
+    expect(await shareRead(sharing), 'live');
+    expect(attempts, 1);
+    final receipt = storage
+        .listSync()
+        .whereType<File>()
+        .singleWhere((file) => file.path.endsWith('.shared'));
+
+    // An oversized receipt is ignored so a fresh live read replaces it.
+    receipt.writeAsStringSync(' ' * 2049, flush: true);
+    expect(await shareRead(sharing), 'live');
+    expect(attempts, 2);
+
+    // A symlinked receipt fails closed without touching its target.
+    final target = File('${temp.path}/shared-target.json')
+      ..writeAsStringSync(receipt.readAsStringSync(), flush: true);
+    receipt.deleteSync();
+    try {
+      Link(receipt.path).createSync(target.path);
+    } on FileSystemException catch (error) {
+      if (!Platform.isWindows || error.osError?.errorCode != 1314) rethrow;
+      return;
+    }
+    expect(await shareRead(sharing), 'deferred');
+    expect(attempts, 2);
+    expect(target.existsSync(), isTrue);
+  });
+
   setUp(() {
     temp = Directory.systemTemp.createTempSync('quotabot_read_gate_');
     storage = Directory('${temp.path}/gates');

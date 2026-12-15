@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -796,4 +798,123 @@ void main() {
       0,
     );
   });
+
+  test('catalog audit refuses redirects without forwarding auth headers',
+      () async {
+    var destinationRequests = 0;
+    final destination = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final redirector = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() async {
+      await redirector.close(force: true);
+      await destination.close(force: true);
+    });
+    destination.listen((request) async {
+      destinationRequests++;
+      request.response.statusCode = HttpStatus.ok;
+      request.response.write('{"data":[{"id":"gpt-redirected"}]}');
+      await request.response.close();
+    });
+    redirector.listen((request) async {
+      request.response
+        ..statusCode = HttpStatus.found
+        ..headers.set(
+          HttpHeaders.locationHeader,
+          'http://127.0.0.1:${destination.port}/v1/models',
+        );
+      await request.response.close();
+    });
+
+    final report = await auditModelCatalog(
+      now: _now,
+      catalog: const {'codex': []},
+      sources: [
+        ModelListSource(
+          provider: 'codex',
+          endpoint: Uri.parse('http://127.0.0.1:${redirector.port}/v1/models'),
+          requiredEnv: const ['OPENAI_API_KEY'],
+          headers: (secret) => {'Authorization': 'Bearer $secret'},
+        ),
+      ],
+      environment: const {'OPENAI_API_KEY': 'secret-token'},
+    );
+
+    final audit = report.providers.single;
+    expect(audit.ok, isFalse);
+    expect(audit.error, 'HTTP 302');
+    expect(destinationRequests, 0);
+  });
+
+  test('catalog audit enforces response byte cap without leaking query secrets',
+      () async {
+    var cancelled = false;
+    final controller = StreamController<List<int>>(
+      onCancel: () {
+        cancelled = true;
+      },
+    );
+    final client = _RawStreamClient((request) async {
+      expect(request.followRedirects, isFalse);
+      controller.add(List<int>.filled(256, 65));
+      return http.StreamedResponse(controller.stream, 200, request: request);
+    });
+
+    final report = await auditModelCatalog(
+      now: _now,
+      catalog: const {'antigravity': []},
+      sources: [
+        ModelListSource(
+          provider: 'antigravity',
+          endpoint: Uri.parse('https://example.test/models?key=super-secret'),
+        ),
+      ],
+      client: client,
+      maxResponseBytes: 128,
+    );
+
+    final audit = report.providers.single;
+    expect(audit.ok, isFalse);
+    expect(audit.error, 'response too large');
+    expect(audit.error, isNot(contains('super-secret')));
+    expect(cancelled, isTrue);
+    await controller.close();
+  });
+
+  test('catalog audit aborts in-flight requests when timeout elapses',
+      () async {
+    final aborted = Completer<void>();
+    final client = _RawStreamClient((request) async {
+      expect(request, isA<http.AbortableRequest>());
+      expect(request.followRedirects, isFalse);
+      await (request as http.AbortableRequest).abortTrigger;
+      if (!aborted.isCompleted) aborted.complete();
+      throw http.RequestAbortedException(request.url);
+    });
+
+    final report = await auditModelCatalog(
+      now: _now,
+      catalog: const {'codex': []},
+      sources: [
+        ModelListSource(
+          provider: 'codex',
+          endpoint: Uri.parse('https://example.test/models'),
+        ),
+      ],
+      client: client,
+      timeout: const Duration(milliseconds: 30),
+    );
+
+    await aborted.future.timeout(const Duration(seconds: 1));
+    final audit = report.providers.single;
+    expect(audit.ok, isFalse);
+    expect(audit.error, 'timeout');
+  });
+}
+
+class _RawStreamClient extends http.BaseClient {
+  final Future<http.StreamedResponse> Function(http.BaseRequest) handler;
+  _RawStreamClient(this.handler);
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) =>
+      handler(request);
 }

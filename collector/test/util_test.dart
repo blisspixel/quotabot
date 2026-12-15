@@ -420,6 +420,76 @@ void main() {
       );
     });
 
+    test('resolvePathExecutable rejects UNC and malformed Windows PATH entries',
+        () {
+      final temp = Directory.systemTemp.createTempSync('quotabot_path_unc_');
+      final bin = Directory('${temp.path}/bin')..createSync();
+      final realExe = File('${bin.path}/tool.exe')..createSync();
+      addTearDown(() {
+        if (temp.existsSync()) temp.deleteSync(recursive: true);
+      });
+      // UNC entry must never be accepted as a local drive-rooted PATH entry.
+      expect(
+        resolvePathExecutable(
+          'tool.exe',
+          pathEnv: r'\\evil-server\share',
+          currentDirectory: temp.path,
+          isWindows: true,
+        ),
+        isNull,
+      );
+      // Malformed PATH entries must be skipped without throwing so later valid
+      // entries still resolve cleanly.
+      final validPath = Platform.isWindows ? bin.path : r'C:\nonexistent-bin';
+      final pathWithBad =
+          '\\\\evil-server\\share;C:\\bad%zz\\path;C:\\::invalid;$validPath';
+      final resolved = resolvePathExecutable(
+        'tool.exe',
+        pathEnv: pathWithBad,
+        currentDirectory: temp.path,
+        isWindows: true,
+      );
+      if (Platform.isWindows) {
+        expect(
+          resolved?.replaceAll('/', '\\').toLowerCase(),
+          realExe.path.replaceAll('/', '\\').toLowerCase(),
+        );
+      } else {
+        expect(resolved, isNull);
+      }
+    });
+
+    test('readBoundedLocalFile enforces exact byte cap and refuses symlinks',
+        () {
+      final temp = Directory.systemTemp.createTempSync('quotabot_bounded_');
+      addTearDown(() {
+        if (temp.existsSync()) temp.deleteSync(recursive: true);
+      });
+      final exact = File('${temp.path}/exact.txt')..writeAsStringSync('12345');
+      final tooLarge = File('${temp.path}/large.txt')
+        ..writeAsStringSync('123456');
+      final multibyte = File('${temp.path}/utf8.txt')
+        ..writeAsStringSync('\u20AC\u20AC'); // 2 chars, 6 UTF-8 bytes
+      final missing = File('${temp.path}/missing.txt');
+      final subdir = Directory('${temp.path}/dir')..createSync();
+
+      expect(readBoundedLocalFile(exact, maxBytes: 5), '12345');
+      expect(readBoundedLocalFile(tooLarge, maxBytes: 5), isNull);
+      expect(readBoundedLocalFile(multibyte, maxBytes: 5), isNull);
+      expect(readBoundedLocalFile(multibyte, maxBytes: 6), '\u20AC\u20AC');
+      expect(readBoundedLocalFile(missing, maxBytes: 5), isNull);
+      expect(readBoundedLocalFile(File(subdir.path), maxBytes: 5), isNull);
+
+      final linkPath = '${temp.path}/link.txt';
+      try {
+        Link(linkPath).createSync(exact.path);
+      } on FileSystemException catch (error) {
+        if (!Platform.isWindows || error.osError?.errorCode != 1314) rethrow;
+        return;
+      }
+      expect(readBoundedLocalFile(File(linkPath), maxBytes: 5), isNull);
+    });
+
     test('macOS hardening removes an explicit non-owner ACL', () {
       if (!Platform.isMacOS) return;
       final temp = File(

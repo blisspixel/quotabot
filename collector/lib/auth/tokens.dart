@@ -195,8 +195,12 @@ class TokenStore {
       if (type != FileSystemEntityType.file) {
         throw FileSystemException('invalid credential file', f.path);
       }
-      if (f.lengthSync() > _maxTokenBytes) return null;
-      final raw = f.readAsStringSync();
+      final raw = readBoundedLocalFile(
+        f,
+        maxBytes: _maxTokenBytes,
+        throwOnIoError: !suppressIoErrors,
+      );
+      if (raw == null) return null;
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return null;
       final json = decoded.cast<String, dynamic>();
@@ -486,10 +490,10 @@ class TokenStore {
         if (entity is! File) continue;
         final name = entity.uri.pathSegments.last;
         if (!name.startsWith(prefix) || !name.endsWith('.json')) continue;
-        if (entity.lengthSync() > _maxTokenBytes) continue;
+        final raw = readBoundedLocalFile(entity, maxBytes: _maxTokenBytes);
+        if (raw == null) continue;
         try {
-          final decoded =
-              jsonDecode(entity.readAsStringSync()) as Map<String, dynamic>;
+          final decoded = jsonDecode(raw) as Map<String, dynamic>;
           final account = decoded[_accountKey];
           if (account is String && _normalizeAccount(account) != null) {
             found.add(account);

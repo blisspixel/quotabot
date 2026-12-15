@@ -353,4 +353,51 @@ void main() {
       expect(storedText(), isNot(contains(transcriptCanary)));
     },
   );
+
+  test('oversized and symlinked projection files are rejected as unreadable',
+      () {
+    final file = claudeStatusProjectionFile(create: true);
+    file.writeAsStringSync(
+      ' ' * (claudeStatusProjectionMaxBytes + 1),
+      flush: true,
+    );
+    expect(
+      loadClaudeStatusProjection(now).state,
+      ClaudeStatusLoadState.unreadable,
+    );
+
+    // Seed a valid projection elsewhere, then link the projection path to it.
+    final validTarget = File('${temp.path}/valid_projection.json');
+    file.deleteSync();
+    ingest(payload(rateLimits: planLimits()));
+    validTarget.writeAsStringSync(file.readAsStringSync(), flush: true);
+    file.deleteSync();
+    try {
+      Link(file.path).createSync(validTarget.path);
+    } on FileSystemException catch (error) {
+      if (!Platform.isWindows || error.osError?.errorCode != 1314) rethrow;
+      return;
+    }
+
+    expect(
+      loadClaudeStatusProjection(now).state,
+      ClaudeStatusLoadState.unreadable,
+    );
+    // Clearing against a symlink fails closed without deleting the target.
+    final clearResult = ingest(
+      payload(
+        rateLimits: planLimits(includeFiveHour: false, includeSevenDay: false),
+      ),
+    );
+    expect(clearResult.kind, ClaudeStatusIngestKind.rejected);
+    expect(clearResult.rejection, claudeStatusRejectionStoreFailed);
+    expect(validTarget.existsSync(), isTrue);
+
+    // A dangling symlink is also unreadable, never treated as absent.
+    validTarget.deleteSync();
+    expect(
+      loadClaudeStatusProjection(now).state,
+      ClaudeStatusLoadState.unreadable,
+    );
+  });
 }

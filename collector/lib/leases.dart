@@ -774,15 +774,16 @@ class FileRouteLeaseStore implements RouteLeaseStore {
 }
 
 List<RouteLease> _readLeaseLedger(File file) {
-  if (!file.existsSync()) return [];
-  if (FileSystemEntity.typeSync(file.path, followLinks: false) !=
-      FileSystemEntityType.file) {
+  final type = FileSystemEntity.typeSync(file.path, followLinks: false);
+  if (type == FileSystemEntityType.notFound) return [];
+  if (type != FileSystemEntityType.file) {
     throw FileSystemException('invalid lease ledger', file.path);
   }
-  if (file.lengthSync() > 1024 * 1024) {
+  final raw = readBoundedLocalFile(file, maxBytes: 1024 * 1024);
+  if (raw == null) {
     throw FileSystemException('oversized lease ledger', file.path);
   }
-  final decoded = jsonDecode(file.readAsStringSync());
+  final decoded = jsonDecode(raw);
   if (decoded is! List<Object?>) {
     throw const FormatException('lease ledger is not a JSON array');
   }
