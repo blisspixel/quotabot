@@ -53,10 +53,15 @@ class XaiAuth {
         (init['verification_uri_complete'] ?? init['verification_uri'])
             ?.toString();
     final parsedUrl = rawUrl == null ? null : Uri.tryParse(rawUrl);
+    final host = parsedUrl?.host.toLowerCase() ?? '';
+    final trustedHost =
+        host == 'x.ai' || (host.endsWith('.x.ai') && !host.startsWith('.'));
     if (rawUrl == null ||
         parsedUrl == null ||
         !parsedUrl.isScheme('https') ||
-        parsedUrl.host.isEmpty ||
+        !trustedHost ||
+        parsedUrl.userInfo.isNotEmpty ||
+        RegExp(r'[\s"<>]').hasMatch(rawUrl) ||
         stripTerminalControl(rawUrl) != rawUrl) {
       throw StateError('device authorization failed: invalid verification URL');
     }

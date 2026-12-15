@@ -53,25 +53,53 @@ function Resolve-QuotabotDartSdkPath {
 
 function Resolve-QuotabotFlutterTool {
   $cmd = Get-Command flutter -ErrorAction SilentlyContinue
-  if (-not $cmd) { return $null }
+  if ($cmd) {
+    $bin = Split-Path -Parent $cmd.Source
+    $root = [IO.Path]::GetFullPath((Split-Path -Parent $bin))
+    $snapshot = Join-Path $root 'bin\cache\flutter_tools.snapshot'
+    $packages = Join-Path $root 'packages\flutter_tools\.dart_tool\package_config.json'
+    $dartSdk = Join-Path $root 'bin\cache\dart-sdk'
+    if (-not (Test-Path -LiteralPath $snapshot -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $packages -PathType Leaf) -or
+        -not (Test-Path -LiteralPath (Join-Path $dartSdk 'bin\dart.exe') -PathType Leaf)) {
+      throw "Flutter on PATH is incomplete under $root"
+    }
 
-  $bin = Split-Path -Parent $cmd.Source
-  $root = [IO.Path]::GetFullPath((Split-Path -Parent $bin))
-  $snapshot = Join-Path $root 'bin\cache\flutter_tools.snapshot'
-  $packages = Join-Path $root 'packages\flutter_tools\.dart_tool\package_config.json'
-  $dartSdk = Join-Path $root 'bin\cache\dart-sdk'
-  if (-not (Test-Path -LiteralPath $snapshot -PathType Leaf) -or
-      -not (Test-Path -LiteralPath $packages -PathType Leaf) -or
-      -not (Test-Path -LiteralPath (Join-Path $dartSdk 'bin\dart.exe') -PathType Leaf)) {
-    throw "Flutter on PATH is incomplete under $root"
+    return [pscustomobject]@{
+      Root = $root
+      Snapshot = $snapshot
+      Packages = $packages
+      DartSdk = $dartSdk
+    }
   }
 
-  return [pscustomobject]@{
-    Root = $root
-    Snapshot = $snapshot
-    Packages = $packages
-    DartSdk = $dartSdk
+  $candidates = @()
+  if ($env:LOCALAPPDATA) {
+    $candidates += (Join-Path $env:LOCALAPPDATA 'flutter\bin\flutter.bat')
   }
+  if ($env:USERPROFILE) {
+    $candidates += (Join-Path $env:USERPROFILE 'flutter\bin\flutter.bat')
+  }
+  foreach ($candidate in $candidates) {
+    if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
+    $bin = Split-Path -Parent $candidate
+    $root = [IO.Path]::GetFullPath((Split-Path -Parent $bin))
+    $snapshot = Join-Path $root 'bin\cache\flutter_tools.snapshot'
+    $packages = Join-Path $root 'packages\flutter_tools\.dart_tool\package_config.json'
+    $dartSdk = Join-Path $root 'bin\cache\dart-sdk'
+    if ((Test-Path -LiteralPath $snapshot -PathType Leaf) -and
+        (Test-Path -LiteralPath $packages -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $dartSdk 'bin\dart.exe') -PathType Leaf)) {
+      return [pscustomobject]@{
+        Root = $root
+        Snapshot = $snapshot
+        Packages = $packages
+        DartSdk = $dartSdk
+      }
+    }
+  }
+
+  return $null
 }
 
 function Get-QuotabotSpaceFreeParent {

@@ -215,6 +215,75 @@ void main() {
       expect(blocked.message, 'Theme install failed: git url is not allowed.');
     },
   );
+
+  test(
+    'store rejects symlink before stat/read and installs via single bounded read',
+    () async {
+      final root = await Directory.systemTemp.createTemp('quotabot-theme-sec-');
+      addTearDown(() async {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      });
+      final store = UserThemeStore(root);
+      final validSource = _theme(name: 'Ocean', slug: 'ocean');
+      final outside = File('${root.path}/outside.toml')
+        ..writeAsStringSync(validSource);
+
+      // Missing/non-regular file is refused cleanly by readFile.
+      final missingLoad = store.readFile(File('${root.path}/absent.toml'));
+      expect(missingLoad.result.ok, isFalse);
+      expect(missingLoad.result.refusal, contains('could not be read'));
+
+      // Single-read install rejects oversized cloned theme and copies valid
+      // theme bytes cleanly.
+      final oversizeInstall = await UserThemeStore(
+        root,
+        gitClone: (url, destination) async {
+          File('${destination.path}/huge.toml')
+              .writeAsStringSync('x' * (maxThemeFileBytes + 1));
+        },
+      ).installFromGit('https://example.com/quotabot-huge-theme.git');
+      expect(oversizeInstall.ok, isFalse);
+      expect(oversizeInstall.message, contains('16 KB'));
+
+      final cleanInstall = await UserThemeStore(
+        root,
+        gitClone: (url, destination) async {
+          File('${destination.path}/ocean.toml').writeAsStringSync(validSource);
+        },
+      ).installFromGit('https://example.com/quotabot-ocean-theme.git');
+      expect(cleanInstall.ok, isTrue, reason: cleanInstall.message);
+      expect(
+        File('${root.path}/ocean.toml').readAsStringSync(),
+        validSource,
+      );
+
+      // Symlink refusal in direct readFile and installFromGit destination.
+      final linkedInputPath = '${root.path}/linked-input.toml';
+      final linkedDestPath = '${root.path}/coral.toml';
+      try {
+        Link(linkedInputPath).createSync(outside.path);
+        Link(linkedDestPath).createSync(outside.path);
+      } on FileSystemException catch (error) {
+        if (!Platform.isWindows || error.osError?.errorCode != 1314) rethrow;
+        return;
+      }
+
+      final linkedLoad = store.readFile(File(linkedInputPath));
+      expect(linkedLoad.result.ok, isFalse);
+      expect(linkedLoad.result.refusal, contains('symlink'));
+
+      final destRefused = await UserThemeStore(
+        root,
+        gitClone: (url, destination) async {
+          File('${destination.path}/coral.toml')
+              .writeAsStringSync(_theme(name: 'Coral', slug: 'coral'));
+        },
+      ).installFromGit('https://example.com/quotabot-coral-theme.git');
+      expect(destRefused.ok, isFalse);
+      expect(destRefused.message, contains('destination is a symlink'));
+      expect(outside.readAsStringSync(), validSource);
+    },
+  );
 }
 
 void _expectBody(ThemeRgb color, UserTheme theme, String role) {

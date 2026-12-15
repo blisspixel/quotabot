@@ -381,9 +381,9 @@ class ProviderReadGate {
 
   SharedReadCapture? _readSharedCapture(File file) {
     try {
-      _requireRegularOrMissing(file.path);
-      if (!file.existsSync() || file.lengthSync() > _maxStateBytes) return null;
-      final value = jsonDecode(file.readAsStringSync());
+      final raw = readBoundedLocalFile(file, maxBytes: _maxStateBytes);
+      if (raw == null) return null;
+      final value = jsonDecode(raw);
       if (value is! Map<String, dynamic> ||
           value['schema'] != 'quotabot.shared-read.v1' ||
           value.keys.any(
@@ -495,12 +495,16 @@ class ProviderReadGate {
   }
 
   _ReadState? _readState(File file) {
-    _requireRegularOrMissing(file.path);
-    if (!file.existsSync()) return null;
-    if (file.lengthSync() > _maxStateBytes) {
+    final type = FileSystemEntity.typeSync(file.path, followLinks: false);
+    if (type == FileSystemEntityType.notFound) return null;
+    if (type != FileSystemEntityType.file) {
+      throw const FormatException('invalid metadata gate file');
+    }
+    final raw = readBoundedLocalFile(file, maxBytes: _maxStateBytes);
+    if (raw == null) {
       throw const FormatException('metadata gate state too large');
     }
-    final value = jsonDecode(file.readAsStringSync());
+    final value = jsonDecode(raw);
     if (value is! Map<String, dynamic> || value['schema'] != _schema) {
       throw const FormatException('invalid metadata gate schema');
     }

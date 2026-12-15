@@ -514,6 +514,43 @@ void main() {
       },
     );
 
+    test(
+      'load and accounts ignore oversized records and symlinked account files',
+      () {
+        final dir = quotabotDir('auth');
+        final oversizedDefault = File('${dir.path}/$provider.json')
+          ..writeAsStringSync(' ' * (128 * 1024 + 1), flush: true);
+        expect(oversizedDefault.existsSync(), isTrue);
+        expect(TokenStore.loadRecord(provider), isNull);
+        expect(TokenStore.load(provider), isNull);
+
+        TokenStore.save(
+          provider,
+          const Tokens(accessToken: 'good'),
+          account: 'valid@example.com',
+        );
+        final oversizedAccount = File(
+          '${dir.path}/${provider}_account_${'a' * 64}.json',
+        )..writeAsStringSync(' ' * (128 * 1024 + 1), flush: true);
+        expect(oversizedAccount.existsSync(), isTrue);
+        expect(TokenStore.accounts(provider), ['valid@example.com']);
+
+        final linkedTarget = File('${tempConfig.path}/linked-account.json')
+          ..writeAsStringSync(
+            jsonEncode({'access_token': 'x', '_account': 'linked@example.com'}),
+            flush: true,
+          );
+        final linkedSlot = '${dir.path}/${provider}_account_${'b' * 64}.json';
+        try {
+          Link(linkedSlot).createSync(linkedTarget.path);
+        } on FileSystemException {
+          if (Platform.isWindows) return;
+          rethrow;
+        }
+        expect(TokenStore.accounts(provider), ['valid@example.com']);
+      },
+    );
+
     test('save tolerates a reader during atomic replacement', () async {
       TokenStore.save(
         provider,
@@ -2246,6 +2283,88 @@ void main() {
       expect(TokenStore.exists(provider), isFalse);
       expect(TokenStore.accounts(provider), isEmpty);
       expect(ProviderDisconnectStore.isDisconnected(provider), isTrue);
+    });
+
+    test(
+      'rejects untrusted hosts, userInfo, whitespace, quotes, and angle brackets',
+      () async {
+        for (final badUrl in [
+          'https://evil.com/activate',
+          'https://notx.ai/activate',
+          'https://.x.ai/activate',
+          'http://x.ai/activate',
+          'https://user@x.ai/activate',
+          'https://user:pass@auth.x.ai/activate',
+          'https://x.ai/activate now',
+          'https://x.ai/activate\tcode',
+          'https://x.ai/activate"quoted',
+          'https://x.ai/activate<tag>',
+          'https://x.ai/activate>out',
+          'https://x.ai/activate\x1b[31m',
+        ]) {
+          var prompted = false;
+          final mock = MockClient((req) async => http.Response(
+                jsonEncode({
+                  'device_code': 'DC',
+                  'interval': 0,
+                  'verification_uri_complete': badUrl,
+                  'user_code': 'ABCD',
+                }),
+                200,
+              ));
+          await expectLater(
+            XaiAuth(client: mock).deviceLogin(
+              prompt: (_, __) => prompted = true,
+            ),
+            throwsA(
+              isA<StateError>().having(
+                (e) => e.message,
+                'message',
+                contains('invalid verification URL'),
+              ),
+            ),
+            reason: badUrl,
+          );
+          expect(prompted, isFalse, reason: badUrl);
+        }
+      },
+    );
+
+    test('accepts x.ai and auth.x.ai verification URLs', () async {
+      for (final validUrl in [
+        'https://x.ai/activate',
+        'https://auth.x.ai/activate?user_code=ABCD',
+      ]) {
+        String? shownUrl;
+        final mock = MockClient((req) async {
+          if (req.url.toString().contains('device/code')) {
+            return http.Response(
+              jsonEncode({
+                'device_code': 'DC',
+                'interval': 0,
+                'verification_uri_complete': validUrl,
+                'user_code': 'ABCD',
+              }),
+              200,
+            );
+          }
+          return http.Response(jsonEncode({'error': 'access_denied'}), 400);
+        });
+        await expectLater(
+          XaiAuth(client: mock).deviceLogin(
+            prompt: (url, _) => shownUrl = url,
+          ),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('access_denied'),
+            ),
+          ),
+          reason: validUrl,
+        );
+        expect(shownUrl, validUrl);
+      }
     });
   });
 }

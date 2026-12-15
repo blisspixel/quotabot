@@ -859,4 +859,37 @@ void main() {
       expect(grokBillingWindowFromJson({}), isNull);
     });
   });
+
+  group('GrokAdapter.readVersionFile', () {
+    test(
+        'reads valid bounded version and rejects oversized, invalid, or symlinks',
+        () {
+      final valid = File('${temp.path}/version.json')
+        ..writeAsStringSync(jsonEncode({'version': '1.2.3'}));
+      expect(GrokAdapter.readVersionFile(valid), '1.2.3');
+
+      final invalid = File('${temp.path}/bad-version.json')
+        ..writeAsStringSync(jsonEncode({'version': '1.2.3-evil\r\n'}));
+      expect(GrokAdapter.readVersionFile(invalid), isNull);
+
+      final missing = File('${temp.path}/missing-version.json');
+      expect(GrokAdapter.readVersionFile(missing), isNull);
+
+      final oversized = File('${temp.path}/huge-version.json')
+        ..writeAsStringSync(
+          '{"version":"1.2.3","pad":"${'a' * 4096}"}',
+          flush: true,
+        );
+      expect(GrokAdapter.readVersionFile(oversized), isNull);
+
+      final linkedPath = '${temp.path}/linked-version.json';
+      try {
+        Link(linkedPath).createSync(valid.path);
+      } on FileSystemException catch (error) {
+        if (!Platform.isWindows || error.osError?.errorCode != 1314) rethrow;
+        return;
+      }
+      expect(GrokAdapter.readVersionFile(File(linkedPath)), isNull);
+    });
+  });
 }

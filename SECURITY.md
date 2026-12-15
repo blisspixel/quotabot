@@ -78,11 +78,13 @@ reads and writes helps scope any report:
   and promptly closes early rejections with incomplete bodies. The Python MCP
   example bypasses ambient HTTP proxy settings for its bearer-bearing loopback
   transport.
-- Alert webhooks are loopback-only by default. Enabling an external host is an
-  explicit disclosure of alert metadata, which can include provider, account,
-  window, remaining percentage, reset, and suggested route. Prompts, source,
-  model output, credential values, and raw transport exceptions are never
-  webhook fields or delivery errors.
+- Alert webhooks are loopback-only by default, bypass ambient HTTP proxies on
+  loopback delivery, reject URLs carrying embedded credentials (`userInfo`),
+  and never follow HTTP redirects even when an external host is explicitly
+  enabled. Enabling an external host is an explicit disclosure of alert
+  metadata, which can include provider, account, window, remaining percentage,
+  reset, and suggested route. Prompts, source, model output, credential values,
+  and raw transport exceptions are never webhook fields or delivery errors.
 
 ## Scope
 

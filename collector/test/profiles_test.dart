@@ -427,4 +427,75 @@ void main() {
     persistHiddenTarget('lemonade', hide: false);
     expect(loadDurableHiddenTargets(), isNot(contains('lemonade')));
   });
+
+  test(
+    'saveDesktopPrefsHiddenTargets enforces UTF-8 byte cap and owner-only hardening',
+    () {
+      final root = Directory.systemTemp.createTempSync('quotabot_prefs_sec_');
+      addTearDown(() {
+        setQuotabotDirOverrideForTesting(null);
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      });
+      setQuotabotDirOverrideForTesting(root);
+
+      final prefsDir = Directory('${root.path}/quotabot/app')
+        ..createSync(recursive: true);
+      final prefsFile = File('${prefsDir.path}/prefs.json');
+
+      // 21836 euro signs (3 UTF-8 bytes each = 65508 bytes) plus JSON wrapper
+      // fits inside 64 KiB on disk, but adding "antigravity" crosses 65536
+      // UTF-8 bytes even though Dart String.length stays around 21872 chars.
+      final initialMultibyte = jsonEncode({
+        'note': '\u20AC' * 21836,
+        'hidden': <String>[],
+      });
+      expect(
+          utf8.encode(initialMultibyte).length, lessThanOrEqualTo(64 * 1024));
+      prefsFile.writeAsStringSync(initialMultibyte, flush: true);
+
+      saveDesktopPrefsHiddenTargets({'antigravity'});
+      expect(prefsFile.readAsStringSync(), initialMultibyte);
+
+      // Failed hardening must not overwrite prefs.json or leave temp files.
+      final smallInitial = jsonEncode({'hidden': <String>[], 'compact': true});
+      prefsFile.writeAsStringSync(smallInitial, flush: true);
+      saveDesktopPrefsHiddenTargets(
+        {'kiro'},
+        hardenFile: (_) =>
+            throw const FileSystemException('simulated hardening failure'),
+      );
+      expect(prefsFile.readAsStringSync(), smallInitial);
+      expect(
+        prefsDir.listSync().where((entry) => entry.path.endsWith('.tmp')),
+        isEmpty,
+      );
+
+      // Default hardening enforces owner-only permissions on directory & file.
+      if (Platform.isWindows) {
+        final seeded = Process.runSync(
+          'icacls',
+          [prefsDir.path, '/grant', '*S-1-1-0:(R)'],
+        );
+        expect(seeded.exitCode, 0);
+      } else {
+        final seeded = Process.runSync('chmod', ['0644', prefsFile.path]);
+        expect(seeded.exitCode, 0);
+      }
+      saveDesktopPrefsHiddenTargets({'kiro'});
+      final updated =
+          jsonDecode(prefsFile.readAsStringSync()) as Map<String, dynamic>;
+      expect(updated['hidden'], ['kiro']);
+      if (Platform.isWindows) {
+        final dirAcl = Process.runSync('icacls', [prefsDir.path]);
+        final fileAcl = Process.runSync('icacls', [prefsFile.path]);
+        expect(dirAcl.exitCode, 0);
+        expect(fileAcl.exitCode, 0);
+        expect(dirAcl.stdout.toString(), isNot(contains('(R)')));
+        expect(fileAcl.stdout.toString(), isNot(contains('(R)')));
+      } else {
+        expect(prefsDir.statSync().mode & 0x3f, 0);
+        expect(prefsFile.statSync().mode & 0x3f, 0);
+      }
+    },
+  );
 }

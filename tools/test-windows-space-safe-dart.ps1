@@ -143,4 +143,34 @@ if ($null -eq $originalDartSdk) {
   throw 'Disable-QuotabotSpaceSafeDart did not restore DART_SDK.'
 }
 
+$fallbackRoot = Join-Path $parent "flutter-fallback-$([guid]::NewGuid().ToString('N'))"
+$fakeLocalAppData = Join-Path $fallbackRoot 'local'
+$fakeFlutter = Join-Path $fakeLocalAppData 'flutter'
+$originalLocalAppData = $env:LOCALAPPDATA
+$originalUserProfile = $env:USERPROFILE
+try {
+  New-Item -ItemType Directory -Force -Path (Join-Path $fakeFlutter 'bin\cache\dart-sdk\bin') | Out-Null
+  New-Item -ItemType Directory -Force -Path (Join-Path $fakeFlutter 'packages\flutter_tools\.dart_tool') | Out-Null
+  Set-Content -LiteralPath (Join-Path $fakeFlutter 'bin\flutter.bat') -Value '@echo off' -NoNewline
+  Set-Content -LiteralPath (Join-Path $fakeFlutter 'bin\cache\flutter_tools.snapshot') -Value 'snap' -NoNewline
+  Set-Content -LiteralPath (Join-Path $fakeFlutter 'packages\flutter_tools\.dart_tool\package_config.json') -Value '{}' -NoNewline
+  Set-Content -LiteralPath (Join-Path $fakeFlutter 'bin\cache\dart-sdk\bin\dart.exe') -Value 'dart' -NoNewline
+
+  $env:Path = ''
+  $env:LOCALAPPDATA = $fakeLocalAppData
+  $env:USERPROFILE = Join-Path $fallbackRoot 'profile'
+  $resolvedFallback = Resolve-QuotabotFlutterTool
+  if (-not $resolvedFallback) {
+    throw 'Resolve-QuotabotFlutterTool did not fall back to LOCALAPPDATA\flutter.'
+  }
+  if ([IO.Path]::GetFullPath($resolvedFallback.Root) -ne [IO.Path]::GetFullPath($fakeFlutter)) {
+    throw "Unexpected fallback Flutter root: $($resolvedFallback.Root)"
+  }
+} finally {
+  $env:Path = $originalPath
+  $env:LOCALAPPDATA = $originalLocalAppData
+  $env:USERPROFILE = $originalUserProfile
+  Remove-Item -LiteralPath $fallbackRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 Write-Host 'Windows space-safe Dart helper tests passed.'

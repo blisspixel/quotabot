@@ -485,7 +485,11 @@ Set<String> loadDesktopPrefsHiddenTargets() {
   }
 }
 
-void saveDesktopPrefsHiddenTargets(Set<String> hidden) {
+void saveDesktopPrefsHiddenTargets(
+  Set<String> hidden, {
+  void Function(File)? hardenFile,
+  void Function(Directory)? hardenDirectory,
+}) {
   try {
     final file = File('${quotabotDir('app', create: false).path}/prefs.json');
     final raw = readBoundedLocalFile(file, maxBytes: _maxDesktopPrefsBytes);
@@ -495,8 +499,13 @@ void saveDesktopPrefsHiddenTargets(Set<String> hidden) {
     final map = Map<String, dynamic>.from(decoded);
     map['hidden'] = _sorted(_hiddenSet(hidden));
     final encoded = jsonEncode(map);
-    if (encoded.length > _maxDesktopPrefsBytes) return;
-    writeAtomicOwnerOnlyString(file, encoded);
+    if (utf8.encode(encoded).length > _maxDesktopPrefsBytes) return;
+    writeAtomicOwnerOnlyString(
+      file,
+      encoded,
+      hardenFile: hardenFile ?? enforceOwnerOnlyFile,
+      hardenDirectory: hardenDirectory ?? enforceOwnerOnlyDirectory,
+    );
   } catch (_) {}
 }
 

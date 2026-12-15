@@ -4,6 +4,34 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+- Security and trust-boundary hardening:
+  - `webhook.dart` unconditionally disables HTTP redirects (including when
+    `allowExternal` is enabled), rejects URLs with `userInfo` or empty hosts,
+    cancels in-flight deliveries on timeout with `AbortableRequest`, and forces
+    `DIRECT` routing for loopback webhooks so ambient proxy variables cannot
+    redirect local alerts off-host.
+  - `oauth_util.dart` and `xai_auth.dart` reject `userInfo`, whitespace, quotes,
+    and angle brackets in browser and device-login URLs, restrict xAI device
+    verification hosts to `x.ai` / `*.x.ai`, launch detached browser processes
+    with absolute/PATH-validated executables, and fail closed on fixed-port
+    IPv6 loopback bind errors outside the explicit IPv6-unsupported allowlist.
+  - `util.dart` restricts Windows `PATH` executable resolution to local
+    drive-rooted directories (rejecting UNC shares and skipping malformed
+    entries without throwing) and enforces a single-handle `maxBytes + 1` cap
+    in `readBoundedLocalFile`.
+  - `profiles.dart`, `user_theme_store.dart`, `claude_session_projection.dart`,
+    `adapters/grok.dart`, `auth/tokens.dart`, `local_http_auth.dart`,
+    `provider_read_gate.dart`, and `leases.dart` enforce UTF-8 byte-length
+    limits, owner-only hardening on desktop preference rewrites, single-read
+    theme installs with pre-stat symlink checks, and symlink-safe single-handle
+    bounded local file reads.
+  - `catalog_audit.dart` routes model-list requests through
+    `sendMetadataRequest` (`followRedirects: false`, bounded response size, and
+    abortable request timeouts) without exposing URI query secrets in errors.
+  - `tools/windows-space-safe-dart.ps1` falls back to standard per-user
+    Flutter SDK paths in `Resolve-QuotabotFlutterTool`, matching
+    `Resolve-QuotabotDartSdkPath`.
+
 ## 0.11.26 - 2026-12-08
 
 - Security and trust-boundary hardening:

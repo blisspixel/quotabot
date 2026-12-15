@@ -19,6 +19,9 @@ const claudeStatusProjectionSource = 'claude_status_line';
 /// Status-line stdin ceiling. A documented payload is a few kilobytes.
 const claudeStatusStdinLimitBytes = 64 * 1024;
 
+/// Maximum byte size accepted when reading the stored projection file.
+const claudeStatusProjectionMaxBytes = 64 * 1024;
+
 const claudeStatusRejectionStdinEmpty = 'stdin_empty';
 const claudeStatusRejectionStdinTooLarge = 'stdin_too_large';
 const claudeStatusRejectionInvalidUtf8 = 'invalid_utf8';
@@ -135,10 +138,21 @@ File claudeStatusProjectionFile({bool create = false}) {
 
 ClaudeStatusLoad loadClaudeStatusProjection(int now) {
   final file = claudeStatusProjectionFile();
-  if (!file.existsSync()) return const ClaudeStatusLoad.absent();
+  final type = FileSystemEntity.typeSync(file.path, followLinks: false);
+  if (type == FileSystemEntityType.notFound) {
+    return const ClaudeStatusLoad.absent();
+  }
+  if (type != FileSystemEntityType.file) {
+    return const ClaudeStatusLoad.unreadable();
+  }
+  final raw = readBoundedLocalFile(
+    file,
+    maxBytes: claudeStatusProjectionMaxBytes,
+  );
+  if (raw == null) return const ClaudeStatusLoad.unreadable();
   Object? decoded;
   try {
-    decoded = jsonDecode(file.readAsStringSync());
+    decoded = jsonDecode(raw);
   } catch (_) {
     return const ClaudeStatusLoad.unreadable();
   }
@@ -328,7 +342,16 @@ int _observedAt(
 ClaudeStatusIngest _deleteProjection() {
   final file = claudeStatusProjectionFile();
   try {
-    if (file.existsSync()) file.deleteSync();
+    final type = FileSystemEntity.typeSync(file.path, followLinks: false);
+    if (type == FileSystemEntityType.notFound) {
+      return const ClaudeStatusIngest.cleared();
+    }
+    if (type != FileSystemEntityType.file) {
+      return const ClaudeStatusIngest.rejected(
+        claudeStatusRejectionStoreFailed,
+      );
+    }
+    file.deleteSync();
   } catch (_) {
     return const ClaudeStatusIngest.rejected(claudeStatusRejectionStoreFailed);
   }

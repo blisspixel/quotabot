@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 
 /// Whether [url] targets the local loopback interface (127.0.0.0/8, ::1, or the
 /// "localhost" name) over http(s). The alert webhook stays loopback-only unless
@@ -10,7 +11,9 @@ import 'package:http/http.dart' as http;
 /// cannot quietly send even quota metadata off the machine.
 bool isLoopbackUrl(String url) {
   final uri = Uri.tryParse(url);
-  if (uri == null || !(uri.isScheme('http') || uri.isScheme('https'))) {
+  if (uri == null ||
+      !(uri.isScheme('http') || uri.isScheme('https')) ||
+      uri.userInfo.isNotEmpty) {
     return false;
   }
   final host = uri.host.toLowerCase();
@@ -47,7 +50,10 @@ Future<WebhookResult> postAlert(
   http.Client? client,
 }) async {
   final uri = Uri.tryParse(url);
-  if (uri == null || !(uri.isScheme('http') || uri.isScheme('https'))) {
+  if (uri == null ||
+      !(uri.isScheme('http') || uri.isScheme('https')) ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty) {
     return const WebhookResult(ok: false, error: 'invalid webhook url');
   }
   if (!allowExternal && !isLoopbackUrl(url)) {
@@ -56,19 +62,36 @@ Future<WebhookResult> postAlert(
       error: 'refusing non-loopback host (pass allowExternal to permit it)',
     );
   }
-  final c = client ?? http.Client();
+  // Never let HTTP_PROXY/HTTPS_PROXY route a loopback-only webhook off-host.
+  final c = client ??
+      (allowExternal
+          ? http.Client()
+          : IOClient(HttpClient()..findProxy = (_) => 'DIRECT'));
   final stopwatch = Stopwatch()..start();
+  final abort = Completer<void>();
+  void triggerAbort() {
+    if (!abort.isCompleted) abort.complete();
+  }
+
+  final deadlineTimer = Timer(timeout, triggerAbort);
   Duration remainingTimeout() {
     final remaining = timeout - stopwatch.elapsed;
     if (remaining.isNegative || remaining == Duration.zero) {
+      triggerAbort();
       throw TimeoutException('webhook delivery deadline exceeded');
     }
     return remaining;
   }
 
   try {
-    final request = http.Request('POST', uri)
-      ..followRedirects = allowExternal
+    // Refuse redirects unconditionally so an external webhook cannot pivot to
+    // cloud metadata (169.254.169.254), loopback services, or cleartext HTTP.
+    final request = http.AbortableRequest(
+      'POST',
+      uri,
+      abortTrigger: abort.future,
+    )
+      ..followRedirects = false
       ..headers['content-type'] = 'application/json'
       ..body = jsonEncode(payload);
     final resp = await c.send(request).timeout(remainingTimeout());
@@ -79,8 +102,10 @@ Future<WebhookResult> postAlert(
     final ok = resp.statusCode >= 200 && resp.statusCode < 300;
     return WebhookResult(ok: ok, statusCode: resp.statusCode);
   } catch (_) {
+    triggerAbort();
     return const WebhookResult(ok: false, error: 'transport failure');
   } finally {
+    deadlineTimer.cancel();
     if (client == null) c.close();
   }
 }

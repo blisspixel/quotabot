@@ -389,7 +389,6 @@ String _posixChmodExecutable() {
   return 'chmod';
 }
 
-final RegExp _windowsAbsolutePathPattern = RegExp(r'^(?:[A-Za-z]:[\\/]|\\\\)');
 final RegExp _windowsDriveRootPattern = RegExp(r'^[A-Za-z]:[\\/]');
 
 /// Resolves a Windows system executable under `%SystemRoot%` so bare command
@@ -428,19 +427,19 @@ String? resolvePathExecutable(
     final trimmed = rawEntry.trim().replaceAll('"', '');
     if (trimmed.isEmpty || trimmed == '.') continue;
     final isAbsolute = windows
-        ? _windowsAbsolutePathPattern.hasMatch(trimmed)
+        ? _windowsDriveRootPattern.hasMatch(trimmed)
         : trimmed.startsWith('/');
     if (!isAbsolute) continue;
-    final normalized = _normalizeDirPath(
-      Uri.directory(trimmed, windows: windows).toFilePath(windows: windows),
-      windows: windows,
-    );
-    if (normalized.isEmpty || normalized == cwd || !seen.add(normalized)) {
-      continue;
-    }
-    final joiner = windows ? '\\' : '/';
-    final candidate = '$trimmed$joiner$executableName';
     try {
+      final normalized = _normalizeDirPath(
+        Uri.directory(trimmed, windows: windows).toFilePath(windows: windows),
+        windows: windows,
+      );
+      if (normalized.isEmpty || normalized == cwd || !seen.add(normalized)) {
+        continue;
+      }
+      final joiner = windows ? '\\' : '/';
+      final candidate = '$trimmed$joiner$executableName';
       if (FileSystemEntity.typeSync(candidate, followLinks: true) !=
           FileSystemEntityType.file) {
         continue;
@@ -469,7 +468,14 @@ String _normalizeDirPath(String path, {required bool windows}) {
 
 /// Reads a regular local file without following symlinks and within [maxBytes].
 /// Returns null when the file is missing, a symlink, unreadable, or oversized.
-String? readBoundedLocalFile(File file, {int maxBytes = 128 * 1024}) {
+/// When [throwOnIoError] is true, [FileSystemException] from opening or reading
+/// the file is rethrown so callers can distinguish I/O failures from missing or
+/// oversized files.
+String? readBoundedLocalFile(
+  File file, {
+  int maxBytes = 128 * 1024,
+  bool throwOnIoError = false,
+}) {
   try {
     if (FileSystemEntity.typeSync(file.path, followLinks: false) !=
         FileSystemEntityType.file) {
@@ -479,11 +485,15 @@ String? readBoundedLocalFile(File file, {int maxBytes = 128 * 1024}) {
     try {
       final length = raf.lengthSync();
       if (length < 0 || length > maxBytes) return null;
-      final bytes = raf.readSync(length);
+      final bytes = raf.readSync(maxBytes + 1);
+      if (bytes.length > maxBytes) return null;
       return utf8.decode(bytes);
     } finally {
       raf.closeSync();
     }
+  } on FileSystemException {
+    if (throwOnIoError) rethrow;
+    return null;
   } catch (_) {
     return null;
   }
