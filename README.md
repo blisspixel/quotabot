@@ -10,8 +10,7 @@ and recommends where to send the next request. It also inspects supported local
 runtimes (loaded models, active context, and memory/hardware fit) so you can
 route on-device directly or fall back when subscription caps run low.
 
-> **Current stable:** 0.11.23. quotabot remains under active 0.x development.
-> **Pending publication:** 0.11.26.
+> **Current stable:** 0.11.26. quotabot remains under active 0.x development.
 > **Next:** installed harness proof, idle-machine account freshness, a positive
 > on-device producer, and a supported Claude quota integration remain open.
 > Native signing proceeds alongside product development and remains a 1.0
@@ -168,10 +167,10 @@ adapter. Full promises and architecture: [Principles](docs/PRINCIPLES.md),
 
 ## Release status
 
-Current verified stable release: [v0.11.23](https://github.com/blisspixel/quotabot/releases/tag/v0.11.23)
-([main CI](https://github.com/blisspixel/quotabot/actions/runs/47946669167),
-[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/47946808133),
-[Install smoke](https://github.com/blisspixel/quotabot/actions/runs/47964876626)).
+Current verified stable release: [v0.11.26](https://github.com/blisspixel/quotabot/releases/tag/v0.11.26)
+([main CI](https://github.com/blisspixel/quotabot/actions/runs/48123392456),
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/48123523976),
+[Install smoke](https://github.com/blisspixel/quotabot/actions/runs/48155767115)).
 Full release history is in [CHANGELOG.md](CHANGELOG.md); full verification
 details and open 1.0 gates live in [docs/README.md](docs/README.md) and
 [ROADMAP.md](ROADMAP.md#next).

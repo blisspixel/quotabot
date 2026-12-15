@@ -4,24 +4,28 @@ Start with the shortest path for what you need.
 
 ## Project status
 
-The current verified stable release is 0.11.23.
+The current verified stable release is 0.11.26.
 
-Version 0.11.23 ships routing-math and calibration fixes (continuous waste
-projection, monotonic burn confidence, window-scoped shrinkage, refill-bounded
-tier fit with Clopper-Pearson bounds, Brier-skill calibration replay, and
-process-noise uncertainty), KV-cache local memory fit for standard and hybrid
-GGUF models, the Antigravity catalog refresh (`gemini-4-neon`, deprecated
-`gemini-4-argon` attribution), streamlined agent docs, multi-machine quota
-research, and `filelock 4.3.3`.
-[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.11.23)
+Version 0.11.26 ships security and trust-boundary hardening (Base64 UTF-8
+PowerShell ACL paths, strict SID validation, POSIX absolute-path `chmod`,
+System32/non-CWD executable resolution, default no-redirect bounded metadata
+reads across Dart and TypeScript MCP HTTP, symlink-refusing exclusive atomic
+writes, hardened git theme clone, and install/uninstall process lifecycle
+guards), core correctness fixes (file_guard lock leak, account-scoped CLI
+calibration buckets, KV-cache context-aware local route advice, zero outbound
+Claude `/profile` calls during deferred cooldowns, and finite Insights JSON),
+upgraded desktop card right-click menus with account/plan/status metadata and
+in-app Codex/Grok/Antigravity account connect, Settings Display theme selector,
+Analytics chart fixes, and refreshed gallery screenshots and docs.
+[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.11.26)
 
-The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/47946669167),
-[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/47946808133), and
-[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/47964876626).
+The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/48123392456),
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/48123523976), and
+[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/48155767115).
 The immutable fourteen-asset set contains four CLI and three desktop
 archive/checksum pairs. Publication verified exact workflow provenance and
 fresh downloads. Unpinned Latest smoke covers clean install, upgrade from
-0.11.22, persistent state, source setup, and stable-channel resolution on
+0.11.24, persistent state, source setup, and stable-channel resolution on
 Windows, macOS, and Linux. Desktop checks verify Windows/Linux startup and
 the installed macOS bundle.
 

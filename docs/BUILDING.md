@@ -701,14 +701,14 @@ check remain separate release-candidate requirements.
 
 ### Baseline release evidence
 
-The current verified baseline is [0.11.23](https://github.com/blisspixel/quotabot/releases/tag/v0.11.23),
-desktop build 78, from `ab7483f2a04c7eae71909ed2316c8b3a3d47daf8`. It passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/47946669167),
-[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/47946808133), and
-[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/47964876626).
+The current verified baseline is [0.11.26](https://github.com/blisspixel/quotabot/releases/tag/v0.11.26),
+desktop build 81, from `89d319e1c7ec2f5166f9bae14c50af61906f59da`. It passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/48123392456),
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/48123523976), and
+[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/48155767115).
 The tagged workflow produced an attested handoff. Owner publication verified
 the exact fourteen assets, freshly downloaded every draft asset, checked
 checksum and provenance, and published immutably. Unpinned Latest smoke upgraded
-from 0.11.22 and covered clean install, persistent state, source setup, and
+from 0.11.24 and covered clean install, persistent state, source setup, and
 stable-channel resolution on Windows, macOS, and Linux. Desktop startup is
 checked on Windows/Linux; macOS verifies the installed bundle. Platform signing
 and interactive accessibility remain separate acceptance criteria.
