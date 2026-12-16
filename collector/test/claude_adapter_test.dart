@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:quotabot_collector/adapters/claude.dart';
 import 'package:quotabot_collector/auth/provider_disconnect.dart';
 import 'package:quotabot_collector/auth/tokens.dart';
+import 'package:quotabot_collector/drift.dart';
 import 'package:quotabot_collector/models.dart';
 import 'package:quotabot_collector/provider_adapters.dart';
 import 'package:quotabot_collector/provider_read_gate.dart';
@@ -1579,6 +1580,154 @@ void main() {
       'token expired (re-run claude, or quotabot login claude)',
     );
     expect(accounts.single.plan, 'pro');
+  });
+
+  test('uses Claude desktop history when the host token is long expired',
+      () async {
+    final now = nowEpoch();
+    const org = '11111111-1111-1111-1111-111111111111';
+    credentials.writeAsStringSync(jsonEncode({
+      'claudeAiOauth': {
+        'accessToken': 'stale-host-token',
+        'refreshToken': hostRefreshToken,
+        'subscriptionType': 'max',
+        'expiresAt': (now - 3600) * 1000,
+        'refreshTokenExpiresAt': (now + 86400) * 1000,
+        'organizationUuid': org,
+      },
+    }));
+    final history = File('${temp.path}/plan-usage-history.json');
+    history.writeAsStringSync(jsonEncode({
+      'version': 2,
+      'samples': [
+        {
+          't': (now - 120) * 1000,
+          'org': org,
+          'u': {'sd': 100, 'xu': 12.5},
+        },
+      ],
+    }));
+    var requests = 0;
+    final adapter = ClaudeAdapter(
+      readGate: readGate,
+      credentialsFile: credentials,
+      planUsageHistoryFile: history,
+      grantToken: () async => null,
+      client: MockClient((_) async {
+        requests++;
+        return http.Response('{}', 401);
+      }),
+    );
+
+    final single = await adapter.collect();
+    final accounts = await adapter.collectAccounts();
+
+    expect(requests, 0);
+    for (final quota in [single, accounts.single]) {
+      expect(quota.ok, isTrue);
+      expect(quota.source, claudeDesktopPlanUsageSource);
+      expect(quota.windows.map((window) => window.label), ['weekly']);
+      expect(quota.windows.single.usedPercent, 100);
+      expect(quota.windows.single.resetsAt, isNull);
+      expect(quota.modelQuotas, isEmpty);
+      expect(quota.plan, 'max');
+      expect(quota.account, hostIdentity());
+      expect(quota.asOf, now - 120);
+      expect(quota.details, [
+        'Claude desktop usage history',
+        'Extra usage 12.5% of credits',
+      ]);
+    }
+  });
+
+  test('ignores Claude desktop history for a different organization', () async {
+    final now = nowEpoch();
+    credentials.writeAsStringSync(jsonEncode({
+      'claudeAiOauth': {
+        'accessToken': 'stale-host-token',
+        'refreshToken': hostRefreshToken,
+        'subscriptionType': 'max',
+        'expiresAt': (now - 3600) * 1000,
+        'refreshTokenExpiresAt': (now + 86400) * 1000,
+        'organizationUuid': '11111111-1111-1111-1111-111111111111',
+      },
+    }));
+    final history = File('${temp.path}/plan-usage-history.json');
+    history.writeAsStringSync(jsonEncode({
+      'version': 2,
+      'samples': [
+        {
+          't': (now - 120) * 1000,
+          'org': '22222222-2222-2222-2222-222222222222',
+          'u': {'sd': 100},
+        },
+      ],
+    }));
+    final quota = await ClaudeAdapter(
+      readGate: readGate,
+      credentialsFile: credentials,
+      planUsageHistoryFile: history,
+      grantToken: () async => null,
+      client: MockClient((_) async => http.Response('{}', 401)),
+    ).collect();
+
+    expect(quota.ok, isFalse);
+    expect(
+      quota.error,
+      'token expired (open claude to refresh, or run: quotabot login claude)',
+    );
+  });
+
+  test('desktop history lookup stays inside the test root', () {
+    final file = claudeDesktopPlanUsageHistoryFile();
+    expect(file.path, contains(temp.path));
+    expect(file.path, endsWith('plan-usage-history.json'));
+
+    String joined(List<String> parts) => parts.join(Platform.pathSeparator);
+    expect(
+      claudeDesktopPlanUsageHistoryFileAt(
+        homePath: r'C:\Users\tester',
+        appDataPath: r'C:\Users\tester\AppData\Roaming',
+        xdgConfigPath: null,
+        windows: true,
+        macOS: false,
+      ).path,
+      joined([
+        r'C:\Users\tester\AppData\Roaming',
+        'Claude',
+        'plan-usage-history.json',
+      ]),
+    );
+    expect(
+      claudeDesktopPlanUsageHistoryFileAt(
+        homePath: '/Users/tester',
+        appDataPath: null,
+        xdgConfigPath: null,
+        windows: false,
+        macOS: true,
+      ).path,
+      joined([
+        '/Users/tester',
+        'Library',
+        'Application Support',
+        'Claude',
+        'plan-usage-history.json',
+      ]),
+    );
+    expect(
+      claudeDesktopPlanUsageHistoryFileAt(
+        homePath: '/home/tester',
+        appDataPath: null,
+        xdgConfigPath: null,
+        windows: false,
+        macOS: false,
+      ).path,
+      joined([
+        '/home/tester/.config',
+        'Claude',
+        'plan-usage-history.json',
+      ]),
+    );
   });
 
   test(

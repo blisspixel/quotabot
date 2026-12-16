@@ -1916,6 +1916,142 @@ void main() {
       expect(claudeWindows({'seven_day': 'nope'}), isEmpty);
     });
 
+    test('reads a Claude desktop history sample as the seven-day pool', () {
+      const now = 1_700_000_000;
+      final usage = claudeDesktopPlanUsageHistory(
+        {
+          'version': 2,
+          'samples': [
+            {
+              't': (now - 3600) * 1000,
+              'org': 'org-old',
+              'u': {'sd': 40, 'fh': 5},
+            },
+            {
+              't': (now - 60) * 1000,
+              'org': 'Org-A',
+              'u': {
+                'sd': 100,
+                'so': 0,
+                'sn': 12,
+                'cw': 3,
+                'oa': 80,
+                'xu': 12.5,
+              },
+            },
+          ],
+        },
+        observedAt: now,
+        organizationId: 'org-a',
+      );
+
+      expect(usage, isNotNull);
+      expect(usage!.observedAt, now - 60);
+      expect(usage.windows.map((window) => window.label), ['weekly']);
+      expect(usage.windows.single.usedPercent, 100);
+      expect(usage.windows.single.resetsAt, isNull);
+      expect(
+        usage.modelQuotas.map((quota) => quota.model),
+        ['Opus', 'Sonnet', 'Routines'],
+      );
+      expect(usage.modelQuotas[1].usedPercent, 12);
+      expect(usage.details, [
+        'Claude desktop usage history',
+        'Extra usage 12.5% of credits',
+      ]);
+    });
+
+    test('keeps a desktop history session percent ahead of the week', () {
+      const now = 1_700_000_000;
+      final usage = claudeDesktopPlanUsageHistory(
+        {
+          'version': 1,
+          'samples': [
+            {'t': (now - 30) * 1000, 'fh': 15, 'sd': 40},
+          ],
+        },
+        observedAt: now,
+      );
+
+      expect(usage!.windows.map((window) => window.label), ['5h', 'weekly']);
+      expect(usage.windows.first.usedPercent, 15);
+      expect(usage.windows.last.usedPercent, 40);
+    });
+
+    test('rejects desktop history that is not this account or too old', () {
+      const now = 1_700_000_000;
+      expect(
+        claudeDesktopPlanUsageHistory(
+          {
+            'version': 2,
+            'samples': [
+              {
+                't': (now - 60) * 1000,
+                'org': 'other-org',
+                'u': {'sd': 100},
+              },
+            ],
+          },
+          observedAt: now,
+          organizationId: 'org-a',
+        ),
+        isNull,
+      );
+      expect(
+        claudeDesktopPlanUsageHistory(
+          {
+            'version': 2,
+            'samples': [
+              {
+                't': (now - 60) * 1000,
+                'org': 'one',
+                'u': {'sd': 10},
+              },
+              {
+                't': (now - 30) * 1000,
+                'org': 'two',
+                'u': {'sd': 20},
+              },
+            ],
+          },
+          observedAt: now,
+        ),
+        isNull,
+      );
+      expect(
+        claudeDesktopPlanUsageHistory(
+          {
+            'version': 2,
+            'samples': [
+              {
+                't': (now - 60) * 1000,
+                'org': 'org-a',
+                'u': {'sd': 100, 'om': 50},
+              },
+            ],
+          },
+          observedAt: now,
+          organizationId: 'org-a',
+        ),
+        isNull,
+      );
+      expect(
+        claudeDesktopPlanUsageHistory(
+          {
+            'version': 2,
+            'samples': [
+              {
+                't': (now - claudeDesktopPlanUsageMaxAgeSeconds - 10) * 1000,
+                'u': {'sd': 100},
+              },
+            ],
+          },
+          observedAt: now,
+        ),
+        isNull,
+      );
+    });
+
     test('parseIsoToEpoch handles bad input', () {
       expect(parseIsoToEpoch(null), isNull);
       expect(parseIsoToEpoch(123), isNull);
@@ -2112,6 +2248,80 @@ void main() {
       expect(windows, isNotNull);
       expect(windows!.single.label, 'weekly');
       expect(windows.single.usedPercent, closeTo(50, 0.01));
+    });
+
+    test('a spent weekly with every 5h bucket disabled is not drift', () {
+      // Live agy shape when Gemini weekly is exhausted: the five-hour bucket
+      // is disabled and the other group's short bucket has no reset. The
+      // account card is the spent weekly pool, and that must replace the
+      // previous 5h-plus-weekly snapshot instead of being quarantined.
+      final weeklyReset = now + 5 * 86400;
+      final body = {
+        'groups': [
+          {
+            'displayName': 'Gemini Models',
+            'buckets': [
+              {
+                'window': 'weekly',
+                'remainingFraction': 0,
+                'resetTime': weeklyReset,
+              },
+              {
+                'window': '5h',
+                'disabled': true,
+                'remainingFraction': 1,
+              },
+            ],
+          },
+          {
+            'displayName': 'Claude and GPT models',
+            'buckets': [
+              {
+                'window': 'weekly',
+                'remainingFraction': 1,
+              },
+              {
+                'window': '5h',
+                'remainingFraction': 1,
+              },
+            ],
+          },
+        ],
+      };
+
+      final windows = antigravityQuotaSummaryWindows(body, now: now);
+      expect(windows, isNotNull);
+      expect(windows!.map((window) => window.label), ['weekly']);
+      expect(windows.single.usedPercent, closeTo(100, 0.01));
+      expect(windows.single.resetsAt, weeklyReset);
+
+      final previous = ProviderQuota(
+        provider: 'antigravity',
+        displayName: 'Antigravity',
+        account: 'a',
+        asOf: now - 3600,
+        windows: [
+          QuotaWindow(label: '5h', usedPercent: 26, resetsAt: now - 1800),
+          QuotaWindow(label: 'weekly', usedPercent: 99, resetsAt: weeklyReset),
+        ],
+      );
+      final fresh = ProviderQuota(
+        provider: 'antigravity',
+        displayName: 'Antigravity',
+        account: 'a',
+        asOf: now,
+        windows: windows,
+      );
+      expect(detectQuotaDrift(fresh, previous, observedAt: now), isNull);
+
+      final models = antigravityQuotaSummaryModelQuotas(body);
+      final gemini =
+          models.firstWhere((quota) => quota.model == 'Gemini Models');
+      final other = models.firstWhere(
+        (quota) => quota.model == 'Claude and GPT models',
+      );
+      expect(gemini.usedPercent, closeTo(100, 0.01));
+      expect(other.usedPercent, closeTo(0, 0.01));
     });
 
     test('a disabled 5h bucket is not the account 5h window', () {

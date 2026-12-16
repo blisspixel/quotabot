@@ -33,6 +33,8 @@ import 'package:window_manager/window_manager.dart';
 
 import 'activity_study.dart';
 import 'chrome_controls.dart';
+import 'command_menu.dart';
+import 'control_theme.dart';
 import 'demo.dart';
 import 'desktop_analytics.dart';
 import 'desktop_collection.dart';
@@ -524,9 +526,12 @@ class QuotaBotApp extends StatelessWidget {
     // quota view and the analytics screen render numbers identically. Text styles
     // inherit and merge onto these defaults without setting fontFeatures
     // themselves, so this one setting carries across both screens.
-    return base.copyWith(
-      textTheme: _tabularFigures(base.textTheme),
-      extensions: [chrome],
+    return applyQuotabotControlTheme(
+      base.copyWith(
+        textTheme: _tabularFigures(base.textTheme),
+        extensions: [chrome],
+      ),
+      chrome,
     );
   }
 }
@@ -2224,12 +2229,9 @@ class _DashboardState extends State<Dashboard>
   /// summary plus quick refresh, connect/add account, copy account, setup help,
   /// and hide without opening the main menu.
   Future<void> _showCardMenu(ProviderQuota q, Offset globalPos) async {
-    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
-    final chrome = AppChromeTheme.of(context);
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final plan = q.plan?.trim();
     final hasPlan = plan != null && plan.isNotEmpty;
-    final titleLine = hasPlan ? '${q.displayName}  |  $plan' : q.displayName;
     final accountLabel = _cardAccountSummary(q);
     final trustLine = desktopProviderTrustLine(q, now);
     final diagnostic = _cardDiagnosticSummary(q);
@@ -2240,161 +2242,55 @@ class _DashboardState extends State<Dashboard>
         ? 'Hide ${q.displayName} (${quotaAccountDisplayLabel(q.account)})'
         : 'Hide ${q.displayName}';
 
-    final choice = await showMenu<String>(
+    final choice = await showAppCommandMenu<String>(
       context: context,
-      color: chrome.scaffold,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: chrome.border),
-      ),
-      position: RelativeRect.fromRect(
-        Rect.fromLTWH(globalPos.dx, globalPos.dy, 0, 0),
-        Offset.zero & overlay.size,
-      ),
-      items: [
-        PopupMenuItem<String>(
-          enabled: false,
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 260),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  titleLine,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: AppType.bodySmall,
-                    fontWeight: FontWeight.w700,
-                    color: chrome.foreground,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  q.isLocal
-                      ? 'Runtime: $accountLabel'
-                      : 'Account: $accountLabel',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: AppType.caption,
-                    fontWeight: FontWeight.w500,
-                    color: chrome.foreground.withValues(alpha: 0.85),
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  trustLine,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: AppType.small,
-                    color: chrome.muted,
-                  ),
-                ),
-                if (diagnostic != null) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    diagnostic,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: AppType.small,
-                      color: chrome.warning,
-                    ),
-                  ),
-                ],
-              ],
+      globalPosition: globalPos,
+      entries: [
+        AppCommandHeader<String>(
+          title: q.displayName,
+          meta: hasPlan ? plan : null,
+          lines: [
+            AppCommandLine(
+              q.isLocal ? 'Runtime: $accountLabel' : 'Account: $accountLabel',
+              maxLines: 1,
+              muted: false,
             ),
-          ),
+            AppCommandLine(trustLine),
+            if (diagnostic != null)
+              AppCommandLine(diagnostic, tone: AppCommandTone.warning),
+          ],
         ),
-        const PopupMenuDivider(height: 8),
-        PopupMenuItem<String>(
+        const AppCommandAction<String>(
           value: 'refresh',
-          height: 36,
-          child: Row(
-            children: [
-              Icon(Icons.refresh_rounded, size: 15, color: chrome.muted),
-              const SizedBox(width: 8),
-              const Text('Refresh now'),
-            ],
-          ),
+          label: 'Refresh now',
+          icon: Icons.refresh_rounded,
         ),
         if (canConnect)
-          PopupMenuItem<String>(
+          AppCommandAction<String>(
             value: 'connect',
-            height: 36,
-            child: Row(
-              children: [
-                Icon(
-                  Icons.person_add_alt_1_rounded,
-                  size: 15,
-                  color: chrome.accent,
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    needsConnect
-                        ? 'Connect ${q.displayName}'
-                        : 'Add ${q.displayName} account',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
+            label: needsConnect
+                ? 'Connect ${q.displayName}'
+                : 'Add ${q.displayName} account',
+            icon: Icons.person_add_alt_1_rounded,
+            tone: AppCommandTone.accent,
           ),
         if (canCopyAccount)
-          PopupMenuItem<String>(
+          const AppCommandAction<String>(
             value: 'copy_account',
-            height: 36,
-            child: Row(
-              children: [
-                Icon(Icons.copy_rounded, size: 15, color: chrome.muted),
-                const SizedBox(width: 8),
-                const Text('Copy account'),
-              ],
-            ),
+            label: 'Copy account',
+            icon: Icons.copy_rounded,
           ),
-        PopupMenuItem<String>(
+        AppCommandAction<String>(
           value: 'setup',
-          height: 36,
-          child: Row(
-            children: [
-              Icon(Icons.tune_rounded, size: 15, color: chrome.muted),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  'Set up ${q.displayName}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
+          label: 'Set up ${q.displayName}',
+          icon: Icons.tune_rounded,
         ),
-        PopupMenuItem<String>(
+        AppCommandAction<String>(
           value: 'hide',
-          height: 36,
-          child: Row(
-            children: [
-              Icon(
-                Icons.visibility_off_outlined,
-                size: 15,
-                color: chrome.muted,
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  hideLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
+          label: hideLabel,
+          icon: Icons.visibility_off_outlined,
+          tone: AppCommandTone.caution,
+          separated: true,
         ),
       ],
     );
@@ -2487,19 +2383,11 @@ class _DashboardState extends State<Dashboard>
                             ),
                           ),
                           if (canCopyAccount)
-                            IconButton(
+                            AppChromeIconButton(
+                              icon: Icons.copy_rounded,
+                              color: chrome.muted,
                               tooltip: 'Copy account',
-                              icon: Icon(
-                                Icons.copy_rounded,
-                                size: 15,
-                                color: chrome.muted,
-                              ),
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(
-                                minWidth: 28,
-                                minHeight: 28,
-                              ),
-                              onPressed: () =>
+                              onTap: () =>
                                   _copyAccountToClipboard(accountLabel),
                             ),
                         ],
@@ -2551,6 +2439,9 @@ class _DashboardState extends State<Dashboard>
         actions: [
           if (canConnect)
             TextButton(
+              style: quotabotQuietStyle(chrome).copyWith(
+                foregroundColor: WidgetStatePropertyAll(chrome.accent),
+              ),
               onPressed: () {
                 Navigator.pop(ctx);
                 _connectAndValidate(
@@ -2561,6 +2452,7 @@ class _DashboardState extends State<Dashboard>
               child: Text(needsConnect ? 'Connect now' : 'Add account'),
             ),
           TextButton(
+            style: quotabotQuietStyle(chrome),
             onPressed: () {
               Navigator.pop(ctx);
               unawaited(_refresh());
@@ -2568,6 +2460,7 @@ class _DashboardState extends State<Dashboard>
             child: const Text('Refresh'),
           ),
           TextButton(
+            style: quotabotQuietStyle(chrome),
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Close'),
           ),
@@ -3549,7 +3442,16 @@ class _DashboardState extends State<Dashboard>
               action();
             }
 
+            final chrome = AppChromeTheme.of(dialogContext);
             final counts = _providerCounts(_profiledData);
+            Future<void> runCheck() async {
+              setDialogState(() => checkingForUpdates = true);
+              await _checkForUpdates(dialogContext, () => settingsOpen);
+              if (dialogContext.mounted) {
+                setDialogState(() => checkingForUpdates = false);
+              }
+            }
+
             final providerOptions = _menuProviders;
             final webhookLabel = _webhookUrl == null
                 ? 'Configure alert webhook'
@@ -3561,20 +3463,24 @@ class _DashboardState extends State<Dashboard>
                 settingsOpen = false;
                 Navigator.of(dialogContext).pop();
               },
+              installedBuild: quotabotAppBuild,
+              checkingForUpdates: checkingForUpdates,
+              installingUpdate: installingUpdate,
+              onCheckForUpdates: () {
+                if (checkingForUpdates || installingUpdate) return;
+                unawaited(runCheck());
+              },
               providers: _settingsSection(
                 context,
                 title: 'Profiles and providers',
-                icon: Icons.tune_rounded,
                 children: [
                   DropdownButtonFormField<String>(
                     key: const ValueKey('settings-profile'),
                     initialValue: _activeProfile.name,
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Active profile',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
+                    dropdownColor: chrome.card,
+                    borderRadius: BorderRadius.circular(8),
+                    decoration: _settingsField(chrome, 'Active profile'),
                     items: [
                       for (final profile in _profiles)
                         DropdownMenuItem(
@@ -3597,6 +3503,7 @@ class _DashboardState extends State<Dashboard>
                     children: [
                       OutlinedButton.icon(
                         key: const ValueKey('settings-manage-profiles'),
+                        style: quotabotOutlinedStyle(chrome),
                         onPressed: () =>
                             closeThen(() => unawaited(_showProfileEditor())),
                         icon: const Icon(
@@ -3608,6 +3515,7 @@ class _DashboardState extends State<Dashboard>
                       const SizedBox(height: 8),
                       OutlinedButton.icon(
                         key: const ValueKey('settings-provider-help'),
+                        style: quotabotOutlinedStyle(chrome),
                         onPressed: () =>
                             closeThen(() => unawaited(_showSetup())),
                         icon: const Icon(Icons.link_rounded, size: 16),
@@ -3619,7 +3527,7 @@ class _DashboardState extends State<Dashboard>
                     const SizedBox(height: 12),
                     Text(
                       'Visible provider cards',
-                      style: Theme.of(context).textTheme.labelMedium,
+                      style: _settingsLabel(chrome),
                     ),
                     const SizedBox(height: 6),
                     Wrap(
@@ -3632,6 +3540,25 @@ class _DashboardState extends State<Dashboard>
                               'settings-provider-${_menuVisibilityTarget(quota, counts)}',
                             ),
                             selected: _menuProviderVisible(quota),
+                            showCheckmark: false,
+                            visualDensity: VisualDensity.compact,
+                            selectedColor: chrome.selection,
+                            backgroundColor: const Color(0x00000000),
+                            side: BorderSide(
+                              color: _menuProviderVisible(quota)
+                                  ? chrome.accent
+                                  : chrome.border,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            labelStyle: TextStyle(
+                              fontSize: AppType.bodySmall,
+                              fontWeight: _menuProviderVisible(quota)
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              color: chrome.foreground,
+                            ),
                             onSelected: (_) => apply(
                               'show:${_menuVisibilityTarget(quota, counts)}',
                             ),
@@ -3650,7 +3577,6 @@ class _DashboardState extends State<Dashboard>
               display: _settingsSection(
                 context,
                 title: 'Display',
-                icon: Icons.desktop_windows_outlined,
                 children: [
                   Builder(
                     builder: (context) {
@@ -3677,11 +3603,9 @@ class _DashboardState extends State<Dashboard>
                         key: ValueKey('settings-theme:$selectedTheme'),
                         initialValue: selectedTheme,
                         isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Theme',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
+                        dropdownColor: chrome.card,
+                        borderRadius: BorderRadius.circular(8),
+                        decoration: _settingsField(chrome, 'Theme'),
                         items: [
                           const DropdownMenuItem(
                             value: appThemeSystem,
@@ -3723,11 +3647,9 @@ class _DashboardState extends State<Dashboard>
                     key: const ValueKey('settings-sort'),
                     initialValue: _sort,
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Provider order',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
+                    dropdownColor: chrome.card,
+                    borderRadius: BorderRadius.circular(8),
+                    decoration: _settingsField(chrome, 'Provider order'),
                     items: const [
                       DropdownMenuItem(
                         value: ProviderSort.defaultOrder,
@@ -3753,10 +3675,7 @@ class _DashboardState extends State<Dashboard>
                     },
                   ),
                   const SizedBox(height: 10),
-                  Text(
-                    'Text size',
-                    style: Theme.of(context).textTheme.labelMedium,
-                  ),
+                  Text('Text size', style: _settingsLabel(chrome)),
                   const SizedBox(height: 4),
                   Wrap(
                     spacing: 6,
@@ -3811,12 +3730,8 @@ class _DashboardState extends State<Dashboard>
               alerts: _settingsSection(
                 context,
                 title: 'Refresh and alerts',
-                icon: Icons.notifications_none_rounded,
                 children: [
-                  Text(
-                    'Refresh cadence',
-                    style: Theme.of(context).textTheme.labelMedium,
-                  ),
+                  Text('Refresh cadence', style: _settingsLabel(chrome)),
                   const SizedBox(height: 4),
                   Wrap(
                     spacing: 6,
@@ -3861,6 +3776,7 @@ class _DashboardState extends State<Dashboard>
                     width: double.infinity,
                     child: OutlinedButton.icon(
                       key: const ValueKey('settings-webhook'),
+                      style: quotabotOutlinedStyle(chrome),
                       onPressed: () =>
                           closeThen(() => unawaited(_showWebhookDialog())),
                       icon: const Icon(Icons.webhook_outlined, size: 16),
@@ -3872,53 +3788,24 @@ class _DashboardState extends State<Dashboard>
               updates: _settingsSection(
                 context,
                 title: 'Updates',
-                icon: Icons.system_update_alt_rounded,
                 children: [
                   const Text('Installed build: $quotabotAppBuild'),
                   const SizedBox(height: 4),
                   Text(
-                    'GitHub is contacted only when you use '
-                    'one of these actions.',
-                    style: Theme.of(context).textTheme.bodySmall,
+                    'GitHub is contacted only when you use Check for updates '
+                    'or Install latest update.',
+                    style: TextStyle(
+                      fontSize: AppType.caption,
+                      height: 1.35,
+                      color: chrome.muted,
+                    ),
                   ),
                   const SizedBox(height: 10),
                   SizedBox(
                     width: double.infinity,
-                    child: FilledButton.tonalIcon(
-                      key: const ValueKey('settings-check-updates'),
-                      onPressed: checkingForUpdates || installingUpdate
-                          ? null
-                          : () async {
-                              setDialogState(() => checkingForUpdates = true);
-                              await _checkForUpdates(
-                                dialogContext,
-                                () => settingsOpen,
-                              );
-                              if (dialogContext.mounted) {
-                                setDialogState(
-                                  () => checkingForUpdates = false,
-                                );
-                              }
-                            },
-                      icon: checkingForUpdates
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.refresh_rounded, size: 16),
-                      label: _settingsButtonLabel(
-                        checkingForUpdates
-                            ? 'Checking GitHub releases'
-                            : 'Check for updates',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
+                    child: OutlinedButton.icon(
                       key: const ValueKey('settings-install-update'),
+                      style: quotabotOutlinedStyle(chrome),
                       onPressed: checkingForUpdates || installingUpdate
                           ? null
                           : () async {
@@ -3932,10 +3819,13 @@ class _DashboardState extends State<Dashboard>
                               }
                             },
                       icon: installingUpdate
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 14,
                               height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: chrome.muted,
+                              ),
                             )
                           : const Icon(Icons.download_rounded, size: 16),
                       label: _settingsButtonLabel(
@@ -3949,6 +3839,7 @@ class _DashboardState extends State<Dashboard>
                     width: double.infinity,
                     child: TextButton(
                       key: const ValueKey('settings-open-releases'),
+                      style: quotabotQuietStyle(chrome),
                       onPressed: () =>
                           unawaited(_openRelease(quotabotReleasesUrl)),
                       child: _settingsButtonLabel('Open all GitHub releases'),
@@ -3980,44 +3871,52 @@ class _DashboardState extends State<Dashboard>
   Widget _settingsSection(
     BuildContext context, {
     required String title,
-    required IconData icon,
     required List<Widget> children,
   }) {
     final chrome = AppChromeTheme.of(context);
-    return Material(
-      color: chrome.card,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: chrome.tileBorder),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, size: 16, color: chrome.muted),
-                const SizedBox(width: 7),
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: AppType.subtitle,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            ...children,
-          ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: AppType.subtitle,
+            fontWeight: FontWeight.w700,
+            color: chrome.foreground,
+          ),
         ),
+        const SizedBox(height: 10),
+        ...children,
+      ],
+    );
+  }
+
+  TextStyle _settingsLabel(AppChromeTheme chrome) => TextStyle(
+    fontSize: AppType.caption,
+    fontWeight: FontWeight.w600,
+    color: chrome.muted,
+  );
+
+  InputDecoration _settingsField(AppChromeTheme chrome, String label) {
+    final side = BorderSide(color: chrome.border);
+    final radius = BorderRadius.circular(8);
+    OutlineInputBorder outline(BorderSide border) =>
+        OutlineInputBorder(borderRadius: radius, borderSide: border);
+    return InputDecoration(
+      labelText: label,
+      isDense: true,
+      filled: true,
+      fillColor: chrome.card,
+      labelStyle: TextStyle(fontSize: AppType.caption, color: chrome.muted),
+      floatingLabelStyle: TextStyle(
+        fontSize: AppType.caption,
+        color: chrome.accent,
       ),
+      border: outline(side),
+      enabledBorder: outline(side),
+      focusedBorder: outline(BorderSide(color: chrome.accent)),
     );
   }
 
@@ -4026,14 +3925,21 @@ class _DashboardState extends State<Dashboard>
     required String label,
     required bool value,
     required ValueChanged<bool> onChanged,
-  }) => SwitchListTile.adaptive(
-    key: key,
-    value: value,
-    onChanged: onChanged,
-    title: Text(label, style: const TextStyle(fontSize: AppType.bodySmall)),
-    dense: true,
-    contentPadding: EdgeInsets.zero,
-  );
+  }) {
+    final chrome = AppChromeTheme.of(context);
+    return SwitchListTile.adaptive(
+      key: key,
+      value: value,
+      onChanged: onChanged,
+      title: Text(label, style: const TextStyle(fontSize: AppType.bodySmall)),
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      activeThumbColor: chrome.accent,
+      inactiveThumbColor: chrome.muted,
+      activeTrackColor: chrome.accent.withValues(alpha: 0.35),
+      inactiveTrackColor: chrome.gaugeTrack,
+    );
+  }
 
   Widget _settingsChoice<T>({
     required Key key,
@@ -4042,20 +3948,35 @@ class _DashboardState extends State<Dashboard>
     required T selected,
     required ValueChanged<T> onSelected,
     required StateSetter refresh,
-  }) => ChoiceChip(
-    key: key,
-    label: Text(
-      label,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      softWrap: false,
-    ),
-    selected: value == selected,
-    onSelected: (_) {
-      onSelected(value);
-      refresh(() {});
-    },
-  );
+  }) {
+    final chrome = AppChromeTheme.of(context);
+    final on = value == selected;
+    return ChoiceChip(
+      key: key,
+      showCheckmark: false,
+      visualDensity: VisualDensity.compact,
+      selectedColor: chrome.selection,
+      backgroundColor: const Color(0x00000000),
+      side: BorderSide(color: on ? chrome.accent : chrome.border),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      labelStyle: TextStyle(
+        fontSize: AppType.bodySmall,
+        fontWeight: on ? FontWeight.w600 : FontWeight.w500,
+        color: chrome.foreground,
+      ),
+      label: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        softWrap: false,
+      ),
+      selected: on,
+      onSelected: (_) {
+        onSelected(value);
+        refresh(() {});
+      },
+    );
+  }
 
   Widget _settingsButtonLabel(String label) =>
       Text(label, textAlign: TextAlign.center);

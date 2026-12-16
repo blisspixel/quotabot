@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quotabot/chrome_controls.dart';
+import 'package:quotabot/command_menu.dart';
 import 'package:quotabot/fleet.dart';
 import 'package:quotabot/main.dart';
 import 'package:quotabot/prefs.dart';
@@ -2270,6 +2271,11 @@ void main() {
     expect(find.text('Display'), findsOneWidget);
     expect(find.text('Alerts'), findsOneWidget);
     expect(find.text('Updates'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('settings-check-updates')),
+      findsOneWidget,
+    );
+    expect(find.text('Check for updates'), findsOneWidget);
     expect(find.text('Installed build: $quotabotAppBuild'), findsNothing);
     expect(checks, 0);
 
@@ -3838,7 +3844,20 @@ void main() {
 
       await tester.longPress(find.byType(ProviderTile).first);
       await tester.pumpAndSettle();
-      expect(find.text('Codex  |  pro'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AppCommandMenu),
+          matching: find.text('Codex'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(AppCommandMenu),
+          matching: find.text('pro'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Account: builder@example.com'), findsOneWidget);
       expect(find.text('Refresh now'), findsOneWidget);
       expect(find.text('Copy account'), findsOneWidget);

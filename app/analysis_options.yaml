@@ -15,6 +15,11 @@ include: package:flutter_lints/flutter.yaml
 # and require a few load-bearing correctness lints. `dart analyze` and
 # `flutter analyze` must report no issues before anything ships.
 analyzer:
+  exclude:
+    - build/**
+    - windows/**
+    - macos/**
+    - linux/**
   language:
     strict-casts: true
     strict-inference: true

@@ -4,6 +4,18 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+- Antigravity no longer quarantines a live weekly reading as provider drift
+  when the five-hour bucket is disabled. The account card keeps that weekly
+  pool, including a spent Gemini week, and still shows an open Claude and GPT
+  pool separately.
+- Settings keeps Check for updates in the dialog header on every section.
+  Section navigation, provider context menus, and chrome buttons share one
+  compact menu treatment.
+- Claude shows the desktop app's saved seven-day usage when the host access
+  token is expired and quotabot has no grant. A missing session window is left
+  off the card. Model-scoped rows such as Fable stay on the live usage read,
+  which this history file does not store.
+
 ## 0.11.27 - 2026-12-15
 
 - Security and trust-boundary hardening:

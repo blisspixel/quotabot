@@ -83,9 +83,10 @@ other concrete-model policies retain their existing ordering.
   no-safe-route control beside the provider logos and status dots; expand to
   restore the full view. The route control opens the shared decision details,
   and keyboard traversal reaches horizontally clipped provider chips in order.
-- **Settings:** Providers, Display, Alerts, and Updates have direct section
-  navigation, with a compact selector in narrow windows. Navigation and Close
-  stay reachable while the active section scrolls, and long action labels wrap.
+- **Settings:** Providers, Display, Alerts, and Updates sit in a section list,
+  with a compact section menu in narrow windows. Check for updates stays in
+  the settings header on every section. Navigation and Close stay reachable
+  while the active section scrolls, and long action labels wrap.
   Choose or manage a named profile, hide or
   show provider cards, set cadence and provider order, select text size, and
   toggle always-on-top, taskbar visibility, notifications, and "Show account
@@ -96,9 +97,11 @@ other concrete-model policies retain their existing ordering.
   list. Local runtime cards show loaded, ready, unknown load state, or an
   inventory diagnostic, plus reported free VRAM when available; open the card
   for RAM, utilization, disk, and the Models list.
-- **Updates:** Settings shows the installed build. "Check for updates" is a
-  user-invoked GitHub read that shows the latest release candidate and stable
-  release separately. "Install latest update" runs the checksum-verified
+- **Updates:** The settings header offers Check for updates on every section.
+  The Updates section shows the installed build and Install latest update.
+  "Check for updates" is a user-invoked GitHub read that shows the latest
+  release candidate and stable release separately. "Install latest update"
+  runs the checksum-verified
   updater (`quotabot update`). It replaces the CLI, and the managed tray app
   when one is already installed. A running tray closes during that swap and
   opens again afterward. A hand-extracted portable copy stays where it is.

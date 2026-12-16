@@ -334,18 +334,25 @@ void main() {
 
     test('bounds status, structure, JSON, size, and timeout failures',
         () async {
-      final cases = <({MockClient client, String message})>[
+      // Structural failures keep the default discovery budget. A few
+      // milliseconds only proves the delayed client times out; on a slow
+      // runner that same budget trips before invalid JSON is parsed.
+      const discoveryTimeout = Duration(seconds: 15);
+      final cases = <({MockClient client, String message, Duration timeout})>[
         (
           client: MockClient((_) async => http.Response('', 503)),
           message: 'HTTP 503',
+          timeout: discoveryTimeout,
         ),
         (
           client: MockClient((_) async => http.Response('[]', 200)),
           message: 'unexpected document',
+          timeout: discoveryTimeout,
         ),
         (
           client: MockClient((_) async => http.Response('{', 200)),
           message: 'invalid JSON',
+          timeout: discoveryTimeout,
         ),
         (
           client: MockClient(
@@ -355,6 +362,7 @@ void main() {
             ),
           ),
           message: 'size limit',
+          timeout: discoveryTimeout,
         ),
         (
           client: MockClient((_) async {
@@ -362,6 +370,7 @@ void main() {
             return http.Response('[]', 200);
           }),
           message: 'timed out',
+          timeout: const Duration(milliseconds: 5),
         ),
       ];
       for (final item in cases) {
@@ -370,7 +379,7 @@ void main() {
             currentVersion: '0.9.9',
             channel: UpdateChannel.stable,
             client: item.client,
-            timeout: const Duration(milliseconds: 5),
+            timeout: item.timeout,
           ),
           throwsA(
             isA<QuotabotUpdateException>().having(
