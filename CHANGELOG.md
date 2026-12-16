@@ -4,6 +4,10 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+- `quotabot manual set` names the rejected field. `--used` above `--limit` is
+  refused instead of being stored as the limit. `--reset` accepts a date, an
+  ISO-8601 date-time, or a Unix epoch in seconds. A manual reset that is
+  already past says to set a new time.
 - Check for updates and Install latest update install the packaged archive
   for this operating system. They do not open a release page. A build that
   is already current, or newer than the published release, stays in place.

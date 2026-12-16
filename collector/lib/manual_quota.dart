@@ -227,7 +227,14 @@ int? parseManualReset(String? value) {
   return parsed.toUtc().millisecondsSinceEpoch ~/ 1000;
 }
 
-ManualQuotaEntry? buildManualQuotaEntry({
+/// Accepted `--reset` forms. A date alone is midnight UTC.
+const manualResetFormatHint = 'use YYYY-MM-DD, an ISO-8601 date-time such as '
+    '2027-01-01T00:00:00Z, or a Unix epoch in seconds';
+
+/// A parsed manual entry, or the one reason it was refused.
+typedef ManualQuotaBuild = ({ManualQuotaEntry? entry, String? error});
+
+ManualQuotaBuild buildManualQuotaEntry({
   required String? provider,
   required String? displayName,
   required String? account,
@@ -239,39 +246,92 @@ ManualQuotaEntry? buildManualQuotaEntry({
   required int now,
 }) {
   final normalizedProvider = normalizeProviderId(provider);
-  final parsedUsed = _finite(used);
-  final parsedLimit = _finite(limit);
-  final parsedReset = parseManualReset(reset);
-  if (normalizedProvider == null ||
-      parsedUsed == null ||
-      parsedLimit == null ||
-      parsedLimit <= 0 ||
-      parsedUsed < 0 ||
-      parsedReset == null) {
-    return null;
+  if (normalizedProvider == null) {
+    return (
+      entry: null,
+      error: 'provider must be a short name of letters, digits, dots, '
+          'underscores, and hyphens',
+    );
   }
+  final usedError = _amountError('--used', used, allowZero: true);
+  if (usedError != null) return (entry: null, error: usedError);
+  final limitError = _amountError('--limit', limit, allowZero: false);
+  if (limitError != null) return (entry: null, error: limitError);
+  final parsedUsed = _finite(used)!;
+  final parsedLimit = _finite(limit)!;
+  if (parsedUsed > parsedLimit) {
+    return (
+      entry: null,
+      error: '--used ${_shownNumber(parsedUsed)} is above '
+          '--limit ${_shownNumber(parsedLimit)}',
+    );
+  }
+  final resetError = _resetError(reset);
+  if (resetError != null) return (entry: null, error: resetError);
   final cleanDisplayName =
       displayName == null ? normalizedProvider : _text(displayName);
   final cleanAccount = account == null ? 'default' : _text(account);
   final cleanWindow = window == null ? 'manual' : _text(window);
   final cleanPlan = plan == null ? null : _text(plan);
-  if (cleanDisplayName == null ||
-      cleanAccount == null ||
-      cleanWindow == null ||
-      (plan != null && cleanPlan == null)) {
-    return null;
+  if (cleanDisplayName == null) {
+    return (entry: null, error: _textError('--display-name'));
   }
-  return ManualQuotaEntry(
-    provider: normalizedProvider,
-    displayName: cleanDisplayName,
-    account: cleanAccount,
-    plan: cleanPlan,
-    window: cleanWindow,
-    used: parsedUsed.clamp(0.0, parsedLimit).toDouble(),
-    limit: parsedLimit,
-    resetsAt: parsedReset,
-    updatedAt: now,
+  if (cleanAccount == null) {
+    return (entry: null, error: _textError('--account'));
+  }
+  if (cleanWindow == null) {
+    return (entry: null, error: _textError('--window'));
+  }
+  if (plan != null && cleanPlan == null) {
+    return (entry: null, error: _textError('--plan'));
+  }
+  return (
+    entry: ManualQuotaEntry(
+      provider: normalizedProvider,
+      displayName: cleanDisplayName,
+      account: cleanAccount,
+      plan: cleanPlan,
+      window: cleanWindow,
+      used: parsedUsed,
+      limit: parsedLimit,
+      resetsAt: parseManualReset(reset)!,
+      updatedAt: now,
+    ),
+    error: null,
   );
+}
+
+String? _amountError(String flag, String? raw, {required bool allowZero}) {
+  if (raw == null || raw.trim().isEmpty) return '$flag is required';
+  final parsed = _finite(raw);
+  final minimum = allowZero ? 0 : 1;
+  if (parsed == null || parsed < 0 || (!allowZero && parsed <= 0)) {
+    return allowZero
+        ? '$flag must be a number >= $minimum'
+        : '$flag must be a number greater than 0';
+  }
+  return null;
+}
+
+String? _resetError(String? raw) {
+  if (raw == null || raw.trim().isEmpty) {
+    return '--reset is required; $manualResetFormatHint';
+  }
+  if (parseManualReset(raw) != null) return null;
+  return '--reset: could not read "${_shown(raw)}"; $manualResetFormatHint';
+}
+
+String _textError(String flag) =>
+    '$flag must be plain text, at most 128 characters';
+
+String _shownNumber(double value) => value == value.roundToDouble()
+    ? value.round().toString()
+    : value.toString();
+
+String _shown(String raw) {
+  final clean = raw.trim().replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ');
+  if (clean.length <= 64) return clean;
+  return '${clean.substring(0, 61)}...';
 }
 
 const _maxManualQuotaBytes = 256 * 1024;

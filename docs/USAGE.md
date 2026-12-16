@@ -563,7 +563,12 @@ quotabot manual remove z-ai
 ```
 
 `manual set` is an upsert, so rerun it with a new `--used` value whenever you
-want to refresh the entry. These entries are stored only on your machine under
+want to refresh the entry. `--used` is a number greater than or equal to 0 and
+cannot be higher than `--limit`. `--limit` must be greater than 0. `--reset`
+accepts `YYYY-MM-DD` (midnight UTC), an ISO-8601 date-time such as
+`2027-01-01T00:00:00Z`, or a Unix epoch in seconds. A reset that is already in
+the past is saved and named as past; it does not ask for a live refresh.
+These entries are stored only on your machine under
 quotabot's config directory, appear in `status`, `json`, `top`, the widget, and
 `suggest`, and carry `source_class: "manual"` plus the legacy
 `source: "manual"` hint in JSON. They are intentionally marked as self-reported:

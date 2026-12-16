@@ -691,7 +691,7 @@ List<String> _providerRows(ProviderQuota q, int now, int width, AnsiStyle s,
     final reset = !columns.reset || binding.resetsAt == null
         ? ''
         : !trusted && binding.resetsAt! <= now
-            ? 'refresh to confirm'
+            ? passedResetAdvice(manual: q.isManual)
             : knownSpend || trusted
                 ? spentResetPhrase(binding.resetsAt!, now)
                 : 'reset ${countdown(binding.resetsAt!, now)}';
@@ -726,7 +726,7 @@ List<String> _providerRows(ProviderQuota q, int now, int width, AnsiStyle s,
           : trusted
               ? '   resets ${countdown(secondary.resetsAt!, now)}'
               : secondary.resetsAt! <= now
-                  ? '   refresh to confirm'
+                  ? '   ${passedResetAdvice(manual: q.isManual)}'
                   : '   reset ${countdown(secondary.resetsAt!, now)}';
       rows.add(_line([
         ..._rowHead('', secondary.label, palette: p),
@@ -766,7 +766,7 @@ List<String> _providerRows(ProviderQuota q, int now, int width, AnsiStyle s,
         : trusted
             ? 'resets ${countdown(w.resetsAt!, now)}'
             : w.resetsAt! <= now
-                ? 'refresh to confirm'
+                ? passedResetAdvice(manual: q.isManual)
                 : 'reset ${countdown(w.resetsAt!, now)}';
     final showForecast = trusted &&
         columns.forecast &&
@@ -858,7 +858,7 @@ void _addScopedQuotaRows(
         : evidenceLabel == null && modelQuota.resetsAt! > now
             ? 'resets ${countdown(modelQuota.resetsAt!, now)}'
             : modelQuota.resetsAt! <= now
-                ? 'refresh to confirm'
+                ? passedResetAdvice(manual: q.isManual)
                 : 'reset ${countdown(modelQuota.resetsAt!, now)}';
     final scopedLabel = evidenceLabel == null &&
             modelQuota.resetsAt != null &&
