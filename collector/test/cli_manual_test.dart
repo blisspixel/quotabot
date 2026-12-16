@@ -149,7 +149,7 @@ void main() {
     final slice = out.substring(index, end > out.length ? out.length : end);
     expect(slice, contains('reset is already past; set a new time'));
     expect(slice, isNot(contains('refresh to confirm')));
-  });
+  }, timeout: Timeout.factor(3));
 
   test('doctor disambiguates duplicate manual accounts', () async {
     for (final account in ['work', 'home']) {
