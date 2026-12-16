@@ -280,7 +280,8 @@ shows that as "no live data" instead of a gap.
   non-regular entry at the exact marker path as disconnected, so corrupted state
   cannot fail open into host credentials.
 - `oauth_util.dart`: PKCE (S256), a free-port helper, a one-shot loopback server
-  to capture the redirect, and a system-browser launcher.
+  with fail-closed IPv6 loopback binding to capture the redirect, and a
+  validated detached system-browser launcher.
 - `xai_auth.dart`: the Grok device-code login and refresh.
 - `google_auth.dart`: the Antigravity loopback plus PKCE authorization-code
   login and refresh.
@@ -811,8 +812,11 @@ with provider/account metadata only, never content. Three thin shells consume
 low-quota alerts: the `quotabot watch` command in `bin/collect.dart` (poll,
 print, optionally POST), the desktop app's notifier, and the MCP
 `quotas://alerts` subscription loop. `webhook.dart` delivers an alert with
-`postAlert`, which refuses a non-loopback host unless explicitly allowed and
-never throws, so delivery fails soft. An alert is just the binding-window
+`postAlert`, which refuses a non-loopback host unless explicitly allowed,
+rejects URLs with `userInfo` or empty hosts, bypasses ambient proxies on
+loopback delivery, never follows HTTP redirects, cancels timed-out deliveries
+with `AbortableRequest`, and never throws so delivery fails soft. An alert is
+just the binding-window
 forecast viewed as a threshold crossing, so it shares the same model as `top`.
 Watch startup and external-host rejection diagnostics never echo the configured
 URL because webhook paths and queries can carry bearer credentials.

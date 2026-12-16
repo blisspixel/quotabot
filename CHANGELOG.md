@@ -4,6 +4,8 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+## 0.11.27 - 2026-12-15
+
 - Security and trust-boundary hardening:
   - `webhook.dart` unconditionally disables HTTP redirects (including when
     `allowExternal` is enabled), rejects URLs with `userInfo` or empty hosts,
@@ -31,6 +33,14 @@ Notable changes to quotabot. Newest first.
   - `tools/windows-space-safe-dart.ps1` falls back to standard per-user
     Flutter SDK paths in `Resolve-QuotabotFlutterTool`, matching
     `Resolve-QuotabotDartSdkPath`.
+- Dependency currency and documentation:
+  - Updated compatible Dart and Flutter lockfiles for `crypto` to 3.0.8,
+    `http` to 1.7.0, `mcp_dart` to 2.4.5 (bounded URI template matching and
+    large base64 safety with unchanged protocol behavior), `timezone` to 0.11.2
+    (IANA 2026e and tzdb header bounds validation), and desktop
+    `native_toolchain_c` to 0.19.3 (matching `collector/pubspec.lock`).
+  - Reconciled `docs/ARCHITECTURE.md`, `docs/BUILDING.md`, and `ROADMAP.md`
+    with the completed hardening boundaries and updated lockfiles.
 
 ## 0.11.26 - 2026-12-08
 
