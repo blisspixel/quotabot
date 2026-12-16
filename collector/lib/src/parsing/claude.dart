@@ -101,6 +101,220 @@ List<String> claudeUsageDetails(Map<String, dynamic>? data) {
   return out;
 }
 
+/// How long a desktop history percent with no reset may still describe the
+/// current seven-day pool. The desktop app rewrites the file while it is open.
+const int claudeDesktopPlanUsageMaxAgeSeconds = 36 * 3600;
+
+/// Claude's weekly allowance ends on a fixed seven-day boundary.
+const int claudeWeeklyResetPeriodSeconds = 7 * 24 * 3600;
+
+/// Next weekly reset on the same grid as a live [anchorResetsAt].
+///
+/// Desktop `plan-usage-history.json` stores the seven-day percent and omits
+/// the reset. A later sample still belongs to the window that ends on that
+/// grid. The result is the soonest boundary strictly after [observedAt], and
+/// it is always within one period. A missing or non-positive anchor, or a
+/// result outside that period, returns null rather than guessing a weekday.
+int? claudeProjectedWeeklyReset({
+  required int? anchorResetsAt,
+  required int observedAt,
+}) {
+  final anchor = anchorResetsAt;
+  if (anchor == null || anchor <= 0 || observedAt <= 0) return null;
+  const period = claudeWeeklyResetPeriodSeconds;
+  var steps = (observedAt - anchor) ~/ period;
+  if (anchor + steps * period <= observedAt) steps += 1;
+  final projected = anchor + steps * period;
+  if (projected <= observedAt || projected > observedAt + period) return null;
+  return projected;
+}
+
+/// Same 60 second clock lead the drift boundary uses, kept local so parsing
+/// does not import that library.
+const int _claudeDesktopHistoryClockSkewSeconds = 60;
+
+const _claudeDesktopHistorySampleKeys = {'t', 'org', 'u'};
+const _claudeDesktopHistoryUsageKeys = {
+  'fh',
+  'sd',
+  'so',
+  'oa',
+  'cw',
+  'sn',
+  'xu',
+};
+
+/// One admitted sample from Claude desktop `plan-usage-history.json`.
+///
+/// `sd` is the seven-day utilization and `fh` is the session utilization.
+/// The file does not store reset times or model-scoped rows such as Fable.
+class ClaudeDesktopPlanUsage {
+  final int observedAt;
+  final List<QuotaWindow> windows;
+  final List<ModelQuota> modelQuotas;
+  final List<String> details;
+
+  const ClaudeDesktopPlanUsage({
+    required this.observedAt,
+    required this.windows,
+    required this.modelQuotas,
+    required this.details,
+  });
+}
+
+/// Parses the desktop app's saved usage history.
+///
+/// Returns null unless the newest sample for [organizationId] is a complete
+/// seven-day percent inside [claudeDesktopPlanUsageMaxAgeSeconds]. An unknown
+/// usage key, a second organization, or a percent outside 0..100 rejects the
+/// file. Session, Opus, Sonnet, and Routines percents are kept when present.
+/// OAuth-apps utilization is ignored. Extra-usage `xu` is a detail only.
+ClaudeDesktopPlanUsage? claudeDesktopPlanUsageHistory(
+  Map<String, dynamic>? data, {
+  required int observedAt,
+  String? organizationId,
+}) {
+  if (data == null || observedAt <= 0) return null;
+  final version = data['version'];
+  if (version is! int || (version != 1 && version != 2)) return null;
+  final samples = data['samples'];
+  if (samples is! List || samples.isEmpty) return null;
+
+  final rows = <({int t, String? org, Map<dynamic, dynamic> raw})>[];
+  for (final raw in samples) {
+    if (raw is! Map) continue;
+    final t = raw['t'];
+    if (t is! int || t <= 0) continue;
+    final org = raw['org'];
+    if (org != null && (org is! String || org.trim().isEmpty)) continue;
+    rows.add((t: t, org: org is String ? org.trim() : null, raw: raw));
+  }
+  if (rows.isEmpty) return null;
+
+  final wanted = organizationId?.trim().toLowerCase();
+  var pool = rows;
+  if (wanted != null && wanted.isNotEmpty) {
+    final matched = rows
+        .where((row) => row.org?.toLowerCase() == wanted)
+        .toList(growable: false);
+    if (matched.isEmpty) {
+      if (rows.any((row) => row.org != null)) return null;
+    } else {
+      pool = matched;
+    }
+  } else {
+    final orgs =
+        rows.map((row) => row.org?.toLowerCase()).whereType<String>().toSet();
+    if (orgs.length > 1) return null;
+  }
+
+  pool.sort((a, b) => b.t.compareTo(a.t));
+  return _claudeDesktopHistorySample(
+    pool.first.raw,
+    version: version,
+    observedAt: observedAt,
+  );
+}
+
+ClaudeDesktopPlanUsage? _claudeDesktopHistorySample(
+  Map<dynamic, dynamic> sample, {
+  required int version,
+  required int observedAt,
+}) {
+  final observedSeconds = sample['t'];
+  if (observedSeconds is! int) return null;
+  final observed = observedSeconds ~/ 1000;
+  if (observed <= 0 ||
+      observed > observedAt + _claudeDesktopHistoryClockSkewSeconds ||
+      observedAt - observed > claudeDesktopPlanUsageMaxAgeSeconds) {
+    return null;
+  }
+
+  final Map<dynamic, dynamic> usage;
+  if (version == 2) {
+    for (final key in sample.keys) {
+      if (key is! String || !_claudeDesktopHistorySampleKeys.contains(key)) {
+        return null;
+      }
+    }
+    final nested = sample['u'];
+    if (nested is! Map) return null;
+    usage = nested;
+  } else {
+    usage = sample;
+  }
+  for (final key in usage.keys) {
+    if (version == 1 && (key == 't' || key == 'org')) continue;
+    if (key is! String || !_claudeDesktopHistoryUsageKeys.contains(key)) {
+      return null;
+    }
+  }
+
+  final weekly = _claudeDesktopHistoryPercent(usage['sd']);
+  if (!weekly.valid || weekly.value == null) return null;
+  final session = _claudeDesktopHistoryPercent(usage['fh']);
+  if (!session.valid) return null;
+  final opus = _claudeDesktopHistoryPercent(usage['so']);
+  final sonnet = _claudeDesktopHistoryPercent(usage['sn']);
+  final routines = _claudeDesktopHistoryPercent(usage['cw']);
+  final extra = _claudeDesktopHistoryPercent(usage['xu']);
+  final oauthApps = _claudeDesktopHistoryPercent(usage['oa']);
+  if (!opus.valid ||
+      !sonnet.valid ||
+      !routines.valid ||
+      !extra.valid ||
+      !oauthApps.valid) {
+    return null;
+  }
+
+  final windows = <QuotaWindow>[
+    if (session.value != null)
+      QuotaWindow(label: '5h', usedPercent: session.value),
+    QuotaWindow(label: 'weekly', usedPercent: weekly.value),
+  ];
+  final modelQuotas = <ModelQuota>[
+    if (opus.value != null)
+      ModelQuota(
+        model: 'Opus',
+        usedPercent: opus.value,
+        windowLabel: 'weekly',
+      ),
+    if (sonnet.value != null)
+      ModelQuota(
+        model: 'Sonnet',
+        usedPercent: sonnet.value,
+        windowLabel: 'weekly',
+      ),
+    if (routines.value != null)
+      ModelQuota(
+        model: 'Routines',
+        usedPercent: routines.value,
+        windowLabel: 'weekly',
+      ),
+  ];
+  final details = <String>['Claude desktop usage history'];
+  final extraPercent = extra.value;
+  if (extraPercent != null) {
+    details.add('Extra usage ${_detailPercent(extraPercent)}% of credits');
+  }
+  return ClaudeDesktopPlanUsage(
+    observedAt: observed,
+    windows: windows,
+    modelQuotas: modelQuotas,
+    details: details,
+  );
+}
+
+({bool valid, double? value}) _claudeDesktopHistoryPercent(Object? raw) {
+  if (raw == null) return (valid: true, value: null);
+  if (raw is! num) return (valid: false, value: null);
+  final parsed = raw.toDouble();
+  if (!parsed.isFinite || parsed < 0 || parsed > 100) {
+    return (valid: false, value: null);
+  }
+  return (valid: true, value: parsed);
+}
+
 /// Compatibility projection for callers that need only shared windows. Runtime
 /// collection uses [claudeLiveUsage] once so windows and scoped limits cannot be
 /// admitted from different parser outcomes.

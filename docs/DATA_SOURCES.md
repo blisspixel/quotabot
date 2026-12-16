@@ -365,11 +365,25 @@ See the [source and validation record](research/2026-12-01-omarchy-activity.md#p
   available account. Older completions cannot overwrite newer associations.
 - The host token only refreshes while Claude Code runs on this machine, so on an
   idle machine it eventually expires. quotabot then refreshes its own grant if
-  connected; if neither token works it reports the token as expired (pointing at
-  `claude` or `quotabot login claude`) and the cache serves the last trusted
-  value marked stale. Those repair strings describe the existing implementation;
-  they do not establish provider permission or recommend a new grant. Follow the
-  current Claude policy boundary above before further authentication work.
+  connected. If neither token works and the desktop history sample below is
+  missing or too old, it reports the token as expired (pointing at `claude` or
+  `quotabot login claude`) and the cache serves the last trusted value marked
+  stale. Those repair strings describe the existing implementation; they do not
+  establish provider permission or recommend a new grant. Follow the current
+  Claude policy boundary above before further authentication work.
+- When the host access token is more than five minutes past expiry and no
+  quotabot grant is connected, collection reads the Claude desktop app's
+  `plan-usage-history.json` (the desktop user-data file). `sd` is the seven-day
+  utilization and `fh` is the session utilization from the desktop app's own
+  usage read. The file has no reset time and does not store model-scoped rows
+  such as Fable, so a Fable percent still requires a live `/usage` body.
+  When this account's quota history still has a live weekly reset, quotabot
+  steps that boundary forward by seven days so a spent week can say when it
+  returns. A session reset is not invented, and an account with no live weekly
+  reset stays without one.
+  A sample newer than 36 hours that contains a seven-day percent is shown for
+  that host account. A missing session percent is omitted. A live OAuth read
+  still wins when a token can be used. quotabot never writes this file.
 
 ## Grok (xAI)
 
@@ -473,7 +487,10 @@ State lives in the Antigravity globalStorage SQLite database at
   model id such as `gemini-2.5h`, or an allowance id such as `15h`, is not
   that bar. A bucket with `disabled: true` is not the active limiter and is
   omitted, so a non-binding five-hour fraction cannot become the account's
-  five-hour bar.
+  five-hour bar. When that omission leaves the weekly window and drops the
+  five-hour window, the fresh weekly reading is admitted. A missing weekly
+  window is still drift, and the surviving weekly window still has to move
+  like a normal consume-then-reset pool.
   An older summary with no `window` field keeps one row per model display
   name, the tighter of that model's caps, and the account card shows the
   tightest in-horizon row as one weekly window. A summary request is not sent

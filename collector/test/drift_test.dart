@@ -132,6 +132,96 @@ void main() {
       );
     });
 
+    test('Antigravity may drop a disabled 5h while weekly survives', () {
+      // agy turns the five-hour bucket off once the weekly pool is the
+      // limiter. The parser omits that disabled bucket, so the fresh card is
+      // weekly-only. Quarantining it kept a stale 5h bar and hid a spent week.
+      final prev = snap(antigravityProviderId, [
+        win('5h', 26, 1000),
+        win('weekly', 99, 500000),
+      ]);
+      final fresh = snap(antigravityProviderId, [win('weekly', 100, 500000)]);
+      expect(detectQuotaDrift(fresh, prev, observedAt: 2000), isNull);
+    });
+
+    test('Antigravity still flags a weekly window that disappears', () {
+      final prev = snap(antigravityProviderId, [
+        win('5h', 26, 5000),
+        win('weekly', 40, 500000),
+      ]);
+      final fresh = snap(antigravityProviderId, [win('5h', 30, 5000)]);
+      expect(
+        detectQuotaDrift(fresh, prev, observedAt: 2000),
+        contains('weekly quota window disappeared'),
+      );
+    });
+
+    test('Claude desktop history may omit a session window and its reset', () {
+      final prev = snap(claudeProviderId, [
+        win('5h', 8, 1000),
+        win('weekly', 73, 200000),
+      ]);
+      final fresh = ProviderQuota(
+        provider: claudeProviderId,
+        displayName: 'Claude',
+        account: 'a',
+        asOf: 2000,
+        source: claudeDesktopPlanUsageSource,
+        windows: [QuotaWindow(label: 'weekly', usedPercent: 100)],
+      );
+      expect(detectQuotaDrift(fresh, prev, observedAt: 2000), isNull);
+    });
+
+    test('Claude desktop history still flags a weekly drop with no reset', () {
+      final prev = snap(claudeProviderId, [
+        win('5h', 8, 1000),
+        win('weekly', 73, 200000),
+      ]);
+      final fresh = ProviderQuota(
+        provider: claudeProviderId,
+        displayName: 'Claude',
+        account: 'a',
+        asOf: 2000,
+        source: claudeDesktopPlanUsageSource,
+        windows: [QuotaWindow(label: 'weekly', usedPercent: 10)],
+      );
+      expect(
+        detectQuotaDrift(fresh, prev, observedAt: 2000),
+        contains('reset disappeared'),
+      );
+    });
+
+    test('Claude desktop history still flags a missing weekly window', () {
+      final prev = snap(claudeProviderId, [
+        win('5h', 8, 1000),
+        win('weekly', 73, 200000),
+      ]);
+      final fresh = ProviderQuota(
+        provider: claudeProviderId,
+        displayName: 'Claude',
+        account: 'a',
+        asOf: 2000,
+        source: claudeDesktopPlanUsageSource,
+        windows: [win('5h', 10, 1000)],
+      );
+      expect(
+        detectQuotaDrift(fresh, prev, observedAt: 2000),
+        contains('weekly quota window disappeared'),
+      );
+    });
+
+    test('Antigravity still flags a weekly drop when 5h is omitted', () {
+      final prev = snap(antigravityProviderId, [
+        win('5h', 26, 1000),
+        win('weekly', 80, 500000),
+      ]);
+      final fresh = snap(antigravityProviderId, [win('weekly', 10, 500000)]);
+      expect(
+        detectQuotaDrift(fresh, prev, observedAt: 2000),
+        contains('usage fell'),
+      );
+    });
+
     test('the disappeared-window exemption is scoped to Codex', () {
       // A non-variable provider losing a window is still genuine drift, so the
       // Codex restructure carve-out cannot mask a parser regression elsewhere.

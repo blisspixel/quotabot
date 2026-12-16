@@ -1,6 +1,6 @@
 # Roadmap
 
-Updated 2026-12-07. This file is the forward plan. It records brief shipped
+Updated 2026-12-15. This file is the forward plan. It records brief shipped
 prerequisites only where remaining work depends on them; full shipped work
 belongs in [CHANGELOG.md](CHANGELOG.md), implementation detail belongs in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the product reasoning behind
@@ -451,7 +451,7 @@ pin `2024-11-05` through `2025-11-25`.
    published V2 document now has a documented advisory fragment that pins
    legacy negotiation and denies the lease tools. An installed OpenCode
    client has not loaded that fragment. A stable SDK path is
-   in use at 2.4.2; do not treat a later SDK release as behavior-neutral.
+   in use at 2.4.5; do not treat a later SDK release as behavior-neutral.
    Package the same advice in the portable
    [Agent Plugins format](integrations/agent_plugin/) where a client supports
    it, with a shipped `quotabot mcp` entrypoint and explicit credential and

@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quotabot/command_menu.dart';
 import 'package:quotabot/settings_dialog.dart';
 
 import 'support/settings_navigation.dart';
@@ -15,10 +16,11 @@ Widget _dialog({double scale = 1, VoidCallback? onClose}) => MaterialApp(
   home: Scaffold(
     body: SettingsDialog(
       onClose: onClose ?? () {},
-      providers: const Column(
-        children: [Text('Provider visibility'), SizedBox(height: 1200)],
+      cards: const Column(
+        children: [Text('Card visibility'), SizedBox(height: 1200)],
       ),
-      display: const Text('Display preferences'),
+      window: const Text('Window preferences'),
+      route: const Text('Route preferences'),
       alerts: const Text('Alert preferences'),
       updates: const Text('Update controls'),
     ),
@@ -28,18 +30,18 @@ Widget _dialog({double scale = 1, VoidCallback? onClose}) => MaterialApp(
 void main() {
   testWidgets('keyboard traversal can activate a category', (tester) async {
     await tester.pumpWidget(_dialog());
-    ChoiceChip? focused;
+    SettingsSectionButton? focused;
     for (var attempt = 0; attempt < 8; attempt++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump();
       focused = FocusManager.instance.primaryFocus?.context
-          ?.findAncestorWidgetOfExactType<ChoiceChip>();
-      if (focused?.key == const ValueKey('settings-category-display')) break;
+          ?.findAncestorWidgetOfExactType<SettingsSectionButton>();
+      if (focused?.key == const ValueKey('settings-category-window')) break;
     }
-    expect(focused?.key, const ValueKey('settings-category-display'));
+    expect(focused?.key, const ValueKey('settings-category-window'));
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
-    expect(find.text('Display preferences'), findsOneWidget);
+    expect(find.text('Window preferences'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -54,14 +56,8 @@ void main() {
     await selectSettingsCategory(tester, SettingsCategory.updates);
     tester.view.physicalSize = const Size(260, 360);
     await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<DropdownButtonFormField<SettingsCategory>>(
-            find.byKey(const ValueKey('settings-category')),
-          )
-          .initialValue,
-      SettingsCategory.updates,
-    );
+    expect(find.byKey(const ValueKey('settings-category')), findsOneWidget);
+    expect(find.text('Updates'), findsOneWidget);
     expect(find.text('Update controls'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -76,22 +72,24 @@ void main() {
         tester.widget<Scrollbar>(find.byType(Scrollbar)).thumbVisibility,
         isTrue,
       );
-      expect(find.text('Provider visibility'), findsOneWidget);
+      expect(find.text('Card visibility'), findsOneWidget);
       expect(find.text('Update controls'), findsNothing);
       await tester.drag(
-        find.byType(SingleChildScrollView),
+        find.byKey(const ValueKey('settings-page-scroll')),
         const Offset(0, -400),
       );
       await tester.pumpAndSettle();
       final scroll = tester
-          .widget<SingleChildScrollView>(find.byType(SingleChildScrollView))
+          .widget<SingleChildScrollView>(
+            find.byKey(const ValueKey('settings-page-scroll')),
+          )
           .controller!;
       expect(scroll.offset, greaterThan(0));
       for (final category in SettingsCategory.values.skip(1)) {
         await selectSettingsCategory(tester, category);
         expect(
           tester
-              .widget<ChoiceChip>(
+              .widget<SettingsSectionButton>(
                 find.byKey(ValueKey('settings-category-${category.name}')),
               )
               .selected,
@@ -120,9 +118,9 @@ void main() {
       expect(find.byKey(const ValueKey('settings-category')), findsOneWidget);
       await selectSettingsCategory(tester, SettingsCategory.updates);
       expect(find.text('Update controls'), findsOneWidget);
-      await selectSettingsCategory(tester, SettingsCategory.providers);
+      await selectSettingsCategory(tester, SettingsCategory.cards);
       await tester.drag(
-        find.byType(SingleChildScrollView),
+        find.byKey(const ValueKey('settings-page-scroll')),
         const Offset(0, -400),
       );
       await tester.pumpAndSettle();
@@ -133,4 +131,51 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('the header shows the build and leaves updates on their page', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SettingsDialog(
+            onClose: () {},
+            installedBuild: '0.11.27+82',
+            cards: const Text('Card visibility'),
+            window: const Text('Window preferences'),
+            route: const Text('Route preferences'),
+            alerts: const Text('Alert preferences'),
+            updates: const Text('Update controls'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Build 0.11.27+82'), findsOneWidget);
+    expect(find.text('Installed build: 0.11.27+82'), findsNothing);
+    expect(find.text('Card visibility'), findsOneWidget);
+    expect(find.text('Update controls'), findsNothing);
+    expect(find.byKey(const ValueKey('settings-check-updates')), findsNothing);
+    await selectSettingsCategory(tester, SettingsCategory.updates);
+    expect(find.text('Update controls'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('compact section menu moves with the arrow keys', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(260, 360);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(_dialog());
+    await tester.tap(find.byKey(const ValueKey('settings-category')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AppCommandMenu), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('Window preferences'), findsOneWidget);
+    expect(find.byType(AppCommandMenu), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

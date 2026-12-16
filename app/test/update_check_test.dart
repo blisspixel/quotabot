@@ -18,6 +18,32 @@ Map<String, Object?> release(
 };
 
 void main() {
+  test('install line names the packaged archives for this machine', () {
+    expect(
+      quotabotOsInstallLine(operatingSystem: 'windows', architecture: 'x64'),
+      'This Windows x64 machine installs quotabot-windows-x64.zip. '
+      'A managed tray app also installs quotabot-windows-x64-desktop.zip.',
+    );
+    expect(
+      quotabotOsInstallLine(operatingSystem: 'macos', architecture: 'arm64'),
+      'This macOS arm64 machine installs quotabot-darwin-arm64.tar.gz. '
+      'A managed tray app also installs quotabot-darwin-arm64-desktop.zip.',
+    );
+    expect(
+      quotabotOsInstallLine(operatingSystem: 'linux', architecture: 'x64'),
+      'This Linux x64 machine installs quotabot-linux-x64.tar.gz. '
+      'A managed tray app also installs quotabot-linux-x64-desktop.tar.gz.',
+    );
+    expect(
+      quotabotOsInstallLine(operatingSystem: 'linux', architecture: 'arm64'),
+      'This Linux arm64 machine installs quotabot-linux-arm64.tar.gz.',
+    );
+    expect(
+      quotabotOsInstallLine(operatingSystem: 'macos', architecture: 'x64'),
+      'This macOS machine has no packaged quotabot release.',
+    );
+  });
+
   test('SemVer comparison orders stable and release candidates', () {
     expect(compareQuotabotVersions('0.10.0', '0.10.0-rc.6'), greaterThan(0));
     expect(
@@ -164,6 +190,7 @@ void main() {
       },
     );
     expect(result.ok, isTrue);
+    expect(result.installed, isTrue);
     expect(result.message, 'Installed CLI 0.12.0.');
     expect(result.cliVersion, '0.12.0');
   });
@@ -171,23 +198,30 @@ void main() {
   test(
     'CLI version uses current identity on a no-op and rejects malformed data',
     () async {
-      for (final row in <(String, String?)>[
+      for (final row in <(String, String?, bool)>[
         (
           '{"schema":"quotabot.update.v1","installed":false,"current_version":"0.12.0","target_version":"0.13.0"}',
           '0.12.0',
+          false,
         ),
         (
           '{"schema":"quotabot.update.v1","installed":true,"target_version":"invalid"}',
           null,
+          true,
         ),
-        ('{"schema":"other","installed":true,"target_version":"0.12.0"}', null),
-        ('not JSON', null),
+        (
+          '{"schema":"other","installed":true,"target_version":"0.12.0"}',
+          null,
+          false,
+        ),
+        ('not JSON', null, false),
       ]) {
         final result = await installQuotabotCliUpdate(
           executable: 'quotabot',
           runner: (_, _) async => ProcessResult(1, 0, row.$1, ''),
         );
         expect(result.cliVersion, row.$2);
+        expect(result.installed, row.$3);
       }
     },
   );

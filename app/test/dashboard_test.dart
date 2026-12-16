@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quotabot/chrome_controls.dart';
+import 'package:quotabot/command_menu.dart';
 import 'package:quotabot/fleet.dart';
 import 'package:quotabot/main.dart';
 import 'package:quotabot/prefs.dart';
@@ -76,14 +77,21 @@ Future<void> _selectMenuValue(WidgetTester tester, String value) async {
     await tester.pumpAndSettle();
     return;
   }
-  if (find.byMaterialTooltip('Settings').evaluate().isEmpty) {
-    await tester.tap(find.byMaterialTooltip('Expand'));
+  final settingsOpen = find
+      .byKey(const ValueKey('settings-close'))
+      .evaluate()
+      .isNotEmpty;
+  if (!settingsOpen) {
+    if (find.byMaterialTooltip('Settings').evaluate().isEmpty) {
+      await tester.tap(find.byMaterialTooltip('Expand'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byMaterialTooltip('Settings'));
     await tester.pumpAndSettle();
   }
-  await tester.tap(find.byMaterialTooltip('Settings'));
-  await tester.pumpAndSettle();
 
   if (value == 'profiles:manage') {
+    await selectSettingsCategory(tester, SettingsCategory.route);
     final target = find.byKey(const ValueKey('settings-manage-profiles'));
     await tester.ensureVisible(target);
     await tester.tap(target);
@@ -122,12 +130,15 @@ Future<void> _selectMenuValue(WidgetTester tester, String value) async {
       'text:medium' => 'settings-text-medium',
       _ => throw StateError('Unknown settings action $value'),
     };
-    await selectSettingsCategory(
-      tester,
-      value.startsWith('cad:') || value == 'notifications'
-          ? SettingsCategory.alerts
-          : SettingsCategory.display,
-    );
+    final SettingsCategory category;
+    if (value.startsWith('cad:') || value == 'notifications') {
+      category = SettingsCategory.alerts;
+    } else if (value.startsWith('sort:') || value == 'show_accounts') {
+      category = SettingsCategory.cards;
+    } else {
+      category = SettingsCategory.window;
+    }
+    await selectSettingsCategory(tester, category);
     if (value.startsWith('sort:')) {
       final target = find.byKey(const ValueKey('settings-sort'));
       await tester.ensureVisible(target);
@@ -846,8 +857,7 @@ void main() {
     );
     await tester.tap(find.widgetWithText(TextButton, 'Save'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byMaterialTooltip('Settings'));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-close')), findsOneWidget);
     await selectSettingsCategory(tester, SettingsCategory.alerts);
     expect(find.text('Alert webhook: delivery failed'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -2153,7 +2163,7 @@ void main() {
 
     await tester.tap(find.byMaterialTooltip('Settings'));
     await tester.pumpAndSettle();
-    await selectSettingsCategory(tester, SettingsCategory.display);
+    await selectSettingsCategory(tester, SettingsCategory.cards);
     expect(find.text('Provider order'), findsOneWidget);
     await selectSettingsCategory(tester, SettingsCategory.alerts);
     expect(find.text('Configure alert webhook'), findsOneWidget);
@@ -2204,6 +2214,8 @@ void main() {
     await tester.pump();
     await tester.tap(find.widgetWithText(TextButton, 'Save'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-close')));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byMaterialTooltip('Setup and help'));
     await tester.pumpAndSettle();
@@ -2234,7 +2246,6 @@ void main() {
   ) async {
     await _useDesktopSurface(tester);
     var checks = 0;
-    final opened = <String>[];
     final nextMajor = int.parse(quotabotAppVersion.split('.').first) + 1;
     final newerVersion = '$nextMajor.0.0';
     final latest = QuotabotRelease(
@@ -2257,7 +2268,6 @@ void main() {
               latest: latest,
             );
           },
-          releaseOpener: (url) async => opened.add(url),
         ),
       ),
     );
@@ -2266,10 +2276,12 @@ void main() {
     expect(checks, 0);
     await tester.tap(find.byMaterialTooltip('Settings'));
     await tester.pumpAndSettle();
-    expect(find.text('Profiles and providers'), findsOneWidget);
-    expect(find.text('Display'), findsOneWidget);
+    expect(find.text('Cards'), findsWidgets);
+    expect(find.text('Window'), findsOneWidget);
+    expect(find.text('Route'), findsOneWidget);
     expect(find.text('Alerts'), findsOneWidget);
     expect(find.text('Updates'), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-check-updates')), findsNothing);
     expect(find.text('Installed build: $quotabotAppBuild'), findsNothing);
     expect(checks, 0);
 
@@ -2301,15 +2313,11 @@ void main() {
       find.widgetWithText(FilledButton, 'Open stable update'),
       findsNothing,
     );
+    expect(find.text('Open stable release'), findsNothing);
+    expect(find.text('Open preview release'), findsNothing);
+    expect(find.text('Open releases'), findsNothing);
+    expect(find.textContaining(quotabotOsInstallLine()), findsWidgets);
 
-    await tester.tap(
-      find.descendant(
-        of: find.byType(AlertDialog).last,
-        matching: find.widgetWithText(TextButton, 'Open stable release'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(opened, [latest.url]);
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox());
@@ -2328,7 +2336,6 @@ void main() {
       url: quotabotReleasesUrl,
       prerelease: false,
     );
-    final opened = <String>[];
     await tester.pumpWidget(
       QuotaBotApp.test(
         prefs: const Prefs(),
@@ -2341,9 +2348,9 @@ void main() {
           ),
           cliUpdater: () async => const QuotabotCliInstallResult(
             ok: true,
+            installed: true,
             message: 'Installed CLI 1.0.0.',
           ),
-          releaseOpener: (url) async => opened.add(url),
         ),
       ),
     );
@@ -2364,28 +2371,27 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Update installed'), findsOneWidget);
+    expect(find.text('Open releases'), findsNothing);
     expect(tester.takeException(), isNull);
-    final releases = find.widgetWithText(TextButton, 'Open releases');
-    expect(releases.hitTestable(), findsOneWidget);
-    await tester.tap(releases);
+    final close = find.widgetWithText(TextButton, 'Close');
+    expect(close.hitTestable(), findsOneWidget);
+    await tester.tap(close);
     await tester.pumpAndSettle();
-    expect(opened, [quotabotReleasesUrl]);
     await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('settings can install the latest CLI update', (tester) async {
     await _useDesktopSurface(tester);
     var installs = 0;
-    final opened = <String>[];
     await tester.pumpWidget(
       _wrap(
         Dashboard.test(
           prefs: const Prefs(),
-          releaseOpener: (url) async => opened.add(url),
           cliUpdater: () async {
             installs++;
             return const QuotabotCliInstallResult(
               ok: true,
+              installed: true,
               message: 'Installed CLI 0.12.0.',
             );
           },
@@ -2409,9 +2415,9 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('differs from CLI'), findsNothing);
-    await tester.tap(find.widgetWithText(TextButton, 'Open releases'));
+    expect(find.text('Open releases'), findsNothing);
+    await tester.tap(find.widgetWithText(TextButton, 'Close'));
     await tester.pumpAndSettle();
-    expect(opened, [quotabotReleasesUrl]);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
@@ -2476,7 +2482,10 @@ void main() {
     );
     expect(find.textContaining(bundlePath), findsOneWidget);
     expect(
-      find.textContaining('quotabot-windows-x64-desktop.zip'),
+      find.descendant(
+        of: find.byType(AlertDialog).last,
+        matching: find.textContaining('quotabot-windows-x64-desktop.zip'),
+      ),
       findsOneWidget,
     );
     expect(find.textContaining('was left in place'), findsOneWidget);
@@ -2488,7 +2497,6 @@ void main() {
     tester,
   ) async {
     await _useDesktopSurface(tester);
-    final opened = <String>[];
     const latest = QuotabotRelease(
       tag: 'v0.10.0-rc.7',
       version: '0.10.0-rc.7',
@@ -2510,7 +2518,6 @@ void main() {
             stable: stable,
             latest: latest,
           ),
-          releaseOpener: (url) async => opened.add(url),
         ),
       ),
     );
@@ -2533,18 +2540,22 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('Open preview release'), findsOneWidget);
-    expect(find.text('Open stable release'), findsOneWidget);
-
-    await tester.tap(find.widgetWithText(TextButton, 'Open preview release'));
-    await tester.pump();
-    expect(opened, [latest.url]);
+    expect(find.text('Open preview release'), findsNothing);
+    expect(find.text('Open stable release'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.widgetWithText(FilledButton, 'Install latest update'),
+      ),
+      findsNothing,
+    );
+    expect(find.textContaining('No install is needed.'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('newer local build opens a release without calling it an update', (
+  testWidgets('newer local build stays in place without opening a release', (
     tester,
   ) async {
     await _useDesktopSurface(tester);
@@ -2588,14 +2599,22 @@ void main() {
       find.text('This build is newer than its latest GitHub release channel.'),
       findsOneWidget,
     );
+    expect(find.text('Open stable release'), findsNothing);
+    expect(find.text('Open preview release'), findsNothing);
+    expect(find.text('Open releases'), findsNothing);
     expect(
-      find.widgetWithText(
-        FilledButton,
-        quotabotAppVersion.contains('-')
-            ? 'Open preview release'
-            : 'Open stable release',
+      find.textContaining(
+        'Nothing newer is published for this machine, so this build stays '
+        'in place.',
       ),
       findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.widgetWithText(FilledButton, 'Install latest update'),
+      ),
+      findsNothing,
     );
     expect(find.text('Open preview update'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -2671,17 +2690,21 @@ void main() {
     expect(find.text('Settings'), findsOneWidget);
 
     await selectSettingsCategory(tester, SettingsCategory.updates);
-    final releases = find.byKey(const ValueKey('settings-open-releases'));
-    await tester.ensureVisible(releases);
+    final install = find.byKey(const ValueKey('settings-install-update'));
+    await tester.ensureVisible(install);
     await tester.pumpAndSettle();
-    expect(releases, findsOneWidget);
+    expect(install, findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-open-releases')), findsNothing);
+    expect(find.text('Open all GitHub releases'), findsNothing);
+    expect(find.textContaining(quotabotOsInstallLine()), findsOneWidget);
     expect(find.text('Install latest update'), findsOneWidget);
-    await selectSettingsCategory(tester, SettingsCategory.providers);
-    expect(find.text('Connections'), findsOneWidget);
-    final connections = tester.widget<Text>(find.text('Connections'));
-    expect(connections.maxLines, isNull);
-    expect(connections.overflow, isNull);
-    expect(connections.softWrap, isNot(isFalse));
+    await selectSettingsCategory(tester, SettingsCategory.route);
+    final manage = find.text('Manage profiles');
+    await tester.ensureVisible(manage);
+    final manageLabel = tester.widget<Text>(manage);
+    expect(manageLabel.maxLines, isNull);
+    expect(manageLabel.overflow, isNull);
+    expect(manageLabel.softWrap, isNot(isFalse));
     await tester.tap(find.byMaterialTooltip('Close settings'));
     await tester.pumpAndSettle();
     expect(find.text('Settings'), findsNothing);
@@ -3838,7 +3861,20 @@ void main() {
 
       await tester.longPress(find.byType(ProviderTile).first);
       await tester.pumpAndSettle();
-      expect(find.text('Codex  |  pro'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AppCommandMenu),
+          matching: find.text('Codex'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(AppCommandMenu),
+          matching: find.text('pro'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Account: builder@example.com'), findsOneWidget);
       expect(find.text('Refresh now'), findsOneWidget);
       expect(find.text('Copy account'), findsOneWidget);
@@ -3907,7 +3943,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byMaterialTooltip('Settings'));
         await tester.pumpAndSettle();
-        await selectSettingsCategory(tester, SettingsCategory.display);
+        await selectSettingsCategory(tester, SettingsCategory.window);
         expect(find.byKey(ValueKey(expectedKey)), findsOneWidget);
         expect(tester.takeException(), isNull);
         tester.state<NavigatorState>(find.byType(Navigator).first).pop();

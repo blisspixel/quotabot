@@ -5032,6 +5032,76 @@ List<ProviderQuota> _loadHistoryFile(
   return results.reversed.toList();
 }
 
+/// Newest finite [label] reset retained in quota history for this account.
+///
+/// Walks the account's own history from the newest row. A desktop Claude
+/// sample can omit its weekly reset; the last live boundary is the anchor
+/// for stepping that window forward. Another account's history is not used.
+int? latestHistoryWindowReset(
+  String provider, {
+  String? account,
+  required String label,
+}) {
+  final exactAccount = account != null && _hasAccount(account) ? account : null;
+  if (providerIdMigrationTierQuarantined(
+    provider,
+    exactAccount ?? '',
+    'history',
+  )) {
+    return null;
+  }
+  if (exactAccount != null &&
+      _historyMigrationConflict(provider, exactAccount)) {
+    return null;
+  }
+  final canonical = _historyFile(provider, account: exactAccount);
+  final fromCanonical = _latestHistoryWindowReset(
+    canonical,
+    provider,
+    exactAccount: exactAccount,
+    label: label,
+  );
+  if (fromCanonical != null || exactAccount == null) return fromCanonical;
+  return _latestHistoryWindowReset(
+    _legacyHistoryFile(provider, account: exactAccount),
+    provider,
+    exactAccount: exactAccount,
+    label: label,
+  );
+}
+
+int? _latestHistoryWindowReset(
+  File file,
+  String provider, {
+  String? exactAccount,
+  required String label,
+}) {
+  if (!file.existsSync() || file.lengthSync() > _maxHistoryBytes) return null;
+  try {
+    final lines = file.readAsLinesSync();
+    for (final line in lines.reversed) {
+      if (line.trim().isEmpty) continue;
+      try {
+        final content = jsonDecode(line) as Map<String, dynamic>;
+        final quota = _persistedQuotaFromJson(content);
+        if (quota.provider != provider ||
+            (exactAccount != null && quota.account != exactAccount) ||
+            !_isRegisteredCacheEvidence(quota) ||
+            !isTrustedQuotaEvidenceAtCapture(quota)) {
+          continue;
+        }
+        for (final window in quota.windows) {
+          final reset = window.resetsAt;
+          if (window.label == label && reset != null && reset > 0) {
+            return reset;
+          }
+        }
+      } catch (_) {}
+    }
+  } catch (_) {}
+  return null;
+}
+
 List<ProviderQuota> loadHistory(String provider, {String? account}) {
   final exactAccount = account != null && _hasAccount(account) ? account : null;
   if (providerIdMigrationTierQuarantined(

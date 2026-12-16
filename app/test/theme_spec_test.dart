@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quotabot/control_theme.dart';
 import 'package:quotabot/theme_spec.dart';
 import 'package:quotabot_collector/builtin_themes.dart';
 import 'package:quotabot_collector/user_theme.dart';
@@ -16,6 +17,25 @@ void main() {
     expect(dark.card, const Color(0xFF1C1F25));
     expect(dark.foreground, Colors.white);
     expect(light.accent, isNot(dark.accent));
+  });
+
+  test('foregroundOn keeps the stronger contrast', () {
+    expect(
+      foregroundOn(
+        const Color(0xFF000000),
+        const Color(0xFFFFFFFF),
+        const Color(0xFF111111),
+      ),
+      const Color(0xFFFFFFFF),
+    );
+    expect(
+      foregroundOn(
+        const Color(0xFFFFFFFF),
+        const Color(0xFFF4F5F7),
+        const Color(0xFF111317),
+      ),
+      const Color(0xFF111317),
+    );
   });
 
   test('copyWith changes only the requested semantic colors', () {

@@ -11,6 +11,7 @@ runtimes (loaded models, active context, and memory/hardware fit) so you can
 route on-device directly or fall back when subscription caps run low.
 
 > **Current stable:** 0.11.26. quotabot remains under active 0.x development.
+> **Pending publication:** 0.11.27.
 > **Next:** installed harness proof, idle-machine account freshness, a positive
 > on-device producer, and a supported Claude quota integration remain open.
 > Native signing proceeds alongside product development and remains a 1.0
@@ -124,8 +125,10 @@ documented in [Data sources](docs/DATA_SOURCES.md),
 ## Desktop app
 
 Portable desktop bundles are published alongside the CLI for Windows, macOS,
-and Linux, and include an opt-in **Check for updates** / **Install latest
-update** flow in Settings (never automatic on launch). Outside testers on Linux
+and Linux, and include an opt-in **Check for updates** action on the
+Settings Updates page, plus **Install latest update**
+(never automatic on launch). Both install the packaged archive for this
+operating system and do not open a release page. Outside testers on Linux
 can run the fixture-only activity trial with `./quotabot --activity-study`
 ([participant instructions](docs/ACTIVITY-TRIAL.md)).
 

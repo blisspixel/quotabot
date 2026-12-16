@@ -49,8 +49,11 @@ class ClaudeCredential {
 ///      idle-machine path designed to keep the account-wide read live when the
 ///      host app has not refreshed its token here. Callers still verify the
 ///      resulting live observation rather than inferring success from a grant.
-/// Both are zero-cost metadata reads; quotabot never calls a generation
-/// endpoint.
+/// When the host token is long expired and no grant is connected, the desktop
+/// app's saved `plan-usage-history.json` sample supplies the seven-day percent
+/// for that same host account. A live read still wins.
+/// Both OAuth calls are zero-cost metadata reads; quotabot never calls a
+/// generation endpoint and never writes the desktop history file.
 class ClaudeAdapter {
   static const id = claudeProviderId;
   static const name = claudeProviderName;
@@ -76,6 +79,7 @@ class ClaudeAdapter {
 
   final http.Client? _http;
   final File? _credentialsFile;
+  final File? _planUsageHistoryFile;
   final ClaudeGrantCredential _grantCredential;
   final bool Function()? _disconnectReader;
   final Duration _grantResolutionDeadline;
@@ -84,6 +88,7 @@ class ClaudeAdapter {
   ClaudeAdapter({
     http.Client? client,
     File? credentialsFile,
+    File? planUsageHistoryFile,
     ClaudeGrantToken? grantToken,
     ClaudeGrantCredential? grantCredential,
     bool Function()? disconnectReader,
@@ -96,6 +101,7 @@ class ClaudeAdapter {
         assert(grantResolutionDeadline.inMicroseconds > 0),
         _http = client,
         _credentialsFile = credentialsFile,
+        _planUsageHistoryFile = planUsageHistoryFile,
         _disconnectReader = disconnectReader,
         _readGate = readGate ??
             ProviderReadGate(
@@ -194,6 +200,12 @@ class ClaudeAdapter {
           asOf,
         );
       }
+      final desktop = _desktopHistoryQuota(
+        asOf,
+        host,
+        grantConnected: grantCredential != null,
+      );
+      if (desktop != null) return desktop;
       // Every candidate token was unauthorized.
       return lastError?.error ??
           ProviderQuota.error(
@@ -273,6 +285,15 @@ class ClaudeAdapter {
         outcomes.add(outcome);
       }
       final results = _safeAccountRows(outcomes, asOf);
+      final desktop = _desktopHistoryQuota(
+        asOf,
+        host,
+        grantConnected: grant != null,
+      );
+      if (desktop != null &&
+          !results.any((quota) => quota.ok && quota.hasWindows)) {
+        return [desktop];
+      }
       final indexedGrantAccount = indexedGrantIdentity == null
           ? null
           : _cachedAccountForCredential(indexedGrantIdentity);
@@ -306,6 +327,70 @@ class ClaudeAdapter {
         asOf,
         account: identity,
       );
+
+  /// Last resort after a long-expired host token and no connected grant.
+  /// A live OAuth error is left alone: this does not hide a 401, 429, or
+  /// malformed usage body behind the desktop file.
+  ProviderQuota? _desktopHistoryQuota(
+    int asOf,
+    _HostCredential? host, {
+    required bool grantConnected,
+  }) {
+    if (grantConnected || host == null || !host.isDefinitivelyExpired(asOf)) {
+      return null;
+    }
+    try {
+      final raw = readBoundedLocalFile(
+        _planUsageHistoryFile ?? claudeDesktopPlanUsageHistoryFile(),
+        maxBytes: 256 * 1024,
+      );
+      if (raw == null) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return null;
+      final parsed = claudeDesktopPlanUsageHistory(
+        decoded,
+        observedAt: asOf,
+        organizationId: host.organizationId,
+      );
+      if (parsed == null) return null;
+      final plan = host.planEvidence;
+      final account = _cachedAccountForCredential(host.identity);
+      final weeklyAnchor = latestHistoryWindowReset(
+        id,
+        account: account,
+        label: 'weekly',
+      );
+      return ProviderQuota(
+        provider: id,
+        displayName: name,
+        account: account,
+        plan: plan?.plan,
+        planEvidenceSource: plan?.source,
+        planEvidenceAsOf: plan?.asOf,
+        source: claudeDesktopPlanUsageSource,
+        asOf: parsed.observedAt,
+        windows: [
+          for (final window in parsed.windows)
+            window.label == 'weekly' && window.resetsAt == null
+                ? QuotaWindow(
+                    label: window.label,
+                    usedPercent: window.usedPercent,
+                    used: window.used,
+                    limit: window.limit,
+                    resetsAt: claudeProjectedWeeklyReset(
+                      anchorResetsAt: weeklyAnchor,
+                      observedAt: parsed.observedAt,
+                    ),
+                  )
+                : window,
+        ],
+        modelQuotas: parsed.modelQuotas,
+        details: parsed.details,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 
   _ReadOutcome _expiredHostOutcome(_HostCredential host, int asOf) {
     final cachedPool = _poolStore.lookup(host.identity)?.pool;
@@ -825,6 +910,7 @@ class ClaudeAdapter {
       }
       final expiresAtMs = oauth['expiresAt'];
       final expiresAt = expiresAtMs is int ? expiresAtMs ~/ 1000 : null;
+      final organizationId = _boundedProfileId(oauth['organizationUuid']);
       final refreshExpiresAtMs = oauth['refreshTokenExpiresAt'];
       final refreshTokenExpiresAt =
           refreshExpiresAtMs is int ? refreshExpiresAtMs ~/ 1000 : null;
@@ -845,6 +931,7 @@ class ClaudeAdapter {
         fresh: fresh,
         expiresAt: expiresAt,
         refreshTokenExpiresAt: refreshTokenExpiresAt,
+        organizationId: organizationId,
       );
     } catch (_) {
       // A partially-written or corrupt host credential must not mask
@@ -860,12 +947,14 @@ class _HostCredential {
   final bool fresh;
   final int? expiresAt;
   final int? refreshTokenExpiresAt;
+  final String? organizationId;
   _HostCredential({
     required this.credential,
     this.planEvidence,
     required this.fresh,
     this.expiresAt,
     this.refreshTokenExpiresAt,
+    this.organizationId,
   });
 
   String get identity => credential.identity;
@@ -1001,6 +1090,53 @@ String? _boundedPlanLabel(Object? value) {
     return null;
   }
   return plan;
+}
+
+/// Claude desktop `plan-usage-history.json` for this user.
+///
+/// Package tests isolate this under the quotabot test root so they never read
+/// the developer's Claude profile. Production reads the desktop app's user-data
+/// file and does not write it.
+File claudeDesktopPlanUsageHistoryFile() {
+  if (quotabotTestRootIsOverridden()) {
+    return File(
+      '${quotabotDir('claude-desktop', create: false).path}'
+      '${Platform.pathSeparator}plan-usage-history.json',
+    );
+  }
+  return claudeDesktopPlanUsageHistoryFileAt(
+    homePath: home(),
+    appDataPath: Platform.environment['APPDATA'],
+    xdgConfigPath: Platform.environment['XDG_CONFIG_HOME'],
+    windows: Platform.isWindows,
+    macOS: Platform.isMacOS,
+  );
+}
+
+/// Resolves the desktop history path from explicit platform facts.
+File claudeDesktopPlanUsageHistoryFileAt({
+  required String homePath,
+  required String? appDataPath,
+  required String? xdgConfigPath,
+  required bool windows,
+  required bool macOS,
+}) {
+  const name = 'plan-usage-history.json';
+  if (windows) {
+    final appData = appDataPath ?? '$homePath/AppData/Roaming';
+    return File('$appData${Platform.pathSeparator}Claude'
+        '${Platform.pathSeparator}$name');
+  }
+  if (macOS) {
+    return File(
+      '$homePath${Platform.pathSeparator}Library'
+      '${Platform.pathSeparator}Application Support'
+      '${Platform.pathSeparator}Claude${Platform.pathSeparator}$name',
+    );
+  }
+  final config = xdgConfigPath ?? '$homePath/.config';
+  return File('$config${Platform.pathSeparator}Claude'
+      '${Platform.pathSeparator}$name');
 }
 
 class _ProfileReadOutcome {

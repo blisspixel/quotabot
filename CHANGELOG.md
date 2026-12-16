@@ -4,6 +4,26 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+- Check for updates and Install latest update install the packaged archive
+  for this operating system. They do not open a release page. A build that
+  is already current, or newer than the published release, stays in place.
+- Antigravity no longer quarantines a live weekly reading as provider drift
+  when the five-hour bucket is disabled. The account card keeps that weekly
+  pool, including a spent Gemini week, and still shows an open Claude and GPT
+  pool separately.
+- Settings is grouped by the visit: Cards, Window, Route, Alerts, and
+  Updates. Check for updates lives on the Updates page. Manage profiles and
+  the webhook return to the page that opened them. Section navigation,
+  provider context menus, and chrome buttons share one compact menu treatment.
+- Claude shows the desktop app's saved seven-day usage when the host access
+  token is expired and quotabot has no grant. A missing session window is left
+  off the card. Model-scoped rows such as Fable stay on the live usage read,
+  which this history file does not store. A spent week keeps the last live
+  weekly reset, stepped forward seven days at a time, so the card can say
+  when that week returns.
+
+## 0.11.27 - 2026-12-15
+
 - Security and trust-boundary hardening:
   - `webhook.dart` unconditionally disables HTTP redirects (including when
     `allowExternal` is enabled), rejects URLs with `userInfo` or empty hosts,
@@ -31,6 +51,14 @@ Notable changes to quotabot. Newest first.
   - `tools/windows-space-safe-dart.ps1` falls back to standard per-user
     Flutter SDK paths in `Resolve-QuotabotFlutterTool`, matching
     `Resolve-QuotabotDartSdkPath`.
+- Dependency currency and documentation:
+  - Updated compatible Dart and Flutter lockfiles for `crypto` to 3.0.8,
+    `http` to 1.7.0, `mcp_dart` to 2.4.5 (bounded URI template matching and
+    large base64 safety with unchanged protocol behavior), `timezone` to 0.11.2
+    (IANA 2026e and tzdb header bounds validation), and desktop
+    `native_toolchain_c` to 0.19.3 (matching `collector/pubspec.lock`).
+  - Reconciled `docs/ARCHITECTURE.md`, `docs/BUILDING.md`, and `ROADMAP.md`
+    with the completed hardening boundaries and updated lockfiles.
 
 ## 0.11.26 - 2026-12-08
 

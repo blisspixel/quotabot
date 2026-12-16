@@ -105,6 +105,29 @@ bool _isKnownCodexWindowCollapse(
     previous.windows.any((window) => window.label == 'weekly') &&
     fresh.windows.any((window) => window.label == 'weekly');
 
+/// Antigravity omits a `disabled: true` five-hour bucket. When the weekly
+/// pool is the active limiter, the provider turns that short bucket off, so
+/// the fresh account card is weekly-only. That is the documented omission,
+/// not a parser dropping an in-progress 5h bar. The surviving weekly window
+/// still has to pass the normal reset and usage checks. Losing weekly is
+/// still drift.
+bool _isKnownAntigravityDisabledShortWindow(
+  QuotaWindow gone,
+  ProviderQuota previous,
+  ProviderQuota fresh,
+) =>
+    fresh.provider == antigravityProviderId &&
+    gone.label == '5h' &&
+    previous.windows.any((window) => window.label == 'weekly') &&
+    fresh.windows.any((window) => window.label == 'weekly');
+
+/// `source` value for a Claude desktop `plan-usage-history.json` sample.
+///
+/// That file is the desktop app's saved copy of account utilization. It has
+/// percents and no reset timestamps, and it omits a session percent the
+/// desktop did not record. It is not a live OAuth body.
+const claudeDesktopPlanUsageSource = 'claude_desktop_plan_usage';
+
 /// Claude's current session row can omit `resets_at` even though older
 /// snapshots stored a 5h reset. The 5h window remains and weekly keeps its
 /// reset. Treating that as "reset disappeared" froze last-known leftover,
@@ -119,6 +142,32 @@ bool _isKnownClaudeSessionResetOmission({
     windowLabel == '5h' &&
     freshReset == null &&
     previousReset != null;
+
+/// Desktop history stores utilization only. A missing reset is the file's
+/// shape, not a live response that dropped `resets_at`. Admit it when the
+/// percent did not fall. A drop with no reset stays drift.
+bool _isKnownClaudeDesktopHistoryResetOmission({
+  required String? source,
+  required double? freshUsed,
+  required double? previousUsed,
+}) =>
+    source == claudeDesktopPlanUsageSource &&
+    freshUsed != null &&
+    previousUsed != null &&
+    freshUsed + _headroomGainTolerancePoints >= previousUsed;
+
+/// Desktop history leaves out a session percent it did not record. The weekly
+/// percent is still the account seven-day pool. Losing weekly is still drift.
+bool _isKnownClaudeDesktopHistoryShortWindow(
+  QuotaWindow gone,
+  ProviderQuota previous,
+  ProviderQuota fresh,
+) =>
+    fresh.source == claudeDesktopPlanUsageSource &&
+    fresh.provider == claudeProviderId &&
+    gone.label == '5h' &&
+    previous.windows.any((window) => window.label == 'weekly') &&
+    fresh.windows.any((window) => window.label == 'weekly');
 
 /// Whether a used-percent drop in [label] for [provider] is expected re-rating
 /// rather than drift.
@@ -701,11 +750,19 @@ String? detectQuotaDrift(
       continue;
     }
     if (_isLegacyClaudeScopedWindow(previous, prior)) continue;
-    // The one admitted Codex shape change is the observed 5h plus weekly to
-    // weekly-only collapse. Losing weekly is always drift, even when its reset
-    // is sooner than a surviving 5h reset.
+    // Admitted short-window omissions: Codex collapsed 5h plus weekly into
+    // weekly, Antigravity disables the 5h bucket while weekly remains, and
+    // Claude desktop history omits a session percent it did not record.
+    // Losing weekly is always drift, even when its reset is sooner than a
+    // surviving 5h reset.
     if (fresh.provider == codexProviderId &&
         _isKnownCodexWindowCollapse(prior, previous, fresh)) {
+      continue;
+    }
+    if (_isKnownAntigravityDisabledShortWindow(prior, previous, fresh)) {
+      continue;
+    }
+    if (_isKnownClaudeDesktopHistoryShortWindow(prior, previous, fresh)) {
       continue;
     }
     return boundedQuotaDriftReason(
@@ -723,6 +780,7 @@ String? detectQuotaDrift(
       p.resetsAt,
       observation,
       windowLabel: w.label,
+      source: fresh.source,
     );
     if (reason != null) {
       return boundedQuotaDriftReason('${w.label} $reason');
@@ -756,6 +814,7 @@ String? detectQuotaDrift(
       p.resetsAt,
       observation,
       windowLabel: m.windowLabel,
+      source: fresh.source,
     );
     if (reason != null) {
       return boundedQuotaDriftReason('${m.model} $reason');
@@ -777,6 +836,7 @@ String? _pairDrift(
   int? prevReset,
   int observedAt, {
   String? windowLabel,
+  String? source,
 }) {
   final reRating = _isReRatingWindow(provider, windowLabel);
   final fr = freshReset;
@@ -793,6 +853,11 @@ String? _pairDrift(
         windowLabel: windowLabel,
         freshReset: fr,
         previousReset: pr,
+      ) &&
+      !_isKnownClaudeDesktopHistoryResetOmission(
+        source: source,
+        freshUsed: freshUsed,
+        previousUsed: prevUsed,
       )) {
     return 'reset disappeared';
   }

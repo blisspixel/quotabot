@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-const String quotabotAppVersion = '0.11.26';
-const String quotabotAppBuild = '0.11.26+81';
+import 'package:quotabot_collector/updater.dart' hide QuotabotRelease;
+
+const String quotabotAppVersion = '0.11.27';
+const String quotabotAppBuild = '0.11.27+82';
 const String quotabotReleasesUrl =
     'https://github.com/blisspixel/quotabot/releases';
 const String quotabotReleasesApi =
@@ -411,11 +413,41 @@ class QuotabotCliInstallResult {
   final String message;
   final String? cliVersion;
 
+  /// True only when the updater replaced the installed files.
+  final bool installed;
+
   const QuotabotCliInstallResult({
     required this.ok,
     required this.message,
     this.cliVersion,
+    this.installed = false,
   });
+}
+
+/// Names the checksum-verified archives `quotabot update` installs here.
+String quotabotOsInstallLine({String? operatingSystem, String? architecture}) {
+  final os = operatingSystem ?? Platform.operatingSystem;
+  final arch = architecture ?? currentPortableDesktopArchitecture();
+  final cli = packagedCliAssetName(operatingSystem: os, architecture: arch);
+  final desktop = portableDesktopAssetName(
+    operatingSystem: os,
+    architecture: arch,
+  );
+  final machine = switch (os) {
+    'windows' => 'Windows',
+    'macos' => 'macOS',
+    'linux' => 'Linux',
+    _ => os,
+  };
+  if (cli.isEmpty) {
+    return 'This $machine machine has no packaged quotabot release.';
+  }
+  final host = arch.isEmpty ? machine : '$machine $arch';
+  if (desktop.isEmpty) {
+    return 'This $host machine installs $cli.';
+  }
+  return 'This $host machine installs $cli. A managed tray app also '
+      'installs $desktop.';
 }
 
 typedef CliProcessRunner = Future<ProcessResult> Function(
@@ -462,8 +494,8 @@ Future<QuotabotCliInstallResult> installQuotabotCliUpdate({
     return const QuotabotCliInstallResult(
       ok: false,
       message:
-          'The quotabot CLI updater was not found. Open the GitHub release '
-          'to install by hand.',
+          'The quotabot CLI updater was not found. Install quotabot once '
+          'with the packaged installer for this operating system.',
     );
   }
   final run =
@@ -476,6 +508,7 @@ Future<QuotabotCliInstallResult> installQuotabotCliUpdate({
         ok: true,
         message: parsed ?? 'CLI update finished.',
         cliVersion: _cliUpdateVersion(result.stdout),
+        installed: _cliUpdateInstalled(result.stdout),
       );
     }
     return QuotabotCliInstallResult(
@@ -516,6 +549,18 @@ Future<String?> readInstalledQuotabotCliVersion({
     return null;
   } on ProcessException {
     return null;
+  }
+}
+
+bool _cliUpdateInstalled(Object? output) {
+  if (output is! String) return false;
+  try {
+    final decoded = jsonDecode(output);
+    return decoded is Map &&
+        decoded['schema'] == 'quotabot.update.v1' &&
+        decoded['installed'] == true;
+  } on FormatException {
+    return false;
   }
 }
 

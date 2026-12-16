@@ -80,8 +80,8 @@ integrations/mcp_clients/
 
 app/ (Flutter desktop)
   main.dart   imports collectAll(), renders cards, adaptive refresh
-  settings_dialog.dart  typed section navigation and owned scrolling; preference
-                        and update actions remain in the dashboard
+  settings_dialog.dart  section list, scrolling, and the update affordance;
+                        preference and update actions remain in the dashboard
   fleet.dart  the Quota Analytics screen (Now/7d/90d, charts, optional LiteLLM
               routed-request metrics)
   demo.dart   synthetic data for QUOTABOT_DEMO previews/screenshots
@@ -280,7 +280,8 @@ shows that as "no live data" instead of a gap.
   non-regular entry at the exact marker path as disconnected, so corrupted state
   cannot fail open into host credentials.
 - `oauth_util.dart`: PKCE (S256), a free-port helper, a one-shot loopback server
-  to capture the redirect, and a system-browser launcher.
+  with fail-closed IPv6 loopback binding to capture the redirect, and a
+  validated detached system-browser launcher.
 - `xai_auth.dart`: the Grok device-code login and refresh.
 - `google_auth.dart`: the Antigravity loopback plus PKCE authorization-code
   login and refresh.
@@ -811,8 +812,11 @@ with provider/account metadata only, never content. Three thin shells consume
 low-quota alerts: the `quotabot watch` command in `bin/collect.dart` (poll,
 print, optionally POST), the desktop app's notifier, and the MCP
 `quotas://alerts` subscription loop. `webhook.dart` delivers an alert with
-`postAlert`, which refuses a non-loopback host unless explicitly allowed and
-never throws, so delivery fails soft. An alert is just the binding-window
+`postAlert`, which refuses a non-loopback host unless explicitly allowed,
+rejects URLs with `userInfo` or empty hosts, bypasses ambient proxies on
+loopback delivery, never follows HTTP redirects, cancels timed-out deliveries
+with `AbortableRequest`, and never throws so delivery fails soft. An alert is
+just the binding-window
 forecast viewed as a threshold crossing, so it shares the same model as `top`.
 Watch startup and external-host rejection diagnostics never echo the configured
 URL because webhook paths and queries can carry bearer credentials.
@@ -847,12 +851,12 @@ leaves JSON standard output reserved for alert records.
   failures, so it can be reconnected from the app without a terminal. Automatic
   timeout, rate-limit, and service-error recovery does not show that action.
 - Desktop maintenance uses one responsive Settings dialog instead of a long
-  popup menu. Profile and provider visibility, display, refresh and alert, and
-  update controls are grouped into bounded sections. Release discovery is
-  user-triggered, reads GitHub's dedicated Latest endpoint plus small bounded
-  preview pages under one deadline and byte budget, distinguishes the newest
-  candidate from the newest stable release, and opens release details rather
-  than silently replacing a running binary. The CLI `update` command follows
+  popup menu. Cards, Window, Route, Alerts, and Updates are separate pages.
+  Check for updates and Install latest update live only on Updates. Release
+  discovery is user-triggered, reads GitHub's dedicated Latest endpoint plus
+  small bounded preview pages under one deadline and byte budget, distinguishes
+  the newest candidate from the newest stable release, and installs the
+  checksum-verified archive for this operating system. The CLI `update` command follows
   the installed channel, uses the same dedicated Latest endpoint for stable
   selection, small bounded pages for preview selection, and the direct tag
   endpoint for exact selection. It invokes only the installer bundled inside

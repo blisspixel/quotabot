@@ -389,6 +389,7 @@ void main() {
 
     await tester.tap(find.byMaterialTooltip('Settings'));
     await tester.pumpAndSettle();
+    await selectSettingsCategory(tester, SettingsCategory.route);
     await tester.tap(find.byKey(const ValueKey('settings-profile')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Work').last);

@@ -664,6 +664,24 @@ String portableDesktopAssetName({
   return '';
 }
 
+/// CLI archive published for one operating system. Empty when none ships.
+String packagedCliAssetName({
+  required String operatingSystem,
+  required String architecture,
+}) {
+  if (operatingSystem == 'windows' && architecture == 'x64') {
+    return 'quotabot-windows-x64.zip';
+  }
+  if (operatingSystem == 'macos' && architecture == 'arm64') {
+    return 'quotabot-darwin-arm64.tar.gz';
+  }
+  if (operatingSystem == 'linux' &&
+      (architecture == 'x64' || architecture == 'arm64')) {
+    return 'quotabot-linux-$architecture.tar.gz';
+  }
+  return '';
+}
+
 String portableDesktopReleasesUrl(QuotabotVersion version) =>
     'https://github.com/$quotabotReleaseRepository/releases/tag/${version.tag}';
 

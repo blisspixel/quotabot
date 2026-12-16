@@ -52,6 +52,20 @@ void setQuotabotDirOverrideForTesting(Directory? directory) {
   _quotabotDirOverrideForTesting = directory;
 }
 
+/// True while a test has isolated the quotabot config root.
+///
+/// Release builds leave this false so production file lookup never follows the
+/// test root. Adapter reads of host application files must use it to avoid the
+/// developer's real profile during package tests.
+bool quotabotTestRootIsOverridden() {
+  var assertsEnabled = false;
+  assert(() {
+    assertsEnabled = true;
+    return true;
+  }());
+  return assertsEnabled && _quotabotDirOverrideForTesting != null;
+}
+
 /// Per-user config/data base directory for quotabot.
 ///
 /// [create] is false for a read that must not create an empty directory when
