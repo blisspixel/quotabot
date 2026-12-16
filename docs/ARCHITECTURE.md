@@ -851,12 +851,12 @@ leaves JSON standard output reserved for alert records.
   failures, so it can be reconnected from the app without a terminal. Automatic
   timeout, rate-limit, and service-error recovery does not show that action.
 - Desktop maintenance uses one responsive Settings dialog instead of a long
-  popup menu. Profile and provider visibility, display, refresh and alert, and
-  update controls are grouped into bounded sections. Release discovery is
-  user-triggered, reads GitHub's dedicated Latest endpoint plus small bounded
-  preview pages under one deadline and byte budget, distinguishes the newest
-  candidate from the newest stable release, and opens release details rather
-  than silently replacing a running binary. The CLI `update` command follows
+  popup menu. Cards, Window, Route, Alerts, and Updates are separate pages.
+  Check for updates and Install latest update live only on Updates. Release
+  discovery is user-triggered, reads GitHub's dedicated Latest endpoint plus
+  small bounded preview pages under one deadline and byte budget, distinguishes
+  the newest candidate from the newest stable release, and installs the
+  checksum-verified archive for this operating system. The CLI `update` command follows
   the installed channel, uses the same dedicated Latest endpoint for stable
   selection, small bounded pages for preview selection, and the direct tag
   endpoint for exact selection. It invokes only the installer bundled inside

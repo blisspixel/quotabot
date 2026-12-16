@@ -11,9 +11,10 @@ Notable changes to quotabot. Newest first.
   when the five-hour bucket is disabled. The account card keeps that weekly
   pool, including a spent Gemini week, and still shows an open Claude and GPT
   pool separately.
-- Settings keeps Check for updates in the dialog header on every section.
-  Section navigation, provider context menus, and chrome buttons share one
-  compact menu treatment.
+- Settings is grouped by the visit: Cards, Window, Route, Alerts, and
+  Updates. Check for updates lives on the Updates page. Manage profiles and
+  the webhook return to the page that opened them. Section navigation,
+  provider context menus, and chrome buttons share one compact menu treatment.
 - Claude shows the desktop app's saved seven-day usage when the host access
   token is expired and quotabot has no grant. A missing session window is left
   off the card. Model-scoped rows such as Fable stay on the live usage read,

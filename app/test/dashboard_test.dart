@@ -77,14 +77,21 @@ Future<void> _selectMenuValue(WidgetTester tester, String value) async {
     await tester.pumpAndSettle();
     return;
   }
-  if (find.byMaterialTooltip('Settings').evaluate().isEmpty) {
-    await tester.tap(find.byMaterialTooltip('Expand'));
+  final settingsOpen = find
+      .byKey(const ValueKey('settings-close'))
+      .evaluate()
+      .isNotEmpty;
+  if (!settingsOpen) {
+    if (find.byMaterialTooltip('Settings').evaluate().isEmpty) {
+      await tester.tap(find.byMaterialTooltip('Expand'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byMaterialTooltip('Settings'));
     await tester.pumpAndSettle();
   }
-  await tester.tap(find.byMaterialTooltip('Settings'));
-  await tester.pumpAndSettle();
 
   if (value == 'profiles:manage') {
+    await selectSettingsCategory(tester, SettingsCategory.route);
     final target = find.byKey(const ValueKey('settings-manage-profiles'));
     await tester.ensureVisible(target);
     await tester.tap(target);
@@ -123,12 +130,15 @@ Future<void> _selectMenuValue(WidgetTester tester, String value) async {
       'text:medium' => 'settings-text-medium',
       _ => throw StateError('Unknown settings action $value'),
     };
-    await selectSettingsCategory(
-      tester,
-      value.startsWith('cad:') || value == 'notifications'
-          ? SettingsCategory.alerts
-          : SettingsCategory.display,
-    );
+    final SettingsCategory category;
+    if (value.startsWith('cad:') || value == 'notifications') {
+      category = SettingsCategory.alerts;
+    } else if (value.startsWith('sort:') || value == 'show_accounts') {
+      category = SettingsCategory.cards;
+    } else {
+      category = SettingsCategory.window;
+    }
+    await selectSettingsCategory(tester, category);
     if (value.startsWith('sort:')) {
       final target = find.byKey(const ValueKey('settings-sort'));
       await tester.ensureVisible(target);
@@ -847,8 +857,7 @@ void main() {
     );
     await tester.tap(find.widgetWithText(TextButton, 'Save'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byMaterialTooltip('Settings'));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-close')), findsOneWidget);
     await selectSettingsCategory(tester, SettingsCategory.alerts);
     expect(find.text('Alert webhook: delivery failed'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -2154,7 +2163,7 @@ void main() {
 
     await tester.tap(find.byMaterialTooltip('Settings'));
     await tester.pumpAndSettle();
-    await selectSettingsCategory(tester, SettingsCategory.display);
+    await selectSettingsCategory(tester, SettingsCategory.cards);
     expect(find.text('Provider order'), findsOneWidget);
     await selectSettingsCategory(tester, SettingsCategory.alerts);
     expect(find.text('Configure alert webhook'), findsOneWidget);
@@ -2204,6 +2213,8 @@ void main() {
     );
     await tester.pump();
     await tester.tap(find.widgetWithText(TextButton, 'Save'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-close')));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byMaterialTooltip('Setup and help'));
@@ -2265,15 +2276,12 @@ void main() {
     expect(checks, 0);
     await tester.tap(find.byMaterialTooltip('Settings'));
     await tester.pumpAndSettle();
-    expect(find.text('Profiles and providers'), findsOneWidget);
-    expect(find.text('Display'), findsOneWidget);
+    expect(find.text('Cards'), findsWidgets);
+    expect(find.text('Window'), findsOneWidget);
+    expect(find.text('Route'), findsOneWidget);
     expect(find.text('Alerts'), findsOneWidget);
     expect(find.text('Updates'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('settings-check-updates')),
-      findsOneWidget,
-    );
-    expect(find.text('Check for updates'), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-check-updates')), findsNothing);
     expect(find.text('Installed build: $quotabotAppBuild'), findsNothing);
     expect(checks, 0);
 
@@ -2690,12 +2698,13 @@ void main() {
     expect(find.text('Open all GitHub releases'), findsNothing);
     expect(find.textContaining(quotabotOsInstallLine()), findsOneWidget);
     expect(find.text('Install latest update'), findsOneWidget);
-    await selectSettingsCategory(tester, SettingsCategory.providers);
-    expect(find.text('Connections'), findsOneWidget);
-    final connections = tester.widget<Text>(find.text('Connections'));
-    expect(connections.maxLines, isNull);
-    expect(connections.overflow, isNull);
-    expect(connections.softWrap, isNot(isFalse));
+    await selectSettingsCategory(tester, SettingsCategory.route);
+    final manage = find.text('Manage profiles');
+    await tester.ensureVisible(manage);
+    final manageLabel = tester.widget<Text>(manage);
+    expect(manageLabel.maxLines, isNull);
+    expect(manageLabel.overflow, isNull);
+    expect(manageLabel.softWrap, isNot(isFalse));
     await tester.tap(find.byMaterialTooltip('Close settings'));
     await tester.pumpAndSettle();
     expect(find.text('Settings'), findsNothing);
@@ -3934,7 +3943,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byMaterialTooltip('Settings'));
         await tester.pumpAndSettle();
-        await selectSettingsCategory(tester, SettingsCategory.display);
+        await selectSettingsCategory(tester, SettingsCategory.window);
         expect(find.byKey(ValueKey(expectedKey)), findsOneWidget);
         expect(tester.takeException(), isNull);
         tester.state<NavigatorState>(find.byType(Navigator).first).pop();

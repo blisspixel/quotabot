@@ -16,10 +16,11 @@ Widget _dialog({double scale = 1, VoidCallback? onClose}) => MaterialApp(
   home: Scaffold(
     body: SettingsDialog(
       onClose: onClose ?? () {},
-      providers: const Column(
-        children: [Text('Provider visibility'), SizedBox(height: 1200)],
+      cards: const Column(
+        children: [Text('Card visibility'), SizedBox(height: 1200)],
       ),
-      display: const Text('Display preferences'),
+      window: const Text('Window preferences'),
+      route: const Text('Route preferences'),
       alerts: const Text('Alert preferences'),
       updates: const Text('Update controls'),
     ),
@@ -35,12 +36,12 @@ void main() {
       await tester.pump();
       focused = FocusManager.instance.primaryFocus?.context
           ?.findAncestorWidgetOfExactType<SettingsSectionButton>();
-      if (focused?.key == const ValueKey('settings-category-display')) break;
+      if (focused?.key == const ValueKey('settings-category-window')) break;
     }
-    expect(focused?.key, const ValueKey('settings-category-display'));
+    expect(focused?.key, const ValueKey('settings-category-window'));
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
-    expect(find.text('Display preferences'), findsOneWidget);
+    expect(find.text('Window preferences'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -71,15 +72,17 @@ void main() {
         tester.widget<Scrollbar>(find.byType(Scrollbar)).thumbVisibility,
         isTrue,
       );
-      expect(find.text('Provider visibility'), findsOneWidget);
+      expect(find.text('Card visibility'), findsOneWidget);
       expect(find.text('Update controls'), findsNothing);
       await tester.drag(
-        find.byType(SingleChildScrollView),
+        find.byKey(const ValueKey('settings-page-scroll')),
         const Offset(0, -400),
       );
       await tester.pumpAndSettle();
       final scroll = tester
-          .widget<SingleChildScrollView>(find.byType(SingleChildScrollView))
+          .widget<SingleChildScrollView>(
+            find.byKey(const ValueKey('settings-page-scroll')),
+          )
           .controller!;
       expect(scroll.offset, greaterThan(0));
       for (final category in SettingsCategory.values.skip(1)) {
@@ -115,9 +118,9 @@ void main() {
       expect(find.byKey(const ValueKey('settings-category')), findsOneWidget);
       await selectSettingsCategory(tester, SettingsCategory.updates);
       expect(find.text('Update controls'), findsOneWidget);
-      await selectSettingsCategory(tester, SettingsCategory.providers);
+      await selectSettingsCategory(tester, SettingsCategory.cards);
       await tester.drag(
-        find.byType(SingleChildScrollView),
+        find.byKey(const ValueKey('settings-page-scroll')),
         const Offset(0, -400),
       );
       await tester.pumpAndSettle();
@@ -129,30 +132,18 @@ void main() {
     });
   }
 
-  testWidgets('check for updates stays on the providers page', (tester) async {
-    var checks = 0;
-    await tester.pumpWidget(_dialog(onClose: () {}));
-    expect(find.text('Provider visibility'), findsOneWidget);
-    expect(find.text('Update controls'), findsNothing);
-    expect(
-      find.byKey(const ValueKey('settings-check-updates')),
-      findsOneWidget,
-    );
-    await tester.tap(find.byKey(const ValueKey('settings-check-updates')));
-    await tester.pumpAndSettle();
-    expect(find.text('Update controls'), findsOneWidget);
-    expect(checks, 0);
-
+  testWidgets('the header shows the build and leaves updates on their page', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: SettingsDialog(
-            key: const ValueKey('settings-with-check'),
             onClose: () {},
             installedBuild: '0.11.27+82',
-            onCheckForUpdates: () => checks++,
-            providers: const Text('Provider visibility'),
-            display: const Text('Display preferences'),
+            cards: const Text('Card visibility'),
+            window: const Text('Window preferences'),
+            route: const Text('Route preferences'),
             alerts: const Text('Alert preferences'),
             updates: const Text('Update controls'),
           ),
@@ -162,10 +153,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Build 0.11.27+82'), findsOneWidget);
     expect(find.text('Installed build: 0.11.27+82'), findsNothing);
-    expect(find.text('Provider visibility'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('settings-check-updates')));
-    await tester.pumpAndSettle();
-    expect(checks, 1);
+    expect(find.text('Card visibility'), findsOneWidget);
+    expect(find.text('Update controls'), findsNothing);
+    expect(find.byKey(const ValueKey('settings-check-updates')), findsNothing);
+    await selectSettingsCategory(tester, SettingsCategory.updates);
     expect(find.text('Update controls'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -183,7 +174,7 @@ void main() {
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    expect(find.text('Display preferences'), findsOneWidget);
+    expect(find.text('Window preferences'), findsOneWidget);
     expect(find.byType(AppCommandMenu), findsNothing);
     expect(tester.takeException(), isNull);
   });

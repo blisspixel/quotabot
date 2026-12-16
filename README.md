@@ -125,8 +125,8 @@ documented in [Data sources](docs/DATA_SOURCES.md),
 ## Desktop app
 
 Portable desktop bundles are published alongside the CLI for Windows, macOS,
-and Linux, and include an opt-in **Check for updates** action in the
-Settings header, plus **Install latest update** on the Updates section
+and Linux, and include an opt-in **Check for updates** action on the
+Settings Updates page, plus **Install latest update**
 (never automatic on launch). Both install the packaged archive for this
 operating system and do not open a release page. Outside testers on Linux
 can run the fixture-only activity trial with `./quotabot --activity-study`
