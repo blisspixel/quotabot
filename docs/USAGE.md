@@ -98,17 +98,18 @@ other concrete-model policies retain their existing ordering.
   inventory diagnostic, plus reported free VRAM when available; open the card
   for RAM, utilization, disk, and the Models list.
 - **Updates:** The settings header offers Check for updates on every section.
-  The Updates section shows the installed build and Install latest update.
-  "Check for updates" is a user-invoked GitHub read that shows the latest
-  release candidate and stable release separately. "Install latest update"
-  runs the checksum-verified
-  updater (`quotabot update`). It replaces the CLI, and the managed tray app
-  when one is already installed. A running tray closes during that swap and
-  opens again afterward. A hand-extracted portable copy stays where it is.
-  When its embedded version differs from the CLI, the update dialog names that
-  version and path. Open the release, download the desktop archive for your OS,
-  verify the `.sha256` sidecar, extract it into a new folder, quit the old
-  copy, and launch the new one.
+  The Updates section shows the installed build, the archive for this
+  operating system, and Install latest update. Neither action opens a release
+  page. "Check for updates" is a user-invoked GitHub read that shows the latest
+  release candidate and stable release separately. When a newer release is on
+  this install's channel, Install latest update runs the checksum-verified
+  updater (`quotabot update`). It downloads the archive for this operating
+  system, replaces the CLI, and replaces the managed tray app when one is
+  already installed. A running tray closes during that swap and opens again
+  afterward. A build that already matches its channel, or is newer than the
+  published release, stays in place. A hand-extracted portable copy stays where
+  it is. When its embedded version differs from the CLI, the update dialog
+  names that version, path, and archive.
   GitHub is contacted only when you use one of those actions, never on launch.
 - **Setup/help:** shows the current setup state for supported providers,
   including key-based providers hidden from the main quota view until they are

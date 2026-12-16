@@ -63,6 +63,23 @@ void main() {
     }
   });
 
+  test('CLI archive advice only names shipped architectures', () {
+    for (final row in [
+      ('linux', 'x64', 'quotabot-linux-x64.tar.gz'),
+      ('linux', 'arm64', 'quotabot-linux-arm64.tar.gz'),
+      ('macos', 'arm64', 'quotabot-darwin-arm64.tar.gz'),
+      ('windows', 'x64', 'quotabot-windows-x64.zip'),
+      ('macos', 'x64', ''),
+      ('windows', 'arm64', ''),
+      ('linux', 'arm', ''),
+    ]) {
+      expect(
+        packagedCliAssetName(operatingSystem: row.$1, architecture: row.$2),
+        row.$3,
+      );
+    }
+  });
+
   group('QuotabotVersion', () {
     test('parses and orders stable and release-candidate versions', () {
       final rc9 = QuotabotVersion.tryParse('v0.10.0-rc.9')!;

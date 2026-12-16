@@ -4,6 +4,9 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+- Check for updates and Install latest update install the packaged archive
+  for this operating system. They do not open a release page. A build that
+  is already current, or newer than the published release, stays in place.
 - Antigravity no longer quarantines a live weekly reading as provider drift
   when the five-hour bucket is disabled. The account card keeps that weekly
   pool, including a spent Gemini week, and still shows an open Claude and GPT

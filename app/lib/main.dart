@@ -11,7 +11,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quotabot_collector/analysis.dart';
 import 'package:quotabot_collector/ansi.dart';
 import 'package:quotabot_collector/auth/google_auth.dart';
-import 'package:quotabot_collector/auth/oauth_util.dart';
 import 'package:quotabot_collector/auth/openai_auth.dart';
 import 'package:quotabot_collector/auth/xai_auth.dart';
 import 'package:quotabot_collector/cache.dart';
@@ -604,8 +603,6 @@ typedef TrayInitializer = Future<void> Function();
 
 typedef UpdateChecker = Future<QuotabotUpdateStatus> Function();
 
-typedef ReleaseOpener = Future<void> Function(String url);
-
 typedef CliUpdater = Future<QuotabotCliInstallResult> Function();
 
 const String trayUnavailableMessage = 'Tray unavailable; Close exits the app.';
@@ -664,8 +661,6 @@ class Dashboard extends StatefulWidget {
   @visibleForTesting
   final UpdateChecker? updateChecker;
   @visibleForTesting
-  final ReleaseOpener? releaseOpener;
-  @visibleForTesting
   final CliUpdater? cliUpdater;
   @visibleForTesting
   final Future<String?> Function()? cliVersionReader;
@@ -693,7 +688,6 @@ class Dashboard extends StatefulWidget {
       refreshRecovery = null,
       firstRunSession = null,
       updateChecker = null,
-      releaseOpener = null,
       cliUpdater = null,
       cliVersionReader = null,
       portableDesktopSkewFinder = null,
@@ -723,7 +717,6 @@ class Dashboard extends StatefulWidget {
     this.refreshRecovery,
     this.firstRunSession,
     this.updateChecker,
-    this.releaseOpener,
     this.cliUpdater,
     this.cliVersionReader,
     this.portableDesktopSkewFinder,
@@ -3800,6 +3793,15 @@ class _DashboardState extends State<Dashboard>
                       color: chrome.muted,
                     ),
                   ),
+                  const SizedBox(height: 4),
+                  Text(
+                    quotabotOsInstallLine(),
+                    style: TextStyle(
+                      fontSize: AppType.caption,
+                      height: 1.35,
+                      color: chrome.muted,
+                    ),
+                  ),
                   const SizedBox(height: 10),
                   SizedBox(
                     width: double.infinity,
@@ -3833,16 +3835,6 @@ class _DashboardState extends State<Dashboard>
                             ? 'Installing latest update'
                             : 'Install latest update',
                       ),
-                    ),
-                  ),
-                  SizedBox(
-                    width: double.infinity,
-                    child: TextButton(
-                      key: const ValueKey('settings-open-releases'),
-                      style: quotabotQuietStyle(chrome),
-                      onPressed: () =>
-                          unawaited(_openRelease(quotabotReleasesUrl)),
-                      child: _settingsButtonLabel('Open all GitHub releases'),
                     ),
                   ),
                 ],
@@ -3981,13 +3973,27 @@ class _DashboardState extends State<Dashboard>
   Widget _settingsButtonLabel(String label) =>
       Text(label, textAlign: TextAlign.center);
 
-  Future<void> _openRelease(String url) async {
-    final opener = widget.releaseOpener ?? openInBrowser;
-    await opener(url);
-  }
-
   Future<QuotabotCliInstallResult> _runCliUpdate() =>
       (widget.cliUpdater ?? installQuotabotCliUpdate)();
+
+  String _updateInstallCopy(QuotabotUpdateStatus status) {
+    final osLine = quotabotOsInstallLine();
+    if (!status.updateAvailable) {
+      final recommended = status.recommended;
+      final ahead =
+          recommended != null &&
+          compareQuotabotVersions(recommended.version, status.currentVersion) <
+              0;
+      return ahead
+          ? '$osLine Nothing newer is published for this machine, so this '
+                'build stays in place.'
+          : '$osLine No install is needed.';
+    }
+    return '$osLine Install latest update downloads that release, checks the '
+        'checksums, and replaces the CLI and the managed tray app. The window '
+        'closes during the swap and opens again afterward. A hand-extracted '
+        'copy stays where it is.';
+  }
 
   List<String> _portableDesktopNoticeLines(String referenceVersion) {
     final parsed = QuotabotVersion.tryParse(referenceVersion);
@@ -4025,19 +4031,23 @@ class _DashboardState extends State<Dashboard>
       context: launchContext,
       builder: (resultContext) => AlertDialog(
         scrollable: true,
-        title: Text(result.ok ? 'Update installed' : 'Update failed'),
+        title: Text(
+          result.ok
+              ? (result.installed ? 'Update installed' : 'quotabot is current')
+              : 'Update failed',
+        ),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
           child: Text(
             result.ok
                 ? _withDesktopSkew(
-                    '${result.message} A managed tray app installed with '
-                    'quotabot is updated to the same release. This window '
-                    'closes during that swap and opens again afterward. '
-                    'A hand-extracted versioned copy stays on its current '
-                    'build. Open releases, download the desktop archive for '
-                    'your OS, extract it into a new folder, quit the old '
-                    'copy, and launch the new one.',
+                    result.installed
+                        ? '${result.message} A managed tray app installed with '
+                              'quotabot is updated to the same release. This '
+                              'window closes during that swap and opens again '
+                              'afterward. A hand-extracted versioned copy stays '
+                              'on its current build.'
+                        : result.message,
                     result.cliVersion,
                   )
                 : result.message,
@@ -4047,13 +4057,6 @@ class _DashboardState extends State<Dashboard>
           TextButton(
             onPressed: () => Navigator.of(resultContext).pop(),
             child: const Text('Close'),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.of(resultContext).pop();
-              unawaited(_openRelease(quotabotReleasesUrl));
-            },
-            child: const Text('Open releases'),
           ),
         ],
       ),
@@ -4096,7 +4099,8 @@ class _DashboardState extends State<Dashboard>
           final summary = recommended == null
               ? status.previewAvailable
                     ? 'No stable release appeared in this GitHub response. '
-                          'A newer preview is available if you choose to test it.'
+                          'A newer preview is published. This install follows '
+                          'stable releases.'
                     : 'No stable release appeared in this GitHub response.'
               : relation! > 0
               ? 'A newer ${recommended.prerelease ? 'preview' : 'stable'} '
@@ -4133,20 +4137,7 @@ class _DashboardState extends State<Dashboard>
                     Text('Latest stable: ${status.stable!.version}'),
                   const SizedBox(height: 12),
                   Text(
-                    _withDesktopSkew(
-                      status.updateAvailable
-                          ? 'Install latest update runs the checksum-verified '
-                                'updater. It replaces the CLI and, when this is '
-                                'the managed install, this tray app. The window '
-                                'closes during the swap and opens again afterward. '
-                                'For a hand-extracted versioned copy, open the '
-                                'release, download the desktop archive for your '
-                                'OS, extract it into a new folder, quit the old '
-                                'copy, and launch the new one.'
-                          : 'Open the release to review signing status, '
-                                'checksums, assets, and update instructions.',
-                      cliVersion,
-                    ),
+                    _withDesktopSkew(_updateInstallCopy(status), cliVersion),
                   ),
                   if (status.updateAvailable && Platform.isMacOS) ...[
                     const SizedBox(height: 8),
@@ -4166,46 +4157,6 @@ class _DashboardState extends State<Dashboard>
                 onPressed: () => Navigator.of(resultContext).pop(),
                 child: const Text('Close'),
               ),
-              if (recommended != null &&
-                  status.stable != null &&
-                  status.stable!.tag != recommended.tag)
-                TextButton(
-                  onPressed: () {
-                    Navigator.of(resultContext).pop();
-                    unawaited(_openRelease(status.stable!.url));
-                  },
-                  child: const Text('Open stable release'),
-                ),
-              if (newest.tag != recommended?.tag)
-                TextButton(
-                  onPressed: () {
-                    Navigator.of(resultContext).pop();
-                    unawaited(_openRelease(newest.url));
-                  },
-                  child: const Text('Open preview release'),
-                ),
-              if (recommended != null && !status.updateAvailable)
-                FilledButton(
-                  onPressed: () {
-                    Navigator.of(resultContext).pop();
-                    unawaited(_openRelease(recommended.url));
-                  },
-                  child: Text(
-                    '${recommended.prerelease ? 'Open preview' : 'Open stable'} '
-                    'release',
-                  ),
-                ),
-              if (recommended != null && status.updateAvailable)
-                TextButton(
-                  onPressed: () {
-                    Navigator.of(resultContext).pop();
-                    unawaited(_openRelease(recommended.url));
-                  },
-                  child: Text(
-                    '${recommended.prerelease ? 'Open preview' : 'Open stable'} '
-                    'release',
-                  ),
-                ),
               if (status.updateAvailable)
                 FilledButton(
                   onPressed: () async {
@@ -4234,18 +4185,11 @@ class _DashboardState extends State<Dashboard>
         context: launchContext,
         builder: (resultContext) => AlertDialog(
           title: const Text('Update check failed'),
-          content: Text('$message. Try again or open the releases page.'),
+          content: Text('$message. Try again.'),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(resultContext).pop(),
               child: const Text('Close'),
-            ),
-            TextButton(
-              onPressed: () {
-                Navigator.of(resultContext).pop();
-                unawaited(_openRelease(quotabotReleasesUrl));
-              },
-              child: const Text('Open releases'),
             ),
           ],
         ),
