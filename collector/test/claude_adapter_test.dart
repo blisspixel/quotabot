@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:quotabot_collector/adapters/claude.dart';
 import 'package:quotabot_collector/auth/provider_disconnect.dart';
 import 'package:quotabot_collector/auth/tokens.dart';
+import 'package:quotabot_collector/cache.dart';
 import 'package:quotabot_collector/drift.dart';
 import 'package:quotabot_collector/models.dart';
 import 'package:quotabot_collector/provider_adapters.dart';
@@ -1638,6 +1639,57 @@ void main() {
         'Extra usage 12.5% of credits',
       ]);
     }
+  });
+
+  test('carries the last live weekly reset onto desktop history', () async {
+    final now = nowEpoch();
+    const org = '11111111-1111-1111-1111-111111111111';
+    final anchor = now + 3 * 86400;
+    saveHistory(
+      ProviderQuota(
+        provider: ClaudeAdapter.id,
+        displayName: 'Claude',
+        account: hostIdentity(),
+        asOf: now - 3600,
+        windows: [
+          QuotaWindow(label: 'weekly', usedPercent: 73, resetsAt: anchor),
+        ],
+      ),
+    );
+    credentials.writeAsStringSync(jsonEncode({
+      'claudeAiOauth': {
+        'accessToken': 'stale-host-token',
+        'refreshToken': hostRefreshToken,
+        'subscriptionType': 'max',
+        'expiresAt': (now - 3600) * 1000,
+        'refreshTokenExpiresAt': (now + 86400) * 1000,
+        'organizationUuid': org,
+      },
+    }));
+    final history = File('${temp.path}/plan-usage-history.json');
+    history.writeAsStringSync(jsonEncode({
+      'version': 2,
+      'samples': [
+        {
+          't': (now - 120) * 1000,
+          'org': org,
+          'u': {'sd': 100},
+        },
+      ],
+    }));
+
+    final quota = await ClaudeAdapter(
+      readGate: readGate,
+      credentialsFile: credentials,
+      planUsageHistoryFile: history,
+      grantToken: () async => null,
+      client: MockClient((_) async => http.Response('{}', 401)),
+    ).collect();
+
+    expect(quota.ok, isTrue);
+    expect(quota.windows.single.label, 'weekly');
+    expect(quota.windows.single.usedPercent, 100);
+    expect(quota.windows.single.resetsAt, anchor);
   });
 
   test('ignores Claude desktop history for a different organization', () async {

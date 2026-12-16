@@ -2052,6 +2052,40 @@ void main() {
       );
     });
 
+    test('steps a Claude weekly reset forward on its seven-day grid', () {
+      const anchor = 1793350799;
+      const observed = 1797421016;
+      expect(
+        claudeProjectedWeeklyReset(
+          anchorResetsAt: anchor,
+          observedAt: observed,
+        ),
+        anchor + 7 * claudeWeeklyResetPeriodSeconds,
+      );
+      expect(
+        claudeProjectedWeeklyReset(
+          anchorResetsAt: anchor,
+          observedAt: anchor - 10,
+        ),
+        anchor,
+      );
+      expect(
+        claudeProjectedWeeklyReset(
+          anchorResetsAt: anchor,
+          observedAt: anchor,
+        ),
+        anchor + claudeWeeklyResetPeriodSeconds,
+      );
+      expect(
+        claudeProjectedWeeklyReset(anchorResetsAt: null, observedAt: observed),
+        isNull,
+      );
+      expect(
+        claudeProjectedWeeklyReset(anchorResetsAt: anchor, observedAt: 0),
+        isNull,
+      );
+    });
+
     test('parseIsoToEpoch handles bad input', () {
       expect(parseIsoToEpoch(null), isNull);
       expect(parseIsoToEpoch(123), isNull);

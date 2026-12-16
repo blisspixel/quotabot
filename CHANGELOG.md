@@ -14,7 +14,9 @@ Notable changes to quotabot. Newest first.
 - Claude shows the desktop app's saved seven-day usage when the host access
   token is expired and quotabot has no grant. A missing session window is left
   off the card. Model-scoped rows such as Fable stay on the live usage read,
-  which this history file does not store.
+  which this history file does not store. A spent week keeps the last live
+  weekly reset, stepped forward seven days at a time, so the card can say
+  when that week returns.
 
 ## 0.11.27 - 2026-12-15
 

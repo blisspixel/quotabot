@@ -377,6 +377,10 @@ See the [source and validation record](research/2026-12-01-omarchy-activity.md#p
   utilization and `fh` is the session utilization from the desktop app's own
   usage read. The file has no reset time and does not store model-scoped rows
   such as Fable, so a Fable percent still requires a live `/usage` body.
+  When this account's quota history still has a live weekly reset, quotabot
+  steps that boundary forward by seven days so a spent week can say when it
+  returns. A session reset is not invented, and an account with no live weekly
+  reset stays without one.
   A sample newer than 36 hours that contains a seven-day percent is shown for
   that host account. A missing session percent is omitted. A live OAuth read
   still wins when a token can be used. quotabot never writes this file.

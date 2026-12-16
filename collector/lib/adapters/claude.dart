@@ -354,16 +354,36 @@ class ClaudeAdapter {
       );
       if (parsed == null) return null;
       final plan = host.planEvidence;
+      final account = _cachedAccountForCredential(host.identity);
+      final weeklyAnchor = latestHistoryWindowReset(
+        id,
+        account: account,
+        label: 'weekly',
+      );
       return ProviderQuota(
         provider: id,
         displayName: name,
-        account: _cachedAccountForCredential(host.identity),
+        account: account,
         plan: plan?.plan,
         planEvidenceSource: plan?.source,
         planEvidenceAsOf: plan?.asOf,
         source: claudeDesktopPlanUsageSource,
         asOf: parsed.observedAt,
-        windows: parsed.windows,
+        windows: [
+          for (final window in parsed.windows)
+            window.label == 'weekly' && window.resetsAt == null
+                ? QuotaWindow(
+                    label: window.label,
+                    usedPercent: window.usedPercent,
+                    used: window.used,
+                    limit: window.limit,
+                    resetsAt: claudeProjectedWeeklyReset(
+                      anchorResetsAt: weeklyAnchor,
+                      observedAt: parsed.observedAt,
+                    ),
+                  )
+                : window,
+        ],
         modelQuotas: parsed.modelQuotas,
         details: parsed.details,
       );

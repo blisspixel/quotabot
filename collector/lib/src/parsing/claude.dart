@@ -105,6 +105,30 @@ List<String> claudeUsageDetails(Map<String, dynamic>? data) {
 /// current seven-day pool. The desktop app rewrites the file while it is open.
 const int claudeDesktopPlanUsageMaxAgeSeconds = 36 * 3600;
 
+/// Claude's weekly allowance ends on a fixed seven-day boundary.
+const int claudeWeeklyResetPeriodSeconds = 7 * 24 * 3600;
+
+/// Next weekly reset on the same grid as a live [anchorResetsAt].
+///
+/// Desktop `plan-usage-history.json` stores the seven-day percent and omits
+/// the reset. A later sample still belongs to the window that ends on that
+/// grid. The result is the soonest boundary strictly after [observedAt], and
+/// it is always within one period. A missing or non-positive anchor, or a
+/// result outside that period, returns null rather than guessing a weekday.
+int? claudeProjectedWeeklyReset({
+  required int? anchorResetsAt,
+  required int observedAt,
+}) {
+  final anchor = anchorResetsAt;
+  if (anchor == null || anchor <= 0 || observedAt <= 0) return null;
+  const period = claudeWeeklyResetPeriodSeconds;
+  var steps = (observedAt - anchor) ~/ period;
+  if (anchor + steps * period <= observedAt) steps += 1;
+  final projected = anchor + steps * period;
+  if (projected <= observedAt || projected > observedAt + period) return null;
+  return projected;
+}
+
 /// Same 60 second clock lead the drift boundary uses, kept local so parsing
 /// does not import that library.
 const int _claudeDesktopHistoryClockSkewSeconds = 60;
