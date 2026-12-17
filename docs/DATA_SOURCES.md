@@ -269,15 +269,23 @@ See the [source and validation record](research/2026-12-01-omarchy-activity.md#p
   account windows. That prefix is the one captured for this endpoint through
   September 2026. quotabot never writes the host
   credentials file.
-- Current responses provide a `limits` array with shared session and weekly rows
-  plus model-scoped weekly rows, each carrying a percent. Weekly rows also carry
-  ISO `resets_at`. A current session row may omit `resets_at` (JSON null); that
-  is a 5h window with unknown reset, not a reason to drop the live weekly bar
-  or to quarantine the observation as "5h reset disappeared". The 5h window
-  disappearing entirely is still drift.
+- Current responses provide a `limits` array with shared weekly rows, an
+  optional session row, and model-scoped weekly rows, each carrying a percent.
+  Weekly rows also carry ISO `resets_at`. A current session row may omit
+  `resets_at` (JSON null); that is a 5h window with unknown reset, not a reason
+  to drop the live weekly bar or to quarantine the observation as "5h reset
+  disappeared". An explicit JSON null `five_hour` means this plan has no
+  session pool. The card keeps the weekly window and scoped rows such as Fable
+  and does not invent a 5h bar. Drift treats that admitted weekly-only card as
+  a known omission, the same way a disabled Antigravity five-hour bucket is
+  omitted. Losing the weekly window is still drift. A body that leaves the
+  `five_hour` key out entirely is rejected, so an omitted session cannot hide
+  a tighter pool.
   Older responses expose equivalent `five_hour`, `seven_day`, and per-model
-  blocks with `utilization`; those remain a compatibility fallback only when
-  the combined observation proves both shared binding pools. Legacy
+  blocks with `utilization`. Those remain a compatibility fallback when the
+  combined observation proves the weekly pool. An explicit null `five_hour`
+  on that older shape is the same absent session pool, not a malformed block.
+  A missing `five_hour` key on that shape still fails closed. Legacy
   `seven_day_sonnet` is a model quota on that fallback, same as
   `seven_day_opus`. `seven_day_routines`, `seven_day_claude_routines`,
   `claude_routines`, `routines`, `routine`, `seven_day_cowork`, and `cowork`
@@ -396,7 +404,9 @@ See the [source and validation record](research/2026-12-01-omarchy-activity.md#p
   principals produce separate opaque pool identities. Email is not a quota pool.
   API-key, customer-issuer, staging and
   legacy WebLogin records do not select this transport; legacy users receive an
-  explicit re-login step.
+  explicit re-login step. A `cursor::session` record issued by `cursor.com` is
+  a Cursor product session, not this xAI account, and its bearer is not sent
+  to the Grok billing host.
   Old email-based Grok profile filters remain exact and can require reselection;
   they are never widened to a newly proved account.
 - A usable host read starts independently of optional quotabot grant resolution.
@@ -461,7 +471,9 @@ State lives in the Antigravity globalStorage SQLite database at
   (`gemini` / `antigravity` in Windows Credential Manager, macOS Keychain, or
   Linux secret-service), refreshed with Antigravity's public OAuth client; then
   the Gemini CLI token in `~/.gemini/oauth_creds.json` (and the same filename
-  under `~/.gemini/antigravity-cli/` when present). The quota endpoint only
+  under `~/.gemini/antigravity-cli/` when present), then the agy CLI file
+  `~/.gemini/antigravity-cli/antigravity-oauth-token` when the OS keyring tool
+  is unavailable. The quota endpoint only
   accepts a token minted by Antigravity's own client, so the Gemini-CLI file
   token returns 403 and is a last resort; the IDE refresh token and the `agy`
   keyring grant use the right client, so a signed-in IDE or `agy` CLI is enough

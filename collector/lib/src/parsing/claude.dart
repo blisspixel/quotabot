@@ -11,17 +11,21 @@ typedef ClaudeLiveUsage = ({
 
 /// Parses one Anthropic OAuth usage response atomically.
 ///
-/// The shared session and weekly rows are both binding pools. Dropping either
-/// one can overstate immediate availability, so an admitted response must prove
-/// both. Every recognized canonical `limits` row and every present known legacy
-/// block must also be structurally valid, and an unknown quota-shaped row inside
-/// the `limits` array still rejects the observation because a new binding pool
-/// arrives there. When the authoritative `limits` array is present, additive
-/// non-account root blocks alongside it (usage-credit `spend`, `extra_usage`, and
-/// per-model or rotating codenamed weekly windows) are tolerated rather than
-/// failing the whole read. The strict unknown-root-block guard applies only to
-/// the older response shape that has no `limits` array, where an unknown root
-/// block carrying quota markers may be a newly introduced binding pool.
+/// The weekly row is a binding pool and is required. The session row is also
+/// binding when the body carries one. An explicit JSON null `five_hour` is the
+/// provider saying this plan has no session pool, so the card keeps weekly and
+/// any scoped model rows and does not invent a 5h bar. A missing `five_hour`
+/// key is not that statement: an omitted session can hide a tighter pool, and
+/// that body is rejected. Every recognized canonical `limits` row and every
+/// present known legacy block must also be structurally valid, and an unknown
+/// quota-shaped row inside the `limits` array still rejects the observation
+/// because a new binding pool arrives there. When the authoritative `limits`
+/// array is present, additive non-account root blocks alongside it
+/// (usage-credit `spend`, `extra_usage`, and per-model or rotating codenamed
+/// weekly windows) are tolerated rather than failing the whole read. The
+/// strict unknown-root-block guard applies only to the older response shape
+/// that has no `limits` array, where an unknown root block carrying quota
+/// markers may be a newly introduced binding pool.
 ClaudeLiveUsage? claudeLiveUsage(
   Map<String, dynamic>? data, {
   int? observedAt,
@@ -47,7 +51,7 @@ ClaudeLiveUsage? claudeLiveUsage(
   // spend, per-model and rotating codenamed windows), so the strict
   // unknown-root-block guard only applies to the older response shape that has
   // no `limits` array; failing the whole read on those additive blocks would
-  // drop the account's real 5h and weekly windows entirely.
+  // drop the account's real weekly window entirely.
   if (!hasCanonicalLimits && _claudeHasUnknownRootQuotaBlock(data)) return null;
 
   final legacy = _legacyClaudeUsage(
@@ -58,7 +62,12 @@ ClaudeLiveUsage? claudeLiveUsage(
 
   final windows = _mergeClaudeWindows(canonical.windows, legacy.windows);
   final labels = windows.map((window) => window.label).toSet();
-  if (!labels.contains('5h') || !labels.contains('weekly')) return null;
+  if (!labels.contains('weekly')) return null;
+  // Only a JSON null says the session pool is absent. A map, a string, or a
+  // missing key can be a session row the parser failed to read.
+  final sessionExplicitlyAbsent =
+      data.containsKey('five_hour') && data['five_hour'] == null;
+  if (!labels.contains('5h') && !sessionExplicitlyAbsent) return null;
 
   return (
     windows: windows,
@@ -674,6 +683,10 @@ double? _strictBoundedPercent(dynamic value) {
   ]) {
     if (!data.containsKey(spec[0])) continue;
     final block = data[spec[0]];
+    // JSON null on the session block is "this plan has no 5h pool", same as
+    // the canonical body. A weekly null is not that statement and still
+    // fails closed below when this is the only account-window source.
+    if (block == null && spec[0] == 'five_hour') continue;
     if (block is! Map) {
       if (failClosed) {
         return (valid: false, windows: const [], modelQuotas: const []);

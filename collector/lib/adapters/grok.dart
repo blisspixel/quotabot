@@ -403,10 +403,21 @@ class GrokAdapter {
       }
       final raw = auth[XaiAuth.hostScope];
       if (raw is! Map) {
-        return _HostRead(
-            error: auth.containsKey('https://accounts.x.ai/sign-in')
-                ? 'Legacy Grok login unsupported - sign in again with the current Grok CLI'
-                : 'no supported first-party Grok account');
+        if (auth.containsKey('https://accounts.x.ai/sign-in')) {
+          return const _HostRead(
+              error:
+                  'Legacy Grok login unsupported - sign in again with the current Grok CLI');
+        }
+        // Current Grok CLI builds store a Cursor product session under this
+        // key. It is not the xAI host grant, and its bearer must not be sent
+        // to the Grok billing host.
+        final cursor = auth['cursor::session'];
+        if (cursor is Map && cursor['oidc_issuer'] == 'https://cursor.com') {
+          return const _HostRead(
+              error:
+                  'This Grok file is a Cursor session. quotabot reads an xAI Grok CLI account.');
+        }
+        return const _HostRead(error: 'no supported first-party Grok account');
       }
       if ((raw['auth_mode'] != 'oidc' && raw['auth_mode'] != 'external') ||
           raw['oidc_issuer'] != XaiAuth.issuer ||

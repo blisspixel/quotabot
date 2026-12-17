@@ -4,6 +4,15 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+- A Grok CLI file that only holds a Cursor session is named as such. That
+  bearer is not sent to the xAI billing host.
+- Antigravity reads the agy CLI token file
+  `~/.gemini/antigravity-cli/antigravity-oauth-token` when the OS keyring
+  is unavailable. The host file is not rewritten.
+- Claude keeps a live weekly window and a scoped model row such as Fable when
+  the usage body sets `five_hour` to null. No 5h bar is invented. A body that
+  omits `five_hour` entirely is still rejected. A later read that drops the
+  weekly window is still provider drift.
 - `quotabot manual set` names the rejected field. `--used` above `--limit` is
   refused instead of being stored as the limit. `--reset` accepts a date, an
   ISO-8601 date-time, or a Unix epoch in seconds. A manual reset that is

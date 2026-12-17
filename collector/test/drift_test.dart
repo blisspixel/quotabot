@@ -223,15 +223,35 @@ void main() {
     });
 
     test('the disappeared-window exemption is scoped to Codex', () {
-      // A non-variable provider losing a window is still genuine drift, so the
-      // Codex restructure carve-out cannot mask a parser regression elsewhere.
+      // A provider without a documented short-window omission still flags a
+      // vanished 5h bar. Cursor has no such omission, so this cannot be masked
+      // by the Codex, Antigravity, or Claude carve-outs.
+      final prev = snap(cursorProviderId, [
+        win('5h', 40, 1000),
+        win('weekly', 30, 2000),
+      ]);
+      final fresh = snap(cursorProviderId, [win('weekly', 30, 2000)]);
+      expect(detectQuotaDrift(fresh, prev),
+          contains('5h quota window disappeared'));
+    });
+
+    test('Claude keeps weekly when the live session window is absent', () {
       final prev = snap(claudeProviderId, [
         win('5h', 40, 1000),
         win('weekly', 30, 2000),
       ]);
       final fresh = snap(claudeProviderId, [win('weekly', 30, 2000)]);
+      expect(detectQuotaDrift(fresh, prev), isNull);
+    });
+
+    test('Claude still flags a missing weekly window when 5h is absent', () {
+      final prev = snap(claudeProviderId, [
+        win('5h', 40, 1000),
+        win('weekly', 30, 2000),
+      ]);
+      final fresh = snap(claudeProviderId, [win('5h', 40, 1000)]);
       expect(detectQuotaDrift(fresh, prev),
-          contains('5h quota window disappeared'));
+          contains('weekly quota window disappeared'));
     });
 
     test('a Codex collapse that loses the longest cap is still flagged', () {
