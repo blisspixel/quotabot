@@ -4,6 +4,8 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+## 0.11.27 - 2026-12-17
+
 - Claude desktop usage history is labeled this-machine fallback. It is not an
   account-wide live read. An older snapshot that stamped that file as
   authoritative is corrected when it is loaded. Doctor says to open Claude
@@ -38,8 +40,6 @@ Notable changes to quotabot. Newest first.
   which this history file does not store. A spent week keeps the last live
   weekly reset, stepped forward seven days at a time, so the card can say
   when that week returns.
-
-## 0.11.27 - 2026-12-15
 
 - Security and trust-boundary hardening:
   - `webhook.dart` unconditionally disables HTTP redirects (including when
