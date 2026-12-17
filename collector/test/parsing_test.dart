@@ -1270,6 +1270,135 @@ void main() {
       expect(usage.modelQuotas.single.usedPercent, 100);
     });
 
+    test('an explicit null five_hour keeps weekly and Fable and omits 5h', () {
+      // Live usage can set five_hour to JSON null while limits still carry the
+      // shared weekly pool and a scoped Fable row. That is absence. Do not
+      // invent a 5h bar. Sanitized from a 2026-12-17 metadata read.
+      final data = <String, dynamic>{
+        'five_hour': null,
+        'seven_day': {
+          'utilization': 100.0,
+          'resets_at': '2026-12-18T09:00:00+00:00',
+        },
+        'seven_day_opus': null,
+        'seven_day_sonnet': null,
+        'seven_day_cowork': null,
+        'extra_usage': {'is_enabled': false, 'utilization': null},
+        'weekly_scoped_shares': [
+          {
+            'limit_index': 1,
+            'used_percent_of_weekly': 32,
+            'allowance_percent_of_weekly': 50,
+          },
+        ],
+        'limits': [
+          {
+            'kind': 'weekly_all',
+            'group': 'weekly',
+            'percent': 100,
+            'resets_at': '2026-12-18T09:00:00+00:00',
+            'scope': null,
+            'is_active': true,
+          },
+          {
+            'kind': 'weekly_scoped',
+            'group': 'weekly',
+            'percent': 64,
+            'resets_at': '2026-12-18T09:00:00+00:00',
+            'scope': {
+              'model': {'id': null, 'display_name': 'Fable'},
+              'surface': null,
+            },
+            'is_active': false,
+          },
+        ],
+      };
+      final usage = claudeLiveUsage(data);
+      expect(usage, isNotNull);
+      expect(usage!.windows.map((window) => window.label), ['weekly']);
+      expect(usage.windows.single.usedPercent, 100);
+      expect(usage.windows.single.resetsAt, isNotNull);
+      expect(usage.modelQuotas.single.model, 'Fable');
+      expect(usage.modelQuotas.single.usedPercent, 64);
+      expect(usage.modelQuotas.single.windowLabel, 'weekly');
+    });
+
+    test('legacy seven_day with an explicit null five_hour is weekly only', () {
+      final usage = claudeLiveUsage({
+        'five_hour': null,
+        'seven_day': {
+          'utilization': 40,
+          'resets_at': '2026-12-18T09:00:00Z',
+        },
+      });
+      expect(usage, isNotNull);
+      expect(usage!.windows.map((window) => window.label), ['weekly']);
+      expect(usage.windows.single.usedPercent, 40);
+      expect(usage.modelQuotas, isEmpty);
+    });
+
+    test('a missing five_hour key still rejects a weekly-only body', () {
+      expect(
+        claudeLiveUsage({
+          'limits': [
+            {
+              'kind': 'weekly_all',
+              'group': 'weekly',
+              'percent': 100,
+              'resets_at': '2026-12-18T09:00:00Z',
+              'scope': null,
+              'is_active': true,
+            },
+          ],
+          'seven_day': {
+            'utilization': 100,
+            'resets_at': '2026-12-18T09:00:00Z',
+          },
+        }),
+        isNull,
+      );
+    });
+
+    test('a null five_hour without a weekly pool is still rejected', () {
+      expect(
+        claudeLiveUsage({
+          'five_hour': null,
+          'limits': [
+            {
+              'kind': 'weekly_scoped',
+              'group': 'weekly',
+              'percent': 64,
+              'resets_at': '2026-12-18T09:00:00Z',
+              'scope': {
+                'model': {'display_name': 'Fable'},
+              },
+              'is_active': false,
+            },
+          ],
+        }),
+        isNull,
+      );
+    });
+
+    test('a non-null unusable five_hour does not count as an absent session',
+        () {
+      expect(
+        claudeLiveUsage({
+          'five_hour': {'utilization': null},
+          'limits': [
+            {
+              'kind': 'weekly_all',
+              'group': 'weekly',
+              'percent': 10,
+              'resets_at': '2026-12-18T09:00:00Z',
+              'scope': null,
+            },
+          ],
+        }),
+        isNull,
+      );
+    });
+
     test('malformed known legacy blocks still fail without a limits array', () {
       expect(
         claudeLiveUsage({

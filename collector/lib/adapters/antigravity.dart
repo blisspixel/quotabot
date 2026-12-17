@@ -95,7 +95,8 @@ class _AntigravityRequestFailure implements Exception {
 /// adapter uses its own grant (see [GoogleAuth]); otherwise it falls back to the
 /// access token the IDE currently holds, then the `agy` OS-keyring grant
 /// (Windows Credential Manager, macOS Keychain, Linux secret-service under
-/// `gemini` / `antigravity`), then `~/.gemini/oauth_creds.json`. These quota
+/// `gemini` / `antigravity`), then `~/.gemini/oauth_creds.json` and the agy
+/// CLI file `~/.gemini/antigravity-cli/antigravity-oauth-token`. These quota
 /// calls are metadata lookups and cost no tokens. Primary account from disk;
 /// additional accounts come from the cross-platform profile scan and
 /// per-account caches.
@@ -1311,6 +1312,7 @@ class AntigravityAdapter {
   static List<String> _geminiOauthPaths() => [
         _geminiOauthPath(),
         '${_geminiDir()}/antigravity-cli/oauth_creds.json',
+        '${_geminiDir()}/antigravity-cli/antigravity-oauth-token',
         '${_geminiDir()}/antigravity/oauth_creds.json',
       ];
 

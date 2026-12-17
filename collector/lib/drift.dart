@@ -156,6 +156,21 @@ bool _isKnownClaudeDesktopHistoryResetOmission({
     previousUsed != null &&
     freshUsed + _headroomGainTolerancePoints >= previousUsed;
 
+/// Live Claude usage can name the session pool as JSON null. The admitted card
+/// is then weekly plus any scoped model rows. That is the provider's absence
+/// statement, not a parser dropping an in-progress 5h bar. Losing weekly is
+/// still drift.
+bool _isKnownClaudeAbsentSessionWindow(
+  QuotaWindow gone,
+  ProviderQuota previous,
+  ProviderQuota fresh,
+) =>
+    fresh.provider == claudeProviderId &&
+    fresh.source != claudeDesktopPlanUsageSource &&
+    gone.label == '5h' &&
+    previous.windows.any((window) => window.label == 'weekly') &&
+    fresh.windows.any((window) => window.label == 'weekly');
+
 /// Desktop history leaves out a session percent it did not record. The weekly
 /// percent is still the account seven-day pool. Losing weekly is still drift.
 bool _isKnownClaudeDesktopHistoryShortWindow(
@@ -751,10 +766,10 @@ String? detectQuotaDrift(
     }
     if (_isLegacyClaudeScopedWindow(previous, prior)) continue;
     // Admitted short-window omissions: Codex collapsed 5h plus weekly into
-    // weekly, Antigravity disables the 5h bucket while weekly remains, and
-    // Claude desktop history omits a session percent it did not record.
-    // Losing weekly is always drift, even when its reset is sooner than a
-    // surviving 5h reset.
+    // weekly, Antigravity disables the 5h bucket while weekly remains,
+    // Claude desktop history omits a session percent it did not record, and
+    // a live Claude body can set five_hour to JSON null. Losing weekly is
+    // always drift, even when its reset is sooner than a surviving 5h reset.
     if (fresh.provider == codexProviderId &&
         _isKnownCodexWindowCollapse(prior, previous, fresh)) {
       continue;
@@ -763,6 +778,13 @@ String? detectQuotaDrift(
       continue;
     }
     if (_isKnownClaudeDesktopHistoryShortWindow(prior, previous, fresh)) {
+      continue;
+    }
+    // A live Claude body can set five_hour to JSON null. The parser admits
+    // that as weekly-only and does not invent a 5h bar. Losing weekly is
+    // still drift. A body that omits the five_hour key is rejected before
+    // it can reach this check.
+    if (_isKnownClaudeAbsentSessionWindow(prior, previous, fresh)) {
       continue;
     }
     return boundedQuotaDriftReason(

@@ -258,6 +258,15 @@ void main() {
     authFile.writeAsStringSync(jsonEncode({'other': _host()}));
     expect((await adapter(client).collect()).error, contains('first-party'));
     authFile.writeAsStringSync(jsonEncode({
+      'cursor::session': {
+        'auth_mode': 'oidc',
+        'oidc_issuer': 'https://cursor.com',
+        'key': 'cursor-session-token',
+        'user_id': 'user-a',
+      },
+    }));
+    expect((await adapter(client).collect()).error, contains('Cursor session'));
+    authFile.writeAsStringSync(jsonEncode({
       'https://accounts.x.ai/sign-in': _host()..['auth_mode'] = 'web_login'
     }));
     expect((await adapter(client).collect()).error, contains('sign in again'));

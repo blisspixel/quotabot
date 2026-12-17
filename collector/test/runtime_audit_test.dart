@@ -207,6 +207,12 @@ void main() {
         (antigravity['reads'] as List).cast<Map<String, dynamic>>();
     expect(
       antigravityReads.any((r) =>
+          (r['target'] as String).contains('antigravity-oauth-token') &&
+          r['credential_material'] == true),
+      isTrue,
+    );
+    expect(
+      antigravityReads.any((r) =>
           (r['target'] as String).contains('os-keyring://gemini/antigravity') &&
           r['credential_material'] == true),
       isTrue,
