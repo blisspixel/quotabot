@@ -94,7 +94,7 @@ const kProviderAdapterRegistry = <ProviderAdapterRegistration>[
     id: claudeProviderId,
     displayName: claudeProviderName,
     adapterClass: ProviderAdapterClass.subscription,
-    sourceClasses: kAuthoritativeLiveSourceClasses,
+    sourceClasses: kLiveOrMachineFallbackSourceClasses,
     collect: collectClaudeProviderAccounts,
     metadataUsageCooldowns: true,
     multiAccount: true,

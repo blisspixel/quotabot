@@ -5894,6 +5894,13 @@ String? doctorRecoveryHint(ProviderQuota q, String state) {
   if (state == 'NEEDS REVIEW' || state == 'UNVERIFIED') {
     return 'run: quotabot verify  (refresh before routing)';
   }
+  if ((state == 'OUT OF QUOTA' ||
+          state == 'live' ||
+          state == 'live shared' ||
+          state == 'cached') &&
+      q.source == claudeDesktopPlanUsageSource) {
+    return 'saved on this machine only; open Claude to refresh the account reading';
+  }
   if (state == 'unavailable' && q.isLocal) {
     return q.error ??
         'start the local runtime and expose an on-device model, then re-run';

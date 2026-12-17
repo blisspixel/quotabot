@@ -6,6 +6,45 @@ import 'provider_ids.dart';
 /// Legacy origin hint retained for manual-entry wire compatibility.
 const providerQuotaManualSource = 'manual';
 
+/// `source` value for Claude desktop `plan-usage-history.json`.
+///
+/// That file is the desktop app's saved copy of utilization. It has percents,
+/// no reset timestamps, and no model-scoped rows. It is a this-machine
+/// fallback, never an account-wide live read.
+const claudeDesktopPlanUsageSource = 'claude_desktop_plan_usage';
+
+/// True when [source] is Claude desktop history for the Claude provider.
+///
+/// The provider check keeps another adapter from inheriting this scope if it
+/// ever repeats the origin string.
+bool claudeDesktopHistoryIsMachineScoped(String provider, String? source) =>
+    provider.trim().toLowerCase() == claudeProviderId &&
+    source == claudeDesktopPlanUsageSource;
+
+/// Resolves the class a snapshot is allowed to claim.
+///
+/// An explicit class is kept, except Claude desktop history: an older writer
+/// stamped that file `authoritative_live`. Loading it must not upgrade a
+/// saved desktop percent into an account-wide live read.
+ProviderSourceClass resolveProviderSourceClass({
+  required String provider,
+  required String? source,
+  required bool isLocal,
+  required bool perMachine,
+  ProviderSourceClass? explicit,
+}) {
+  if (claudeDesktopHistoryIsMachineScoped(provider, source)) {
+    return ProviderSourceClass.thisMachineFallback;
+  }
+  return explicit ??
+      inferProviderSourceClass(
+        provider: provider,
+        source: source,
+        isLocal: isLocal,
+        perMachine: perMachine,
+      );
+}
+
 /// What a provider observation proves and where its quota evidence originated.
 ///
 /// The wire names are a stable additive contract. They deliberately remain
@@ -72,13 +111,15 @@ const kStatusOnlySourceClasses = {
 /// user-defined/manual provider. The adapter registry declares the same sets and
 /// tests keep the compile-time admission table synchronized with this low-level
 /// routing and cache boundary.
+///
+/// Claude live OAuth stays authoritative. Claude desktop history is the only
+/// this-machine class that provider admits. Codex and Grok stay live-only.
 Set<ProviderSourceClass>? builtInProviderSourceClasses(String provider) =>
     switch (provider.trim().toLowerCase()) {
       claudeProviderId ||
-      codexProviderId ||
-      grokProviderId =>
-        kAuthoritativeLiveSourceClasses,
-      antigravityProviderId => kLiveOrMachineFallbackSourceClasses,
+      antigravityProviderId =>
+        kLiveOrMachineFallbackSourceClasses,
+      codexProviderId || grokProviderId => kAuthoritativeLiveSourceClasses,
       cursorProviderId ||
       windsurfProviderId ||
       kiroProviderId =>

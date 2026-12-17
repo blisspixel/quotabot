@@ -105,6 +105,9 @@ Provider snapshots keep these stable fields:
   to `manual`, the provider window is a local self-reported quota entry, not
   measured adapter telemetry. Current manual entries carry both
   `source: "manual"` and `source_class: "manual"`.
+  `claude_desktop_plan_usage` marks Claude desktop history. Loading that
+  source forces `this_machine_fallback` and `per_machine`, including when an
+  older snapshot stored `authoritative_live`.
 - `supplemental_manual_quota` appears only when one valid manual entry has the
   exact same provider and specific, non-placeholder account string as one
   built-in subscription row. The built-in row remains the sole source for
@@ -133,10 +136,11 @@ Provider snapshots keep these stable fields:
   the rejection or quarantine was observed. It is separate from `as_of`, which
   remains the capture time of the underlying evidence.
 - `per_machine`, when true, means the read reflects only this machine's local
-  usage (Antigravity local fallback, Cursor, Windsurf, or Kiro) rather than the
-  account across every device, so it can undercount when the account is used
-  elsewhere. Authoritative server-side reads (Claude, Grok, Antigravity live,
-  and Codex live) omit it. Successful measured `this_machine_fallback` and
+  usage (Claude desktop history, Antigravity local fallback, Cursor, Windsurf,
+  or Kiro) rather than the account across every device, so it can undercount
+  when the account is used elsewhere. Authoritative server-side reads (Claude
+  live OAuth, Grok, Antigravity live, and Codex live) omit it. Successful
+  measured `this_machine_fallback` and
   `passive_local_evidence` observations require it; it remains a scope detail,
   not a replacement for `source_class`.
 - `pipe_health` is an optional native adapter diagnostic for metadata endpoint

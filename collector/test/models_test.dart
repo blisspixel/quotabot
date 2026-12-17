@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:quotabot_collector/models.dart';
+import 'package:quotabot_collector/provider_ids.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -768,6 +769,38 @@ void main() {
         throwsFormatException,
         reason: 'legacy inference must not admit an unregistered provider',
       );
+    });
+
+    test('loads Claude desktop history as this-machine evidence', () {
+      final stamped = ProviderQuota.fromJson({
+        'provider': claudeProviderId,
+        'display_name': 'Claude',
+        'account': 'default',
+        'source': claudeDesktopPlanUsageSource,
+        'source_class': 'authoritative_live',
+        'as_of': 1,
+        'windows': [
+          {'label': 'weekly', 'used_percent': 100},
+        ],
+      });
+
+      expect(stamped.sourceClass, ProviderSourceClass.thisMachineFallback);
+      expect(stamped.perMachine, isTrue);
+      expect(stamped.sourceClassViolation, isNull);
+      expect(stamped.toJson()['source_class'], 'this_machine_fallback');
+      expect(stamped.toJson()['per_machine'], isTrue);
+
+      final live = ProviderQuota(
+        provider: claudeProviderId,
+        displayName: 'Claude',
+        account: 'default',
+        asOf: 1,
+        sourceClass: ProviderSourceClass.authoritativeLive,
+        windows: [QuotaWindow(label: 'weekly', usedPercent: 10)],
+      );
+      expect(live.sourceClass, ProviderSourceClass.authoritativeLive);
+      expect(live.perMachine, isFalse);
+      expect(live.sourceClassViolation, isNull);
     });
 
     test('rejects an explicit unknown source class', () {

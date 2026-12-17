@@ -4,6 +4,10 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+- Claude desktop usage history is labeled this-machine fallback. It is not an
+  account-wide live read. An older snapshot that stamped that file as
+  authoritative is corrected when it is loaded. Doctor says to open Claude
+  to refresh the account reading. A live OAuth read stays authoritative.
 - A Grok CLI file that only holds a Cursor session is named as such. That
   bearer is not sent to the xAI billing host.
 - Antigravity reads the agy CLI token file
