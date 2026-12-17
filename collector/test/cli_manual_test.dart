@@ -81,8 +81,75 @@ void main() {
     final result = await runCli(['manual', 'set', 'custom-ai', '--used', '3']);
 
     expectExitCode(result, 64);
-    expect(result.stderr as String, contains('usage: quotabot manual set'));
+    final err = result.stderr as String;
+    expect(err, contains('--limit is required'));
+    expect(err, contains('usage: quotabot manual set'));
   });
+
+  test('manual set names bad values and refuses used above the limit',
+      () async {
+    Future<void> expectRefusal(List<String> args, String message) async {
+      final result = await runCli(args);
+      expectExitCode(result, 64);
+      final err = result.stderr as String;
+      expect(err, contains(message));
+      expect(err, isNot(contains('requires a value')));
+    }
+
+    const provider = ['manual', 'set', 'custom-ai'];
+    await expectRefusal(
+      [...provider, '--used', '20', '--limit', '10', '--reset', '2026-12-20'],
+      '--used 20 is above --limit 10',
+    );
+    await expectRefusal(
+      [...provider, '--used', '5', '--limit', '0', '--reset', '2026-12-20'],
+      '--limit must be a number greater than 0',
+    );
+    await expectRefusal(
+      [...provider, '--used', 'abc', '--limit', '10', '--reset', '2026-12-20'],
+      '--used must be a number >= 0',
+    );
+    await expectRefusal(
+      [...provider, '--used=-1', '--limit', '10', '--reset', '2026-12-20'],
+      '--used must be a number >= 0',
+    );
+    await expectRefusal(
+      [...provider, '--used', '-1', '--limit', '10', '--reset', '2026-12-20'],
+      '--used must be a number >= 0',
+    );
+    await expectRefusal(
+      [...provider, '--used', '5', '--limit', '10', '--reset', 'tomorrow'],
+      'could not read "tomorrow"',
+    );
+    await expectRefusal(
+      [...provider, '--used', '5', '--limit', '10', '--reset', '2d'],
+      'could not read "2d"',
+    );
+
+    final saved = await runCli([
+      ...provider,
+      '--used',
+      '5',
+      '--limit',
+      '10',
+      '--reset',
+      '2020-01-01',
+    ]);
+    expectExitCode(saved, 0);
+    expect(
+      saved.stderr as String,
+      contains('--reset 2020-01-01 is already in the past'),
+    );
+    final doctor = await runCli(['doctor', '--no-color']);
+    expectExitCode(doctor, 0);
+    final out = doctor.stdout as String;
+    final index = out.indexOf('custom-ai');
+    expect(index, greaterThanOrEqualTo(0));
+    final end = index + 240;
+    final slice = out.substring(index, end > out.length ? out.length : end);
+    expect(slice, contains('reset is already past; set a new time'));
+    expect(slice, isNot(contains('refresh to confirm')));
+  }, timeout: Timeout.factor(3));
 
   test('doctor disambiguates duplicate manual accounts', () async {
     for (final account in ['work', 'home']) {

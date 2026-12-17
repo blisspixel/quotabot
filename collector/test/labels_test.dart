@@ -303,6 +303,18 @@ void main() {
       );
     });
 
+    test('a passed manual reset asks for a new time', () {
+      expect(
+        doctorWindowDetail(
+          weekly(40.0, now - 60),
+          now,
+          'UNVERIFIED',
+          manual: true,
+        ),
+        'weekly 40% used (unverified); reset is already past; set a new time',
+      );
+    });
+
     test('a generic refresh note repeats a spent window', () {
       final deferred = claude(
         used: 100.0,

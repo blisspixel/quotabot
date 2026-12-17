@@ -2164,7 +2164,7 @@ List<String> _normalizeArgs(List<String> args) {
       final name = arg.substring(2);
       if (_valueOptions.contains(name) &&
           i + 1 < args.length &&
-          !args[i + 1].startsWith('-')) {
+          _isOptionValue(args[i + 1])) {
         normalized.add('$arg=${args[++i]}');
         continue;
       }
@@ -2172,6 +2172,22 @@ List<String> _normalizeArgs(List<String> args) {
     normalized.add(arg);
   }
   return normalized;
+}
+
+/// A separate argv token is an option value when it is not itself a flag.
+/// A leading minus is still a value when the token is a signed number, so
+/// `--used -1` reaches the same check as `--used=-1`.
+bool _isOptionValue(String token) {
+  if (!token.startsWith('-')) return true;
+  return RegExp(r'^-\d+(\.\d+)?$').hasMatch(token);
+}
+
+String _shownReset(String? value) {
+  final raw = (value ?? '').trim();
+  if (raw.isEmpty) return 'VALUE';
+  final clean = raw.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ');
+  if (clean.length <= 64) return clean;
+  return '${clean.substring(0, 61)}...';
 }
 
 ProviderExclusionParseResult _excludedProviders(Set<String> flags) {
@@ -2259,7 +2275,9 @@ Future<void> _runManual(
         exitCode = _exitUsage;
         return;
       }
-      final entry = buildManualQuotaEntry(
+      final now = nowEpoch();
+      final resetValue = _stringOption(flags, 'reset', null);
+      final built = buildManualQuotaEntry(
         provider: pos[1],
         displayName: _stringOption(flags, 'display-name', null),
         account: _stringOption(flags, 'account', null),
@@ -2267,15 +2285,23 @@ Future<void> _runManual(
         window: _stringOption(flags, 'window', null),
         used: _stringOption(flags, 'used', null),
         limit: _stringOption(flags, 'limit', null),
-        reset: _stringOption(flags, 'reset', null),
-        now: nowEpoch(),
+        reset: resetValue,
+        now: now,
       );
+      final entry = built.entry;
       if (entry == null) {
+        stderr.writeln('quotabot: ${built.error}');
         stderr.writeln(
           'usage: quotabot manual set <provider> --used N --limit N --reset VALUE',
         );
         exitCode = _exitUsage;
         return;
+      }
+      if (entry.resetsAt <= now) {
+        stderr.writeln(
+          'warning: --reset ${_shownReset(resetValue)} is already in the past. '
+          'Set a later time when this window should return.',
+        );
       }
       setManualQuotaEntry(entry);
       if (wantsJson) {
@@ -3946,7 +3972,11 @@ Future<void> _check(
   final rs = reset == null
       ? ''
       : !trusted && reset <= now
-          ? style.dim('  reset passed; refresh to confirm')
+          ? style.dim(
+              q.isManual
+                  ? '  ${passedResetAdvice(manual: true)}'
+                  : '  reset passed; refresh to confirm',
+            )
           : trusted
               ? style.dim('  resets ${countdown(reset, now)}')
               : style.dim('  reset ${countdown(reset, now)}');
@@ -4469,7 +4499,14 @@ void _printDoctor(
             // error, not status, so an ERROR row still shows the failure.
             ? (q.status ?? q.error ?? '')
             : doctorVisibleWindows(q, now)
-                .map((w) => doctorWindowDetail(w, now, state))
+                .map(
+                  (w) => doctorWindowDetail(
+                    w,
+                    now,
+                    state,
+                    manual: q.isManual,
+                  ),
+                )
                 .join(', ');
     final namePart =
         '${q.displayName}${_doctorAccountSuffix(q, accountCounts)}';

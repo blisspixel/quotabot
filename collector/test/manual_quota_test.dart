@@ -28,8 +28,8 @@ void main() {
       now: 123,
     );
 
-    expect(entry, isNotNull);
-    setManualQuotaEntry(entry!, dir: temp);
+    expect(entry.entry, isNotNull);
+    setManualQuotaEntry(entry.entry!, dir: temp);
 
     final loaded = loadManualQuotaEntries(dir: temp);
     expect(loaded, hasLength(1));
@@ -54,7 +54,7 @@ void main() {
           limit: '10',
           reset: '1893456000',
           now: int.parse(used),
-        )!;
+        ).entry!;
 
     setManualQuotaEntry(entry('2'), dir: temp);
     setManualQuotaEntry(entry('3'), dir: temp);
@@ -67,34 +67,32 @@ void main() {
 
   test('rejects unsafe or incomplete input and fails soft on corrupt files',
       () {
-    expect(
-      buildManualQuotaEntry(
-        provider: '../bad',
-        displayName: 'Bad',
-        account: null,
-        plan: null,
-        window: null,
-        used: '1',
-        limit: '10',
-        reset: '1893456000',
-        now: 123,
-      ),
-      isNull,
+    final unsafe = buildManualQuotaEntry(
+      provider: '../bad',
+      displayName: 'Bad',
+      account: null,
+      plan: null,
+      window: null,
+      used: '1',
+      limit: '10',
+      reset: '1893456000',
+      now: 123,
     );
-    expect(
-      buildManualQuotaEntry(
-        provider: 'custom',
-        displayName: 'Bad${String.fromCharCode(7)}',
-        account: null,
-        plan: null,
-        window: null,
-        used: '1',
-        limit: '10',
-        reset: '1893456000',
-        now: 123,
-      ),
-      isNull,
+    expect(unsafe.entry, isNull);
+    expect(unsafe.error, contains('provider'));
+    final control = buildManualQuotaEntry(
+      provider: 'custom',
+      displayName: 'Bad${String.fromCharCode(7)}',
+      account: null,
+      plan: null,
+      window: null,
+      used: '1',
+      limit: '10',
+      reset: '1893456000',
+      now: 123,
     );
+    expect(control.entry, isNull);
+    expect(control.error, contains('--display-name'));
     expect(parseManualReset('2027-01-01T00:00:00Z'), 1798761600);
 
     manualQuotaFile(dir: temp).writeAsStringSync('{bad json');
@@ -138,7 +136,7 @@ void main() {
       limit: '10',
       reset: '1893456000',
       now: 123,
-    )!;
+    ).entry!;
     final calls = <String>[];
     addTearDown(() => setManualQuotaFileRestrictorForTesting(null));
 
@@ -177,12 +175,47 @@ void main() {
       limit: '10',
       reset: '1893456000',
       now: 123,
-    )!;
+    ).entry!;
 
     saveManualQuotaEntries([entry], dir: temp);
 
     final file = manualQuotaFile(dir: temp);
     expect(file.statSync().mode & 0x3f, 0, reason: 'no group/other bits');
     expect(temp.statSync().mode & 0x3f, 0, reason: 'directory owner-only');
+  });
+
+  test('names each rejected manual field and does not clamp used', () {
+    ManualQuotaBuild reject({
+      String used = '1',
+      String limit = '10',
+      String reset = '1893456000',
+    }) =>
+        buildManualQuotaEntry(
+          provider: 'custom',
+          displayName: null,
+          account: null,
+          plan: null,
+          window: null,
+          used: used,
+          limit: limit,
+          reset: reset,
+          now: 123,
+        );
+
+    expect(reject(used: '20').error, '--used 20 is above --limit 10');
+    expect(reject(used: '20').entry, isNull);
+    expect(
+      reject(limit: '0').error,
+      '--limit must be a number greater than 0',
+    );
+    expect(reject(used: '-1').error, '--used must be a number >= 0');
+    expect(reject(used: 'abc').error, '--used must be a number >= 0');
+    expect(
+      reject(reset: 'tomorrow').error,
+      contains('could not read "tomorrow"'),
+    );
+    expect(reject(reset: '2d').error, contains('could not read "2d"'));
+    expect(reject(reset: '2026-12-20').entry?.resetsAt, isNotNull);
+    expect(reject(used: '10').entry?.used, 10);
   });
 }

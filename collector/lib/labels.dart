@@ -170,6 +170,11 @@ String providerFailureSummary(
   return error == null || error.isEmpty ? 'no live data' : error;
 }
 
+/// What to say when a reset has passed and no new observation replaced it.
+/// A manual entry does not refresh on its own.
+String passedResetAdvice({required bool manual}) =>
+    manual ? 'reset is already past; set a new time' : 'refresh to confirm';
+
 /// A compact two-unit countdown to [resetsAt]: `now` when reached, `2d3h` when a
 /// day or more away, otherwise `3h20m`. Used wherever a precise time-to-reset is
 /// shown (the `top` view and the CLI). Sub-hour values omit a noisy zero-hour
@@ -221,7 +226,12 @@ String remainingHeadroomPhrase(num percent, [String? evidence]) {
 /// One doctor window. A cached spend whose reset is still ahead reads as
 /// `weekly spent; resets Thu 3:00 PM` and does not also say last known. A
 /// percentage, a passed reset, and rejected evidence keep their qualifier.
-String doctorWindowDetail(QuotaWindow window, int now, String state) {
+String doctorWindowDetail(
+  QuotaWindow window,
+  int now,
+  String state, {
+  bool manual = false,
+}) {
   final percent = window.percent;
   final valid =
       percent != null && percent.isFinite && percent >= 0 && percent <= 100;
@@ -244,7 +254,9 @@ String doctorWindowDetail(QuotaWindow window, int now, String state) {
   final reset = resetAt == null
       ? ''
       : qualifier != null && resetAt <= now
-          ? '; reset passed, refresh to confirm'
+          ? manual
+              ? '; ${passedResetAdvice(manual: true)}'
+              : '; reset passed, refresh to confirm'
           : spentAhead || (qualifier == null && resetAhead)
               ? '; ${spentResetPhrase(resetAt, now)}'
               : qualifier == null
