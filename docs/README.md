@@ -18,15 +18,15 @@ reset, stepped forward seven days, so the card can say when that week returns.
 The release also carries the 0.11.26 security and trust-boundary hardening.
 [Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.11.27)
 
-The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/50049893855)
-and [Release workflow](https://github.com/blisspixel/quotabot/actions/runs/50058060431).
+The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/50049893855),
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/50058060431), and
+[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/50072975472).
 The immutable fourteen-asset set contains four CLI and three desktop
 archive/checksum pairs. Publication verified exact workflow provenance and
-fresh downloads. The latest published three-OS Install smoke remains the
-[0.11.26 record](https://github.com/blisspixel/quotabot/actions/runs/48155767115):
-clean install, upgrade from 0.11.24, persistent state, source setup, and
-stable-channel resolution on Windows, macOS, and Linux. Desktop checks on that
-record verify Windows/Linux startup and the installed macOS bundle.
+fresh downloads. Unpinned Latest smoke covers clean install, upgrade from
+0.11.26, persistent state, source setup, and stable-channel resolution on
+Windows, macOS, and Linux. Desktop checks verify Windows/Linux startup and
+the installed macOS bundle.
 
 Current Windows and macOS artifacts remain unsigned transition artifacts.
 Native publisher signing, supported Claude quota integration, real-account

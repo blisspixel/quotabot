@@ -177,9 +177,8 @@ release. `QUOTABOT_VERSION=vMAJOR.MINOR.PATCH` or
 The current stable release is
 [v0.11.27](https://github.com/blisspixel/quotabot/releases/tag/v0.11.27). Its
 [Release workflow](https://github.com/blisspixel/quotabot/actions/runs/50058060431) enforces the exact immutable 14-asset contract.
-Owner publication verified checksums, provenance, and fresh downloads.
-The latest published [three-OS Install smoke](https://github.com/blisspixel/quotabot/actions/runs/48155767115) is the v0.11.26 record: exact-tag installation, upgrade
-from 0.11.24, persistent state, source setup, stable-channel resolution, canonical
+Its [three-OS Install smoke](https://github.com/blisspixel/quotabot/actions/runs/50072975472) covers exact-tag installation, upgrade
+from 0.11.26, persistent state, source setup, stable-channel resolution, canonical
 unversioned acquisition, desktop installation on all three OSes, Windows/Linux
 startup, and macOS bundle checks.
 Every patch release follows the same published-artifact path.

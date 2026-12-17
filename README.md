@@ -171,9 +171,8 @@ adapter. Full promises and architecture: [Principles](docs/PRINCIPLES.md),
 
 Current verified stable release: [v0.11.27](https://github.com/blisspixel/quotabot/releases/tag/v0.11.27)
 ([main CI](https://github.com/blisspixel/quotabot/actions/runs/50049893855),
-[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/50058060431)).
-The latest published three-OS install smoke remains the
-[v0.11.26 record](https://github.com/blisspixel/quotabot/actions/runs/48155767115).
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/50058060431),
+[Install smoke](https://github.com/blisspixel/quotabot/actions/runs/50072975472)).
 Full release history is in [CHANGELOG.md](CHANGELOG.md); full verification
 details and open 1.0 gates live in [docs/README.md](docs/README.md) and
 [ROADMAP.md](ROADMAP.md#next).

@@ -33,11 +33,10 @@ reads and writes helps scope any report:
   draft is published.
   The current audited release is [v0.11.27](https://github.com/blisspixel/quotabot/releases/tag/v0.11.27).
   Its [Release workflow](https://github.com/blisspixel/quotabot/actions/runs/50058060431) enforces the exact immutable 14-asset
-  contract. Owner publication verified checksums, provenance, and fresh downloads.
-  The latest published [three-OS Install smoke](https://github.com/blisspixel/quotabot/actions/runs/48155767115) is the v0.11.26 record:
-  exact-tag installation, upgrade from 0.11.24, persistent state, source setup,
+  contract. Its [three-OS Install smoke](https://github.com/blisspixel/quotabot/actions/runs/50072975472) covers exact-tag
+  installation, upgrade from 0.11.26, persistent state, source setup,
   stable-channel resolution, and canonical unversioned acquisition.
-  Desktop checks on that record cover Windows/Linux startup and the installed macOS bundle.
+  Desktop checks cover Windows/Linux startup and the installed macOS bundle.
   The preceding v0.10.2
   [release run](https://github.com/blisspixel/quotabot/actions/runs/33595583014)
   and [install smoke](https://github.com/blisspixel/quotabot/actions/runs/33598880949)
