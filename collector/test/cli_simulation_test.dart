@@ -138,6 +138,27 @@ void main() {
     );
   });
 
+  test('doctor names Claude desktop history as a this-machine refresh', () {
+    final quota = ProviderQuota(
+      provider: claudeProviderId,
+      displayName: 'Claude',
+      account: 'default',
+      asOf: 1782046566,
+      source: claudeDesktopPlanUsageSource,
+      windows: [QuotaWindow(label: 'weekly', usedPercent: 100)],
+    );
+
+    expect(quota.sourceClass, ProviderSourceClass.thisMachineFallback);
+    expect(
+      cli.doctorRecoveryHint(quota, 'OUT OF QUOTA'),
+      'saved on this machine only; open Claude to refresh the account reading',
+    );
+    expect(
+      cli.doctorRecoveryHint(quota, 'ERROR'),
+      isNull,
+    );
+  });
+
   test('analytics storage diagnostics stay scoped and identity safe', () {
     final affected = ProviderQuota(
       provider: codexProviderId,

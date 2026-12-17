@@ -12,16 +12,19 @@ are a stable additive contract:
 
 | Human label | `source_class` | Current assignment | Routing treatment | Verification method | Failure or drift treatment |
 |---|---|---|---|---|---|
-| Authoritative | `authoritative_live` | Claude; live Codex; live Grok; live Antigravity | Eligible while fresh and its binding quota is usable | The provider registry permits the class; `quotabot verify` checks its account-wide shape, time, bounds, resets, drift, and provider-owned cross-check target | Preserve the last trusted snapshot as stale evidence; reject implausible changes and never call stale cloud quota available |
-| This-machine fallback | `this_machine_fallback` | Antigravity local state | Eligible only under normal freshness and binding rules; routing confidence is multiplied by `0.7`, and machine scope stays visible | The registry permits the fallback path; a successful measured window must carry `per_machine: true`, then passes the normal time, bounds, reset, and drift checks | State that another device can make the value incomplete |
+| Authoritative | `authoritative_live` | Claude live OAuth; live Codex; live Grok; live Antigravity | Eligible while fresh and its binding quota is usable | The provider registry permits the class; `quotabot verify` checks its account-wide shape, time, bounds, resets, drift, and provider-owned cross-check target | Preserve the last trusted snapshot as stale evidence; reject implausible changes and never call stale cloud quota available |
+| This-machine fallback | `this_machine_fallback` | Claude desktop history; Antigravity local state | Eligible only under normal freshness and binding rules; routing confidence is multiplied by `0.7`, and machine scope stays visible | The registry permits the fallback path; a successful measured window must carry `per_machine: true`, then passes the normal time, bounds, reset, and drift checks | State that another device can make the value incomplete |
 | Passive local | `passive_local_evidence` | Cursor; Windsurf/Devin; Kiro | A measured normalized window can participate with routing confidence multiplied by `0.7` only while its source row carries a current provider-owned timestamp; detection-only, unproven-time, or stale state cannot | The registry and sanitized parser fixture pin the source; a successful measured window must carry `per_machine: true`, preserve row-owned capture time, and pass normal age and shape checks | Show unverified or stale local evidence instead of inventing freshness; ask the user to refresh the provider usage view |
 | Local runtime | `local_runtime` | Ollama; LM Studio; Lemonade | Admits reachable runtime-classified entries; runtime-declared cloud routes are flagged `cloud_offloaded` and excluded from local-only and free budgets | The registry requires `kind: "local"`, no quota windows, live loopback reachability, and no cached availability | Never cache availability; keep a cloud-offloaded local model out of any local-only or free budget promise |
 | Status only | `status_only` | NVIDIA NIM catalog reachability | Visible for discovery diagnostics, never a model-budget route without measured quota | The registry requires a subscription observation with no quota windows; `verify` rejects quota or provider-drift claims on this class | Show catalog reachability with account access and numeric quota unverified |
 | Manual | `manual` | User-defined entries | Visible with the existing `0.35` self-reported confidence factor; excluded by `budget=quota` | The entry must carry both `source_class: "manual"` and the legacy `source: "manual"` marker; it cannot claim local-runtime, machine-scoped, or drift evidence | Never refresh or reinterpret what the user entered |
 
 `source_class` is the normalized provenance contract. The older optional
-`source` field remains a narrow origin hint and currently uses `"manual"` only;
-it is not a substitute for `source_class`. Current snapshots, routing
+`source` field remains a narrow origin hint. It uses `"manual"` for a
+self-reported entry and `claude_desktop_plan_usage` for Claude desktop
+history. It is not a substitute for `source_class`. A desktop-history
+source is always `this_machine_fallback` and `per_machine`, even when an
+older file stamped `authoritative_live`. Current snapshots, routing
 candidates, model candidates, reports, checks, and verification records carry
 the normalized class. CLI and report surfaces use the concise labels in the
 first column, without stacking redundant `this machine`, `local`, or `manual`
@@ -31,8 +34,11 @@ tags. The desktop uses the plain-language scope label `scope: whole account` for
 The frozen `quotabot.v1` schema keeps `source_class` optional so snapshots from
 earlier 0.5 releases remain valid. When reading one of those legacy documents,
 quotabot deterministically infers the class from provider, `kind`, `source`, and
-`per_machine`; that compatibility path does not admit a new provider. An
-explicit unknown value is invalid. Every built-in adapter declares its allowed
+`per_machine`; that compatibility path does not admit a new provider. A
+snapshot whose `source` is `claude_desktop_plan_usage` loads as
+`this_machine_fallback` with `per_machine: true`, even when the file still
+says `authoritative_live`. An explicit unknown value is invalid. Every built-in
+adapter declares its allowed
 class set in the compile-time registry, and `quotabot verify` fails its
 `source_class` check when the class is missing from that registry, disallowed
 for the provider, or inconsistent with the observation shape. Structurally
@@ -391,7 +397,10 @@ See the [source and validation record](research/2026-12-01-omarchy-activity.md#p
   reset stays without one.
   A sample newer than 36 hours that contains a seven-day percent is shown for
   that host account. A missing session percent is omitted. A live OAuth read
-  still wins when a token can be used. quotabot never writes this file.
+  still wins when a token can be used. The desktop row is
+  `this_machine_fallback` and `per_machine`. It is not `authoritative_live`.
+  Routing confidence is multiplied by 0.7. It does not prove idle-machine
+  freshness or usage on another device. quotabot never writes this file.
 
 ## Grok (xAI)
 

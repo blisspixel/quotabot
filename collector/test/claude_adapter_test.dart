@@ -8,7 +8,6 @@ import 'package:quotabot_collector/adapters/claude.dart';
 import 'package:quotabot_collector/auth/provider_disconnect.dart';
 import 'package:quotabot_collector/auth/tokens.dart';
 import 'package:quotabot_collector/cache.dart';
-import 'package:quotabot_collector/drift.dart';
 import 'package:quotabot_collector/models.dart';
 import 'package:quotabot_collector/provider_adapters.dart';
 import 'package:quotabot_collector/provider_read_gate.dart';
@@ -1627,6 +1626,10 @@ void main() {
     for (final quota in [single, accounts.single]) {
       expect(quota.ok, isTrue);
       expect(quota.source, claudeDesktopPlanUsageSource);
+      expect(quota.sourceClass, ProviderSourceClass.thisMachineFallback);
+      expect(quota.perMachine, isTrue);
+      expect(quota.sourceClassViolation, isNull);
+      expect(quota.sourceClass, isNot(ProviderSourceClass.authoritativeLive));
       expect(quota.windows.map((window) => window.label), ['weekly']);
       expect(quota.windows.single.usedPercent, 100);
       expect(quota.windows.single.resetsAt, isNull);
@@ -1687,6 +1690,9 @@ void main() {
     ).collect();
 
     expect(quota.ok, isTrue);
+    expect(quota.sourceClass, ProviderSourceClass.thisMachineFallback);
+    expect(quota.perMachine, isTrue);
+    expect(quota.sourceClassViolation, isNull);
     expect(quota.windows.single.label, 'weekly');
     expect(quota.windows.single.usedPercent, 100);
     expect(quota.windows.single.resetsAt, anchor);

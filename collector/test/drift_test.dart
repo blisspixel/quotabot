@@ -780,6 +780,35 @@ void main() {
       }
     });
 
+    test('Claude desktop history replaces an older live baseline', () {
+      final previous = ProviderQuota(
+        provider: claudeProviderId,
+        displayName: 'Claude',
+        account: 'a',
+        asOf: 100,
+        windows: [win('weekly', 73, 5000)],
+      );
+      final fresh = ProviderQuota(
+        provider: claudeProviderId,
+        displayName: 'Claude',
+        account: 'a',
+        asOf: 200,
+        source: claudeDesktopPlanUsageSource,
+        windows: [win('weekly', 100, 5000)],
+      );
+
+      expect(fresh.sourceClass, ProviderSourceClass.thisMachineFallback);
+      expect(fresh.perMachine, isTrue);
+      expect(fresh.sourceClassViolation, isNull);
+      final admission = admitQuotaEvidence(fresh, previous, observedAt: 210);
+      expect(admission.shouldPersist, isTrue);
+      expect(admission.driftReason, isNull);
+      expect(
+        admission.snapshot.sourceClass,
+        ProviderSourceClass.thisMachineFallback,
+      );
+    });
+
     test('invalid source-class evidence is quarantined and never trusted', () {
       final invalid = evidence(
         used: 20,

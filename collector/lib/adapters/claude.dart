@@ -368,6 +368,8 @@ class ClaudeAdapter {
         planEvidenceSource: plan?.source,
         planEvidenceAsOf: plan?.asOf,
         source: claudeDesktopPlanUsageSource,
+        sourceClass: ProviderSourceClass.thisMachineFallback,
+        perMachine: true,
         asOf: parsed.observedAt,
         windows: [
           for (final window in parsed.windows)

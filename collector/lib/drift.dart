@@ -121,13 +121,6 @@ bool _isKnownAntigravityDisabledShortWindow(
     previous.windows.any((window) => window.label == 'weekly') &&
     fresh.windows.any((window) => window.label == 'weekly');
 
-/// `source` value for a Claude desktop `plan-usage-history.json` sample.
-///
-/// That file is the desktop app's saved copy of account utilization. It has
-/// percents and no reset timestamps, and it omits a session percent the
-/// desktop did not record. It is not a live OAuth body.
-const claudeDesktopPlanUsageSource = 'claude_desktop_plan_usage';
-
 /// Claude's current session row can omit `resets_at` even though older
 /// snapshots stored a 5h reset. The 5h window remains and weekly keeps its
 /// reset. Treating that as "reset disappeared" froze last-known leftover,

@@ -642,10 +642,11 @@ class ProviderQuota {
   final int? driftObservedAt;
 
   /// True when this reading reflects only this machine's local usage rather than
-  /// the account's usage across every device. Providers read from local IDE
-  /// state (Cursor, Windsurf, Kiro) or a per-machine session log can undercount
-  /// when the same account is used on a phone or another computer; authoritative
-  /// server-side reads (Claude, Grok, Antigravity, Codex live) leave this false.
+  /// the account's usage across every device. Local IDE state (Cursor, Windsurf,
+  /// Kiro), Antigravity's local cache, and Claude desktop history can undercount
+  /// when the same account is used on another computer. Authoritative
+  /// server-side reads (Claude live OAuth, Grok, Antigravity live, Codex live)
+  /// leave this false.
   final bool perMachine;
 
   /// Native adapter pipe-health classification when a metadata read reached the
@@ -695,7 +696,7 @@ class ProviderQuota {
     this.suspect,
     this.driftReason,
     this.driftObservedAt,
-    this.perMachine = false,
+    bool perMachine = false,
     this.pipeHealth,
     this.httpStatus,
     this.retryAfterSeconds,
@@ -703,13 +704,16 @@ class ProviderQuota {
     this.requestAdmission = RequestAdmission.notReported,
     ProviderSourceClass? sourceClass,
     this.supplementalManualQuota,
-  }) : sourceClass = sourceClass ??
-            inferProviderSourceClass(
-              provider: provider,
-              source: source,
-              isLocal: kind.isLocal,
-              perMachine: perMachine,
-            );
+  })  : perMachine =
+            perMachine || claudeDesktopHistoryIsMachineScoped(provider, source),
+        sourceClass = resolveProviderSourceClass(
+          provider: provider,
+          source: source,
+          isLocal: kind.isLocal,
+          perMachine: perMachine ||
+              claudeDesktopHistoryIsMachineScoped(provider, source),
+          explicit: sourceClass,
+        );
 
   /// True when this is a local, always-available runtime rather than a metered
   /// remote subscription.

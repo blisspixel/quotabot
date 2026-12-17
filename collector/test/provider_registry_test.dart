@@ -73,8 +73,10 @@ void main() {
       Set<ProviderSourceClass> classes(String id) =>
           providerAdapterById(id)!.sourceClasses;
 
-      expect(
-          classes(claudeProviderId), {ProviderSourceClass.authoritativeLive});
+      expect(classes(claudeProviderId), {
+        ProviderSourceClass.authoritativeLive,
+        ProviderSourceClass.thisMachineFallback,
+      });
       expect(classes(grokProviderId), {ProviderSourceClass.authoritativeLive});
       expect(
         classes(codexProviderId),
