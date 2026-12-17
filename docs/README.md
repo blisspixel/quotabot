@@ -4,30 +4,29 @@ Start with the shortest path for what you need.
 
 ## Project status
 
-The current verified stable release is 0.11.26.
+The current verified stable release is 0.11.27.
 
-Version 0.11.26 ships security and trust-boundary hardening (Base64 UTF-8
-PowerShell ACL paths, strict SID validation, POSIX absolute-path `chmod`,
-System32/non-CWD executable resolution, default no-redirect bounded metadata
-reads across Dart and TypeScript MCP HTTP, symlink-refusing exclusive atomic
-writes, hardened git theme clone, and install/uninstall process lifecycle
-guards), core correctness fixes (file_guard lock leak, account-scoped CLI
-calibration buckets, KV-cache context-aware local route advice, zero outbound
-Claude `/profile` calls during deferred cooldowns, and finite Insights JSON),
-upgraded desktop card right-click menus with account/plan/status metadata and
-in-app Codex/Grok/Antigravity account connect, Settings Display theme selector,
-Analytics chart fixes, and refreshed gallery screenshots and docs.
-[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.11.26)
+Version 0.11.27 labels Claude desktop usage history as this-machine fallback,
+keeps a live weekly window and a scoped model row such as Fable when the usage
+body sets `five_hour` to null, names a Grok CLI file that only holds a Cursor
+session, reads the Antigravity agy CLI token file without rewriting it, and
+keeps a live Antigravity weekly pool when the five-hour bucket is disabled.
+`quotabot manual set` names a rejected field. Settings is grouped by Cards,
+Window, Route, Alerts, and Updates. Check for updates installs the packaged
+archive for this operating system. A spent Claude week keeps its last live
+reset, stepped forward seven days, so the card can say when that week returns.
+The release also carries the 0.11.26 security and trust-boundary hardening.
+[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.11.27)
 
-The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/48123392456),
-[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/48123523976), and
-[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/48155767115).
+The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/50049893855)
+and [Release workflow](https://github.com/blisspixel/quotabot/actions/runs/50058060431).
 The immutable fourteen-asset set contains four CLI and three desktop
 archive/checksum pairs. Publication verified exact workflow provenance and
-fresh downloads. Unpinned Latest smoke covers clean install, upgrade from
-0.11.24, persistent state, source setup, and stable-channel resolution on
-Windows, macOS, and Linux. Desktop checks verify Windows/Linux startup and
-the installed macOS bundle.
+fresh downloads. The latest published three-OS Install smoke remains the
+[0.11.26 record](https://github.com/blisspixel/quotabot/actions/runs/48155767115):
+clean install, upgrade from 0.11.24, persistent state, source setup, and
+stable-channel resolution on Windows, macOS, and Linux. Desktop checks on that
+record verify Windows/Linux startup and the installed macOS bundle.
 
 Current Windows and macOS artifacts remain unsigned transition artifacts.
 Native publisher signing, supported Claude quota integration, real-account
