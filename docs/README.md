@@ -4,27 +4,21 @@ Start with the shortest path for what you need.
 
 ## Project status
 
-The current verified stable release is 0.11.27.
+The current verified stable release is 0.11.28.
 
-Version 0.11.27 labels Claude desktop usage history as this-machine fallback,
-keeps a live weekly window and a scoped model row such as Fable when the usage
-body sets `five_hour` to null, names a Grok CLI file that only holds a Cursor
-session, reads the Antigravity agy CLI token file without rewriting it, and
-keeps a live Antigravity weekly pool when the five-hour bucket is disabled.
-`quotabot manual set` names a rejected field. Settings is grouped by Cards,
-Window, Route, Alerts, and Updates. Check for updates installs the packaged
-archive for this operating system. A spent Claude week keeps its last live
-reset, stepped forward seven days, so the card can say when that week returns.
-The release also carries the 0.11.26 security and trust-boundary hardening.
-[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.11.27)
+Version 0.11.28 shows when Gemini returns after you switch to Opus.
+The CLI lists each spent Antigravity pool's reset. In the desktop app,
+open Settings from the tray, restore hidden cards in Cards, or right-click
+a card to change visibility and alerts.
+[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.11.28)
 
-The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/50049893855),
-[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/50058060431), and
-[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/50072975472).
+The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/50564822249),
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/50569165559), and
+[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/50576296909).
 The immutable fourteen-asset set contains four CLI and three desktop
 archive/checksum pairs. Publication verified exact workflow provenance and
 fresh downloads. Unpinned Latest smoke covers clean install, upgrade from
-0.11.26, persistent state, source setup, and stable-channel resolution on
+0.11.27, persistent state, source setup, and stable-channel resolution on
 Windows, macOS, and Linux. Desktop checks verify Windows/Linux startup and
 the installed macOS bundle.
 
