@@ -1363,6 +1363,7 @@ class _DashboardState extends State<Dashboard>
               MenuItem(key: 'show', label: 'Show quotabot'),
               MenuItem(key: 'refresh', label: 'Refresh now'),
               MenuItem(key: 'analytics', label: 'Quota analytics'),
+              MenuItem(key: 'settings', label: 'Settings'),
               MenuItem.separator(),
               MenuItem(key: 'quit', label: 'Quit'),
             ],
@@ -1447,6 +1448,8 @@ class _DashboardState extends State<Dashboard>
       case 'analytics':
         unawaited(_showWindow());
         _showFleet();
+      case 'settings':
+        unawaited(_openTraySettings());
       case 'quit':
         unawaited(_quit());
     }
@@ -2278,6 +2281,16 @@ class _DashboardState extends State<Dashboard>
           label: 'Set up ${q.displayName}',
           icon: Icons.tune_rounded,
         ),
+        const AppCommandAction<String>(
+          value: 'cards',
+          label: 'Manage visible cards',
+          icon: Icons.view_agenda_outlined,
+        ),
+        const AppCommandAction<String>(
+          value: 'alerts',
+          label: 'Refresh and alert settings',
+          icon: Icons.notifications_none_rounded,
+        ),
         AppCommandAction<String>(
           value: 'hide',
           label: hideLabel,
@@ -2302,6 +2315,10 @@ class _DashboardState extends State<Dashboard>
         _copyAccountToClipboard(accountLabel);
       case 'setup':
         _showProviderSetup(q);
+      case 'cards':
+        await _showSettings();
+      case 'alerts':
+        await _showSettings(initialCategory: SettingsCategory.alerts);
       case 'hide':
         _toggleQuotaHidden(q);
     }
@@ -2640,7 +2657,7 @@ class _DashboardState extends State<Dashboard>
         ? repairMessage
         : allProfileProvidersHidden
         ? 'All providers in ${profileLabel(_activeProfile)} are hidden. '
-              'Open Settings > Providers to show one.'
+              'Open Settings > Cards to show one.'
         : 'No providers in ${profileLabel(_activeProfile)}';
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
@@ -3415,7 +3432,26 @@ class _DashboardState extends State<Dashboard>
     );
   }
 
-  Future<void> _showSettings() async {
+  Future<void> _openTraySettings() async {
+    await _showWindow();
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    await _showSettings();
+  }
+
+  void _restoreProfileCards() {
+    final providers = _profiledData.map((q) => q.provider).toSet();
+    setState(() {
+      _hidden.removeWhere(
+        (target) => providers.contains(target.split('|').first),
+      );
+    });
+    _applySize();
+    unawaited(_persistPrefs(saveProfileUiState: true));
+  }
+
+  Future<void> _showSettings({
+    SettingsCategory initialCategory = SettingsCategory.cards,
+  }) async {
     var checkingForUpdates = false;
     var installingUpdate = false;
     var settingsOpen = true;
@@ -3440,12 +3476,17 @@ class _DashboardState extends State<Dashboard>
             }
 
             final providerOptions = _menuProviders;
+            final total = _profiledData.length;
+            final visible = _profiledData
+                .where((q) => !hiddenTargetsQuota(_hidden, q))
+                .length;
             final webhookLabel = _webhookUrl == null
                 ? 'Configure alert webhook'
                 : _lastWebhookDeliveryFailed ?? false
                 ? 'Alert webhook: delivery failed'
                 : 'Alert webhook: on';
             return SettingsDialog(
+              initialCategory: initialCategory,
               onClose: () {
                 settingsOpen = false;
                 Navigator.of(dialogContext).pop();
@@ -3453,19 +3494,30 @@ class _DashboardState extends State<Dashboard>
               installedBuild: quotabotAppBuild,
               cards: _settingsSection(
                 context,
-                title: 'Cards',
+                title: 'Provider visibility',
                 children: [
-                  _settingsNote(
-                    chrome,
-                    'Show or hide cards, set their order, and choose whether '
-                    'account names appear.',
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    children: [
+                      _settingsNote(
+                        chrome,
+                        total == 0
+                            ? 'No cards in ${profileLabel(_activeProfile)}. Check connected accounts or switch profiles in Route.'
+                            : '$visible of $total cards visible in ${profileLabel(_activeProfile)}',
+                      ),
+                      if (visible < total)
+                        TextButton(
+                          key: const ValueKey('settings-show-all'),
+                          onPressed: () {
+                            _restoreProfileCards();
+                            setDialogState(() {});
+                          },
+                          child: const Text('Show all'),
+                        ),
+                    ],
                   ),
                   if (providerOptions.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      'Visible provider cards',
-                      style: _settingsLabel(chrome),
-                    ),
                     const SizedBox(height: 6),
                     Wrap(
                       spacing: 6,
@@ -3477,7 +3529,8 @@ class _DashboardState extends State<Dashboard>
                               'settings-provider-${_menuVisibilityTarget(quota, counts)}',
                             ),
                             selected: _menuProviderVisible(quota),
-                            showCheckmark: false,
+                            showCheckmark: true,
+                            checkmarkColor: chrome.accent,
                             visualDensity: VisualDensity.compact,
                             selectedColor: chrome.selection,
                             backgroundColor: const Color(0x00000000),
@@ -3512,6 +3565,11 @@ class _DashboardState extends State<Dashboard>
                   const SizedBox(height: 10),
                   DropdownButtonFormField<ProviderSort>(
                     key: const ValueKey('settings-sort'),
+                    style: TextStyle(
+                      fontFamily: AppType.fontFamily,
+                      fontSize: AppType.bodySmall,
+                      color: chrome.foreground,
+                    ),
                     initialValue: _sort,
                     isExpanded: true,
                     dropdownColor: chrome.card,
@@ -3543,19 +3601,42 @@ class _DashboardState extends State<Dashboard>
                   ),
                   _settingsSwitch(
                     key: const ValueKey('settings-show-accounts'),
-                    label: 'Show account names',
+                    label: 'Show account names on cards',
                     value: _showAccounts,
                     onChanged: (_) => apply('show_accounts'),
+                  ),
+                  _settingsNote(
+                    chrome,
+                    _showAccounts
+                        ? 'Choose cards separately for each account.'
+                        : 'Visibility applies to all accounts for a provider. Setup and card menus still show account details.',
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('settings-accounts'),
+                      style: quotabotOutlinedStyle(chrome),
+                      onPressed: () async {
+                        await _showSetup();
+                        if (dialogContext.mounted) setDialogState(() {});
+                      },
+                      icon: const Icon(
+                        Icons.person_add_alt_1_rounded,
+                        size: 16,
+                      ),
+                      label: _settingsButtonLabel('Manage provider accounts'),
+                    ),
                   ),
                 ],
               ),
               window: _settingsSection(
                 context,
-                title: 'Window',
+                title: 'Appearance and behavior',
                 children: [
                   _settingsNote(
                     chrome,
-                    'Keep the window readable and out of the way while you work.',
+                    'Closing the window keeps quotabot in the tray. Choose Quit from the tray menu to exit.',
                   ),
                   _settingsSwitch(
                     key: const ValueKey('settings-always-on-top'),
@@ -3671,12 +3752,17 @@ class _DashboardState extends State<Dashboard>
               ),
               route: _settingsSection(
                 context,
-                title: 'Route',
+                title: 'Routing profile',
                 children: [
                   _settingsNote(chrome, _settingsRouteLine()),
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
                     key: const ValueKey('settings-profile'),
+                    style: TextStyle(
+                      fontFamily: AppType.fontFamily,
+                      fontSize: AppType.bodySmall,
+                      color: chrome.foreground,
+                    ),
                     initialValue: _activeProfile.name,
                     isExpanded: true,
                     dropdownColor: chrome.card,
@@ -3719,12 +3805,11 @@ class _DashboardState extends State<Dashboard>
               ),
               alerts: _settingsSection(
                 context,
-                title: 'Alerts',
+                title: 'Refresh and notifications',
                 children: [
                   _settingsNote(
                     chrome,
-                    'Choose how often quotabot reads quota, and when it should '
-                    'tell you.',
+                    'Refresh runs even when notifications are off.',
                   ),
                   const SizedBox(height: 10),
                   Text('Refresh cadence', style: _settingsLabel(chrome)),
@@ -3760,12 +3845,15 @@ class _DashboardState extends State<Dashboard>
                     ],
                   ),
                   const SizedBox(height: 4),
-                  _settingsNote(
-                    chrome,
-                    'Smart checks more often near a reset, about every twenty '
-                    'minutes when quota is healthy, and rarely when a window '
-                    'is spent.',
-                  ),
+                  if (_cadence == Cadence.smart)
+                    _settingsNote(
+                      chrome,
+                      'Smart checks more often near a reset, about every twenty '
+                      'minutes when quota is healthy, and rarely when a window '
+                      'is spent.',
+                    ),
+                  const SizedBox(height: 14),
+                  Text('Alert delivery', style: _settingsLabel(chrome)),
                   _settingsSwitch(
                     key: const ValueKey('settings-notifications'),
                     label: _notificationDeliveryFailed
@@ -3792,7 +3880,7 @@ class _DashboardState extends State<Dashboard>
               ),
               updates: _settingsSection(
                 context,
-                title: 'Updates',
+                title: 'Software updates',
                 children: [
                   const Text('Installed build: $quotabotAppBuild'),
                   const SizedBox(height: 4),

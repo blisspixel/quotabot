@@ -140,7 +140,7 @@ void main() {
         home: Scaffold(
           body: SettingsDialog(
             onClose: () {},
-            installedBuild: '0.11.27+82',
+            installedBuild: '0.11.28+83',
             cards: const Text('Card visibility'),
             window: const Text('Window preferences'),
             route: const Text('Route preferences'),
@@ -151,8 +151,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Build 0.11.27+82'), findsOneWidget);
-    expect(find.text('Installed build: 0.11.27+82'), findsNothing);
+    expect(find.text('Build 0.11.28+83'), findsOneWidget);
+    expect(find.text('Installed build: 0.11.28+83'), findsNothing);
     expect(find.text('Card visibility'), findsOneWidget);
     expect(find.text('Update controls'), findsNothing);
     expect(find.byKey(const ValueKey('settings-check-updates')), findsNothing);

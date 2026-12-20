@@ -120,6 +120,24 @@ void main() {
       windowLabel: 'weekly',
     );
 
+    test('shows both spent pools when they reopen at different times', () {
+      final quota = split(modelQuotas: const [
+        gemini,
+        ModelQuota(
+          model: 'Claude and GPT models',
+          usedPercent: 100,
+          resetsAt: _now + 3600,
+          windowLabel: '5h',
+        )
+      ]);
+      final rows = disagreementModelQuotas(quota, _now);
+      expect(rows, hasLength(2));
+      expect(
+          disagreementPoolSummary(rows,
+              spentReset: (reset) => '${reset - _now}s'),
+          'Claude and GPT models 5h: spent (3600s); Gemini Models weekly: spent (432000s)');
+    });
+
     test('names a short split and hides a single row or a long table', () {
       final quota = split(modelQuotas: const [claude, gemini]);
       final rows = disagreementModelQuotas(quota, _now);

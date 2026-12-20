@@ -11,6 +11,7 @@ runtimes (loaded models, active context, and memory/hardware fit) so you can
 route on-device directly or fall back when subscription caps run low.
 
 > **Current stable:** 0.11.27. quotabot remains under active 0.x development.
+> **Pending publication:** 0.11.28.
 > **Next:** installed harness proof, idle-machine account freshness, a positive
 > on-device producer, and a supported Claude quota integration remain open.
 > Native signing proceeds alongside product development and remains a 1.0
@@ -122,6 +123,16 @@ documented in [Data sources](docs/DATA_SOURCES.md),
 [multi-machine quota review](docs/research/2026-12-07-multi-machine-quota.md).
 
 ## Desktop app
+
+- Open **Settings** from the tray or dashboard. Under **Cards**, select
+  **Show all** to restore hidden cards in the current profile, or **Manage
+  provider accounts** to review connections. Turning off account names hides
+  them on the dashboard. Setup and right-click menus still identify accounts.
+- Right-click a card to change visible cards or open **Refresh and alert
+  settings**. **Window** controls text size and theme. **Route** selects a
+  profile.
+- When Antigravity pools run out at different times, check the named rows
+  for each reset. The CLI also lists the reset beside each spent pool.
 
 Portable desktop bundles are published alongside the CLI for Windows, macOS,
 and Linux, and include an opt-in **Check for updates** action on the

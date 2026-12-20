@@ -4,6 +4,19 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+## 0.11.28 - 2026-12-19
+
+- Antigravity keeps Gemini's reset visible after you switch to Opus. When
+  the provider omits a spent pool, quotabot restores it from `agy usage`
+  or the live model table. The CLI shows each spent pool's reset, even
+  when both pools are spent. Switching pools no longer triggers a false
+  warning when the weekly reset moves earlier.
+- Open Settings from the tray or right-click a card to change visibility
+  and alerts. In Cards, see how many cards are visible, restore hidden
+  cards with Show all, or manage provider accounts. The section menu
+  describes each page and reopens on the current selection. Home and End
+  move to the first and last menu items.
+
 ## 0.11.27 - 2026-12-17
 
 - Claude desktop usage history is labeled this-machine fallback. It is not an

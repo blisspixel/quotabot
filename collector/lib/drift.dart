@@ -121,6 +121,52 @@ bool _isKnownAntigravityDisabledShortWindow(
     previous.windows.any((window) => window.label == 'weekly') &&
     fresh.windows.any((window) => window.label == 'weekly');
 
+/// Antigravity's account `5h` and `weekly` windows are the tightest bucket
+/// across named pools. When a different pool becomes the binding one, say the
+/// Gemini weekly is spent while the Claude weekly still has room, the window's
+/// reset can move earlier without any drift. The fresh window must match a
+/// named pool row that did not back the previous window; each surviving pool
+/// row keeps its own monotonicity checks below.
+bool _isAntigravityBindingPoolSwitch(
+  QuotaWindow fresh,
+  QuotaWindow previous,
+  ProviderQuota freshQuota,
+  ProviderQuota previousQuota,
+) {
+  if (freshQuota.provider != antigravityProviderId) return false;
+  final freshPool = _antigravityWindowPool(freshQuota, fresh);
+  if (freshPool == null) return false;
+  final previousPool = _antigravityWindowPool(previousQuota, previous);
+  if (previousPool != null) return freshPool != previousPool;
+  // Only the tightest bucket of each pool is stored. A previously hidden
+  // weekly bucket can switch to a newly reported spent pool.
+  return fresh.percent == 100 &&
+      previousQuota.modelQuotas.isNotEmpty &&
+      !previousQuota.modelQuotas.any((row) => row.model == freshPool) &&
+      previousQuota.modelQuotas.any(
+          (old) => freshQuota.modelQuotas.any((row) => row.model == old.model));
+}
+
+String? _antigravityWindowPool(ProviderQuota quota, QuotaWindow window) {
+  final reset = window.resetsAt;
+  final used = window.percent;
+  if (reset == null || used == null) return null;
+  for (final row in quota.modelQuotas) {
+    final rowReset = row.resetsAt;
+    final rowUsed = row.usedPercent;
+    if (row.windowLabel != window.label ||
+        rowReset == null ||
+        rowUsed == null) {
+      continue;
+    }
+    if ((rowReset - reset).abs() <= _resetRegressToleranceSeconds &&
+        (rowUsed - used).abs() < 0.5) {
+      return row.model;
+    }
+  }
+  return null;
+}
+
 /// Claude's current session row can omit `resets_at` even though older
 /// snapshots stored a 5h reset. The 5h window remains and weekly keeps its
 /// reset. Treating that as "reset disappeared" froze last-known leftover,
@@ -787,6 +833,7 @@ String? detectQuotaDrift(
   for (final w in fresh.windows) {
     final p = prevWindows[w.label];
     if (p == null) continue;
+    if (_isAntigravityBindingPoolSwitch(w, p, fresh, previous)) continue;
     final reason = _pairDrift(
       fresh.provider,
       w.percent,
