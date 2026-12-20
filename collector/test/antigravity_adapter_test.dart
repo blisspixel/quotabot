@@ -1236,4 +1236,135 @@ void main() {
     expect(q.single.windows.map((w) => w.label), ['5h', 'weekly']);
     expect(q.single.windows.first.usedPercent, closeTo(35, 0.01));
   });
+
+  group('a spent pool omitted from the quota summary', () {
+    String inHours(int hours) =>
+        DateTime.now().add(Duration(hours: hours)).toUtc().toIso8601String();
+    final geminiReset = inHours(48);
+    Map<String, dynamic> openClaudeSummary() => {
+          'groups': [
+            {
+              'displayName': 'Claude and GPT models',
+              'buckets': [
+                {
+                  'bucketId': '3p-weekly',
+                  'window': 'weekly',
+                  'remainingFraction': 0.77,
+                  'resetTime': inHours(150),
+                },
+                {
+                  'bucketId': '3p-5h',
+                  'window': '5h',
+                  'remainingFraction': 0.53,
+                  'resetTime': inHours(4),
+                },
+              ],
+            },
+          ],
+        };
+    // Proto3 JSON drops the zero remainingFraction of the spent Gemini rows.
+    Map<String, dynamic> spentGeminiModels() => {
+          'models': {
+            'gemini-3-flash': {
+              'quotaInfo': {'resetTime': geminiReset},
+            },
+            'claude-opus-5-5-medium': {
+              'quotaInfo': {'remainingFraction': 1, 'resetTime': inHours(4)},
+            },
+          },
+        };
+
+    test('prefers agy usage, which keeps the spent group', () async {
+      final q = await AntigravityAdapter(
+        accountSource: () => [candidate('agy@example.com')],
+        tokenResolver: (_, __) async => 'token',
+        emailResolver: (_, __, ___) async => null,
+        loadCodeAssist: (_) async => load(project: 'p'),
+        fetchModels: (_, __) async => spentGeminiModels(),
+        fetchQuotaSummary: (_, __) async => openClaudeSummary(),
+        fetchAgyUsage: () async => {
+          'groups': [
+            ...openClaudeSummary()['groups'] as List,
+            {
+              'displayName': 'Gemini Models',
+              'buckets': [
+                {
+                  'bucketId': 'gemini-weekly',
+                  'window': 'weekly',
+                  'remainingFraction': 0,
+                  'resetTime': geminiReset,
+                },
+                {
+                  'bucketId': 'gemini-5h',
+                  'window': '5h',
+                  'disabled': true,
+                  'remainingFraction': 1,
+                },
+              ],
+            },
+          ],
+        },
+      ).collectAccounts();
+
+      expect(q.single.ok, isTrue);
+      expect(q.single.source, 'agy_usage_cli');
+      expect(q.single.windows.map((w) => w.label), ['5h', 'weekly']);
+      expect(q.single.windows.last.usedPercent, closeTo(100, 0.01));
+      expect(
+        q.single.modelQuotas.map((m) => '${m.model} ${m.windowLabel}'),
+        containsAll(['Gemini Models weekly', 'Claude and GPT models 5h']),
+      );
+    });
+
+    test('keeps both resets when Claude is also spent and agy omits Gemini',
+        () async {
+      final summary = openClaudeSummary();
+      final buckets = summary['groups'][0]['buckets'];
+      buckets[1].remove('remainingFraction');
+      final models = spentGeminiModels();
+      models['models']['claude-opus-5-5-medium']['quotaInfo']
+          .remove('remainingFraction');
+      final q = await AntigravityAdapter(
+        accountSource: () => [candidate('agy@example.com')],
+        tokenResolver: (_, __) async => 'token',
+        emailResolver: (_, __, ___) async => null,
+        loadCodeAssist: (_) async => load(project: 'p'),
+        fetchModels: (_, __) async => models,
+        fetchQuotaSummary: (_, __) async => summary,
+        fetchAgyUsage: () async => summary,
+      ).collectAccounts();
+      expect(q.single.windows.map((w) => w.usedPercent), [100, 100]);
+      expect(q.single.modelQuotas.last.model, 'Gemini Models');
+      expect(q.single.modelQuotas.last.resetsAt,
+          DateTime.parse(geminiReset).millisecondsSinceEpoch ~/ 1000);
+    });
+
+    test('restores the pool from the model table without agy', () async {
+      final q = await AntigravityAdapter(
+        accountSource: () => [candidate('agy@example.com')],
+        tokenResolver: (_, __) async => 'token',
+        emailResolver: (_, __, ___) async => null,
+        loadCodeAssist: (_) async => load(project: 'p'),
+        fetchModels: (_, __) async => spentGeminiModels(),
+        fetchQuotaSummary: (_, __) async => openClaudeSummary(),
+        fetchAgyUsage: () async => null,
+      ).collectAccounts();
+
+      expect(q.single.ok, isTrue);
+      expect(q.single.source, isNull);
+      expect(q.single.perMachine, isFalse);
+      expect(q.single.windows.map((w) => w.label), ['5h', 'weekly']);
+      expect(q.single.windows.first.usedPercent, closeTo(47, 0.01));
+      expect(q.single.windows.last.usedPercent, closeTo(100, 0.01));
+      expect(
+        q.single.modelQuotas.map((m) => '${m.model} ${m.windowLabel}'),
+        ['Claude and GPT models 5h', 'Gemini Models weekly'],
+      );
+      expect(
+        q.single.details,
+        contains('Gemini Models is spent per the model table; '
+            'the quota summary omitted it'),
+      );
+    });
+  });
 }

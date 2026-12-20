@@ -249,12 +249,17 @@ List<_AntigravitySummaryBucket>? _antigravityQuotaSummaryBuckets(
       if (bucket is! Map) return null;
       final fields = Map<Object?, Object?>.from(bucket);
       final rawFraction = fields['remainingFraction'];
-      final remainingFraction = _fraction(rawFraction);
+      var remainingFraction = _fraction(rawFraction);
       if (rawFraction != null && remainingFraction == null) return null;
       if (fields.containsKey('disabled') && fields['disabled'] != null) {
         final disabled = fields['disabled'];
         if (disabled is! bool) return null;
         if (disabled) continue;
+      }
+      // Proto3 JSON omits a zero remainingFraction. A bucket that still names
+      // a reset but no fraction is spent, not absent.
+      if (remainingFraction == null && _hasPositiveReset(fields['resetTime'])) {
+        remainingFraction = 0;
       }
       if (remainingFraction == null) continue;
       final label = _antigravitySummaryWindowLabel(fields);
@@ -321,6 +326,80 @@ List<_AntigravitySummaryBucket>? _antigravityQuotaSummaryBuckets(
     ));
   }
   return perModel;
+}
+
+bool _hasPositiveReset(Object? raw) {
+  final reset = parseReset(raw);
+  return reset != null && reset > 0;
+}
+
+/// Adds the spent pool that `retrieveUserQuotaSummary` omitted.
+///
+/// The live summary drops a named group once its weekly bucket is spent, while
+/// `fetchAvailableModels` still lists that group's models with a reset and a
+/// zero (proto3-omitted) remaining fraction. Without this, the account card
+/// shows only the open pool and hides when the spent pool returns. Returns
+/// null when the summary is not the named-pool shape, already includes the
+/// pool, or the model table shows no spent in-horizon row.
+Map<String, dynamic>? antigravitySummaryWithOmittedPool(
+  Map<String, dynamic>? summary,
+  Map<String, dynamic>? models,
+  int now,
+) {
+  final buckets = _antigravityQuotaSummaryBuckets(summary);
+  if (summary == null || buckets == null || buckets.isEmpty) return null;
+  if (buckets.any((bucket) => bucket.model != null)) return null;
+  final groups = (summary['groups'] as List)
+      .cast<Map<Object?, Object?>>()
+      .map((group) => group['displayName'].toString().trim().toLowerCase())
+      .toSet();
+  final hasGemini = groups.any((name) => name.startsWith('gemini'));
+  final hasClaude =
+      groups.any((name) => name.contains('claude') || name.contains('gpt'));
+  if (hasGemini && hasClaude) return null;
+  final rows = _antigravityLiveQuotaRows(models);
+  if (rows == null) return null;
+  int? reset;
+  String? pool;
+  for (final row in rows) {
+    if (row.remainingFraction > 0) continue;
+    if (row.resetsAt <= now ||
+        row.resetsAt - now > _antigravityMaxWindowHorizon) {
+      continue;
+    }
+    final model = row.model.toLowerCase();
+    final gemini = model.startsWith('gemini');
+    final claude = model.startsWith('claude') || model.startsWith('gpt');
+    if ((gemini && hasGemini) || (claude && hasClaude)) continue;
+    final name = gemini
+        ? 'Gemini Models'
+        : claude
+            ? 'Claude and GPT models'
+            : 'Other models';
+    if (groups.contains(name.toLowerCase())) continue;
+    if (pool != null && pool != name) return null;
+    pool = name;
+    if (reset == null || row.resetsAt > reset) reset = row.resetsAt;
+  }
+  if (reset == null) return null;
+  final label = reset - now > 5 * 3600 + 600 ? 'weekly' : '5h';
+  return {
+    ...summary,
+    'groups': [
+      ...(summary['groups'] as List),
+      {
+        'displayName': pool,
+        'buckets': [
+          {
+            'bucketId': 'omitted-$label',
+            'window': label,
+            'remainingFraction': 0,
+            'resetTime': reset,
+          },
+        ],
+      },
+    ],
+  };
 }
 
 /// Normalizes the first-party `agy usage --json` metadata output into the same
@@ -555,10 +634,12 @@ List<_AntigravityLiveQuotaRow>? _antigravityLiveQuotaRows(
       if (remainingFraction == null || remainingFraction >= 1) continue;
       return null;
     }
-    if (remainingFraction == null) return null;
+    // Proto3 JSON omits a zero remainingFraction: a metered row with a reset
+    // and no fraction is spent. A present but malformed fraction failed above.
+    if (rawFraction != null && remainingFraction == null) return null;
     out.add((
       model: entry.key.toString(),
-      remainingFraction: exhausted == true ? 0 : remainingFraction,
+      remainingFraction: exhausted == true ? 0 : (remainingFraction ?? 0),
       resetsAt: resetsAt,
     ));
   }

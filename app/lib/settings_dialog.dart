@@ -8,13 +8,14 @@ import 'theme_spec.dart';
 import 'typography.dart';
 
 enum SettingsCategory {
-  cards('Cards'),
-  window('Window'),
-  route('Route'),
-  alerts('Alerts'),
-  updates('Updates');
+  cards('Cards', 'Accounts and order'),
+  window('Window', 'Theme and text size'),
+  route('Route', 'Profiles and rules'),
+  alerts('Alerts', 'Refresh and delivery'),
+  updates('Updates', 'Version and install');
 
-  const SettingsCategory(this.label);
+  const SettingsCategory(this.label, this.detail);
+  final String detail;
 
   final String label;
 }
@@ -31,6 +32,7 @@ class SettingsDialog extends StatefulWidget {
     required this.alerts,
     required this.updates,
     this.installedBuild,
+    this.initialCategory = SettingsCategory.cards,
   });
 
   final VoidCallback onClose;
@@ -40,6 +42,7 @@ class SettingsDialog extends StatefulWidget {
   final Widget alerts;
   final Widget updates;
   final String? installedBuild;
+  final SettingsCategory initialCategory;
 
   @override
   State<SettingsDialog> createState() => _SettingsDialogState();
@@ -48,7 +51,7 @@ class SettingsDialog extends StatefulWidget {
 class _SettingsDialogState extends State<SettingsDialog> {
   final _scroll = ScrollController();
   final _sectionMenuKey = GlobalKey();
-  var _category = SettingsCategory.cards;
+  late SettingsCategory _category = widget.initialCategory;
 
   @override
   void dispose() {
@@ -82,6 +85,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
           AppCommandAction<SettingsCategory>(
             value: category,
             label: category.label,
+            detail: category.detail,
+            selected: category == _category,
             icon: _sectionIcon(category),
             tone: category == _category
                 ? AppCommandTone.accent
@@ -162,7 +167,9 @@ class _SettingsDialogState extends State<SettingsDialog> {
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    final wide = constraints.maxWidth >= 400;
+                    final wide =
+                        constraints.maxWidth >= 440 &&
+                        MediaQuery.textScalerOf(context).scale(12) <= 16;
                     final page = Scrollbar(
                       controller: _scroll,
                       thumbVisibility: true,
@@ -200,7 +207,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                             ),
                           ),
                           child: SizedBox(
-                            width: 148,
+                            width: 164,
                             child: Padding(
                               padding: const EdgeInsets.only(right: 10),
                               child: ScrollConfiguration(
@@ -219,6 +226,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
                                             'settings-category-${category.name}',
                                           ),
                                           label: category.label,
+                                          icon: _sectionIcon(category),
+                                          detail: category.detail,
                                           selected: category == _category,
                                           onPressed: () => _select(category),
                                         ),
@@ -268,6 +277,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
         ),
         child: Row(
           children: [
+            Icon(_sectionIcon(_category), size: 16, color: chrome.accent),
+            const SizedBox(width: 8),
             Expanded(
               child: Text(
                 _category.label,
@@ -288,12 +299,16 @@ class SettingsSectionButton extends StatelessWidget {
   const SettingsSectionButton({
     super.key,
     required this.label,
+    required this.icon,
+    required this.detail,
     required this.selected,
     required this.onPressed,
   });
 
   final String label;
   final bool selected;
+  final IconData icon;
+  final String detail;
   final VoidCallback onPressed;
 
   @override
@@ -301,40 +316,64 @@ class SettingsSectionButton extends StatelessWidget {
     final chrome = AppChromeTheme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 1),
-      child: TextButton(
-        onPressed: onPressed,
-        style: TextButton.styleFrom(
-          alignment: Alignment.centerLeft,
-          minimumSize: const Size(0, 32),
-          padding: const EdgeInsets.fromLTRB(8, 6, 10, 6),
-          backgroundColor: selected
-              ? chrome.selection
-              : const Color(0x00000000),
-          foregroundColor: selected ? chrome.foreground : chrome.muted,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-          splashFactory: NoSplash.splashFactory,
-          overlayColor: chrome.foreground.withValues(alpha: 0.06),
-          textStyle: TextStyle(
-            fontFamily: AppType.fontFamily,
-            fontSize: AppType.bodySmall,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+      child: Semantics(
+        selected: selected,
+        child: TextButton(
+          onPressed: onPressed,
+          style: TextButton.styleFrom(
+            alignment: Alignment.centerLeft,
+            minimumSize: const Size(0, 32),
+            padding: const EdgeInsets.fromLTRB(8, 6, 10, 6),
+            backgroundColor: selected
+                ? chrome.selection
+                : const Color(0x00000000),
+            foregroundColor: selected ? chrome.foreground : chrome.muted,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+            splashFactory: NoSplash.splashFactory,
+            overlayColor: chrome.foreground.withValues(alpha: 0.06),
+            textStyle: TextStyle(
+              fontFamily: AppType.fontFamily,
+              fontSize: AppType.bodySmall,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            ),
           ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 2,
-              height: 14,
-              decoration: BoxDecoration(
-                color: selected ? chrome.accent : const Color(0x00000000),
-                borderRadius: BorderRadius.circular(2),
+          child: Row(
+            children: [
+              Container(
+                width: 2,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: selected ? chrome.accent : const Color(0x00000000),
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
-          ],
+              const SizedBox(width: 8),
+              Icon(
+                icon,
+                size: 16,
+                color: selected ? chrome.accent : chrome.muted,
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label),
+                    Text(
+                      detail,
+                      style: TextStyle(
+                        fontSize: AppType.caption,
+                        color: chrome.muted,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

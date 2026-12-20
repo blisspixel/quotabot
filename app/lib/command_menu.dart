@@ -50,6 +50,8 @@ class AppCommandAction<T> extends AppCommandEntry<T> {
     required this.value,
     required this.label,
     required this.icon,
+    this.detail,
+    this.selected = false,
     this.tone = AppCommandTone.neutral,
     this.separated = false,
   });
@@ -57,6 +59,8 @@ class AppCommandAction<T> extends AppCommandEntry<T> {
   final T value;
   final String label;
   final IconData icon;
+  final String? detail;
+  final bool selected;
   final AppCommandTone tone;
 
   /// Draws a hairline above this row. Use it for the last, less common action.
@@ -216,13 +220,21 @@ class _AppCommandPanelState<T> extends State<_AppCommandPanel<T>> {
     super.dispose();
   }
 
+  late final int _initialFocus = widget.entries
+      .whereType<AppCommandAction<T>>()
+      .toList()
+      .indexWhere((entry) => entry.selected);
+
   void _move(int delta) {
     if (_actions.isEmpty) return;
     final current = _actions.indexWhere((node) => node.hasFocus);
     final raw = current < 0 ? 0 : current + delta;
     final last = _actions.length - 1;
     final next = raw < 0 ? 0 : (raw > last ? last : raw);
-    _actions[next].requestFocus();
+    final node = _actions[next];
+    node.requestFocus();
+    final target = node.context;
+    if (target != null) Scrollable.ensureVisible(target, alignment: 0.5);
   }
 
   Color _tone(AppChromeTheme chrome, AppCommandTone tone) => switch (tone) {
@@ -282,6 +294,10 @@ class _AppCommandPanelState<T> extends State<_AppCommandPanel<T>> {
           constraints: const BoxConstraints(minWidth: 220, maxWidth: 280),
           child: CallbackShortcuts(
             bindings: <ShortcutActivator, VoidCallback>{
+              const SingleActivator(LogicalKeyboardKey.home): () =>
+                  _move(-_actions.length),
+              const SingleActivator(LogicalKeyboardKey.end): () =>
+                  _move(_actions.length),
               const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
                   _move(1),
               const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
@@ -368,7 +384,7 @@ class _AppCommandPanelState<T> extends State<_AppCommandPanel<T>> {
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: TextButton(
         focusNode: _actions[index],
-        autofocus: index == 0,
+        autofocus: index == (_initialFocus < 0 ? 0 : _initialFocus),
         onPressed: () => Navigator.of(context).pop<T>(action.value),
         style: TextButton.styleFrom(
           alignment: Alignment.centerLeft,
@@ -387,13 +403,34 @@ class _AppCommandPanelState<T> extends State<_AppCommandPanel<T>> {
         ),
         child: Row(
           children: [
-            Icon(action.icon, size: 15, color: iconColor),
+            Icon(
+              action.selected ? Icons.check_rounded : action.icon,
+              size: 15,
+              color: iconColor,
+            ),
             const SizedBox(width: 8),
             Expanded(
-              child: Text(
-                action.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      action.label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (action.detail case final detail?)
+                      Text(
+                        detail,
+                        style: TextStyle(
+                          color: chrome.muted,
+                          fontSize: AppType.caption,
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ],

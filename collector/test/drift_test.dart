@@ -38,6 +38,80 @@ void main() {
       expect(detectQuotaDrift(fresh, prev), contains('reset moved earlier'));
     });
 
+    test('an Antigravity binding pool switch is not a moved reset', () {
+      // Weekly was the open Claude pool; the restored spent Gemini pool now
+      // binds with an earlier reset.
+      ProviderQuota agy(List<QuotaWindow> windows, List<ModelQuota> rows) =>
+          ProviderQuota(
+            provider: antigravityProviderId,
+            displayName: 'Antigravity',
+            account: 'a',
+            asOf: 0,
+            windows: windows,
+            modelQuotas: rows,
+          );
+      const claude5h = ModelQuota(
+        model: 'Claude and GPT models',
+        usedPercent: 47,
+        resetsAt: 500,
+        windowLabel: '5h',
+      );
+      final prev = agy([
+        win('5h', 47, 500),
+        win('weekly', 23, 9000)
+      ], const [
+        claude5h,
+      ]);
+      final fresh = agy([
+        win('5h', 47, 500),
+        win('weekly', 100, 4000)
+      ], const [
+        claude5h,
+        ModelQuota(
+          model: 'Gemini Models',
+          usedPercent: 100,
+          resetsAt: 4000,
+          windowLabel: 'weekly',
+        ),
+      ]);
+      expect(detectQuotaDrift(fresh, prev), isNull);
+
+      // Without a named pool behind the earlier reset it is still drift, and
+      // the same pool moving its own reset earlier is still drift.
+      final unnamed = agy([
+        win('5h', 47, 500),
+        win('weekly', 100, 4000)
+      ], const [
+        claude5h,
+      ]);
+      expect(detectQuotaDrift(unnamed, prev), contains('reset moved earlier'));
+      expect(
+        detectQuotaDrift(
+          agy([
+            win('5h', 48, 4000)
+          ], const [
+            ModelQuota(
+              model: 'Claude and GPT models',
+              usedPercent: 48,
+              resetsAt: 4000,
+              windowLabel: '5h',
+            ),
+          ]),
+          agy([
+            win('5h', 47, 9000)
+          ], const [
+            ModelQuota(
+              model: 'Claude and GPT models',
+              usedPercent: 47,
+              resetsAt: 9000,
+              windowLabel: '5h',
+            ),
+          ]),
+        ),
+        contains('reset moved earlier'),
+      );
+    });
+
     test('usage falling with no reset is flagged for a normal provider', () {
       final prev = snap(codexProviderId, [win('5h', 60, 1000)]);
       final fresh = snap(codexProviderId, [win('5h', 10, 1000)]);

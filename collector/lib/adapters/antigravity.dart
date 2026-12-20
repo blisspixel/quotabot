@@ -812,6 +812,42 @@ class AntigravityAdapter {
         );
       }
       var quotaSource = null as String?;
+      var omittedPoolNote = null as String?;
+      // The live summary drops a named pool once it is spent; the model table
+      // still lists that pool's models at zero. Prefer first-party
+      // `agy usage --json`, which keeps the spent group, and otherwise add the
+      // pool back from the model table so its reset stays visible.
+      final withOmittedPool =
+          antigravitySummaryWithOmittedPool(summary, models, asOf);
+      if (withOmittedPool != null) {
+        Map<String, dynamic>? agySummary;
+        List<QuotaWindow>? agyWindows;
+        if (allowDefaultGrant || source.useCliToken) {
+          agySummary = await _agyUsageSummary();
+          agyWindows = antigravityQuotaSummaryWindows(agySummary, now: asOf);
+        }
+        // A partial CLI response must not displace either live pool.
+        final expected = antigravityQuotaSummaryModelQuotas(withOmittedPool);
+        final reported = antigravityQuotaSummaryModelQuotas(agySummary);
+        if (agySummary != null &&
+            agyWindows != null &&
+            agyWindows.isNotEmpty &&
+            expected.every((pool) => reported.any((row) =>
+                row.model.toLowerCase() == pool.model.toLowerCase() &&
+                (pool.usedPercent != 100 ||
+                    (row.usedPercent == 100 &&
+                        row.resetsAt == pool.resetsAt))))) {
+          effectiveSummary = agySummary;
+          effectiveSummaryWindows = agyWindows;
+          quotaSource = 'agy_usage_cli';
+        } else {
+          effectiveSummary = withOmittedPool;
+          effectiveSummaryWindows =
+              antigravityQuotaSummaryWindows(withOmittedPool, now: asOf);
+          omittedPoolNote = '${expected.last.model} is spent per the model '
+              'table; the quota summary omitted it';
+        }
+      }
       // When the Cloud Code summary returned no active metered windows (for
       // example, untouched buckets that omit resetTime or a free-tier grant
       // that omits the Gemini pool), consult the first-party zero-token
@@ -838,12 +874,13 @@ class AntigravityAdapter {
       // Authoritative live quota from the Cloud Code endpoint. The local
       // userStatus cache is this-machine state, so it is only used by the
       // offline path and must not override a successful live read.
-      var liveModelQuotas = quotaSource == 'agy_usage_cli'
-          ? antigravityQuotaSummaryModelQuotas(effectiveSummary)
-          : antigravityModelQuotasFromLive(
-              models,
-              windows: windows,
-            );
+      var liveModelQuotas =
+          quotaSource == 'agy_usage_cli' || withOmittedPool != null
+              ? antigravityQuotaSummaryModelQuotas(effectiveSummary)
+              : antigravityModelQuotasFromLive(
+                  models,
+                  windows: windows,
+                );
       if (liveModelQuotas.isEmpty) {
         liveModelQuotas = antigravityQuotaSummaryModelQuotas(effectiveSummary);
       }
@@ -869,6 +906,7 @@ class AntigravityAdapter {
         status: source.localModel,
         details: [
           if (source.localNote != null) source.localNote!,
+          if (omittedPoolNote != null) omittedPoolNote,
         ],
         windows: cardWindows,
         modelQuotas: liveModelQuotas,

@@ -44,7 +44,7 @@ import 'package:quotabot_collector/webhook.dart';
 /// Live reads may contact provider metadata endpoints and refresh bounded local
 /// state.
 
-const _version = '0.11.27';
+const _version = '0.11.28';
 
 /// Documented, stable CLI exit codes a shell or agent can branch on:
 /// 0 success; 64 usage error (bad arguments or an unknown provider); 65 a
@@ -4548,7 +4548,8 @@ void _printDoctor(
     final crowded = crowdedModelUsageGlance(q, now);
     if (poolSplit.isNotEmpty) {
       _humanLine(
-        '  $indent ${_stateColumn('pools')} ${disagreementPoolSummary(poolSplit)}',
+        '  $indent ${_stateColumn('pools')} '
+        '${disagreementPoolSummary(poolSplit, spentReset: (reset) => spentResetPhrase(reset, now))}',
       );
     } else if (crowded != null) {
       _humanLine('  $indent ${_stateColumn('pools')} $crowded');

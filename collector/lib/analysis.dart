@@ -70,7 +70,7 @@ List<ModelQuota> doctorVisibleModelQuotas(
 /// The account card keeps the tightest shared window. Two to eight current
 /// model rows with different remaining percents are the grouped summary, not
 /// an exhaustive model table, so glance surfaces may name them. A longer list
-/// stays off the glance.
+/// stays off the glance. Spent pools also differ when their resets differ.
 List<ModelQuota> disagreementModelQuotas(ProviderQuota quota, int now) {
   if (quota.provider != antigravityProviderId || quota.windows.isEmpty) {
     return const [];
@@ -90,7 +90,10 @@ List<ModelQuota> disagreementModelQuotas(ProviderQuota quota, int now) {
     if (remaining < lowest) lowest = remaining;
     if (remaining > highest) highest = remaining;
   }
-  if (highest - lowest < 1) return const [];
+  final distinctSpentResets = highest <= kSpentHeadroomFloor &&
+      rows.every((row) => row.windowLabel != null && row.resetsAt != null) &&
+      rows.any((row) => row.resetsAt != rows.first.resetsAt);
+  if (highest - lowest < 1 && !distinctSpentResets) return const [];
   rows.sort((a, b) {
     final byRemaining = a.remainingPercent!.compareTo(b.remainingPercent!);
     if (byRemaining != 0) return byRemaining;
@@ -153,10 +156,18 @@ String _disagreementPoolName(ModelQuota row) {
 }
 
 /// One glance line for [disagreementModelQuotas].
-String disagreementPoolSummary(List<ModelQuota> rows) => rows.map((row) {
+String disagreementPoolSummary(List<ModelQuota> rows,
+        {String Function(int)? spentReset}) =>
+    rows.map((row) {
       final remaining = row.remainingPercent!;
       final name = _disagreementPoolName(row);
-      if (remaining <= kSpentHeadroomFloor) return '$name: spent';
+      if (remaining <= kSpentHeadroomFloor) {
+        final reset = row.resetsAt;
+        if (reset != null && spentReset != null) {
+          return '$name: spent (${spentReset(reset)})';
+        }
+        return '$name: spent';
+      }
       return '$name: ${remaining.round()}% left';
     }).join('; ');
 

@@ -720,11 +720,21 @@ void main() {
     await tester.pumpAndSettle();
 
     const message =
-        'All providers in Default are hidden. Open Settings > Providers to show one.';
+        'All providers in Default are hidden. Open Settings > Cards to show one.';
     expect(find.text(message), findsOneWidget);
     expect(find.bySemanticsLabel(message), findsOneWidget);
     expect(find.textContaining('No providers in'), findsNothing);
     expect(find.text('Open Settings'), findsOneWidget);
+    await tester.tap(find.text('Open Settings'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('0 of 1 cards visible'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('settings-show-all')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1 of 1 cards visible'), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-show-all')), findsNothing);
+    await tester.tap(find.byMaterialTooltip('Close settings'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ProviderTile), findsOneWidget);
   });
 
   testWidgets('desktop routing applies model capability budget gates', (
@@ -3882,6 +3892,14 @@ void main() {
       expect(find.text('Set up Codex'), findsOneWidget);
       expect(find.text('Hide Codex'), findsOneWidget);
 
+      await tester.tap(find.text('Refresh and alert settings'));
+      await tester.pumpAndSettle();
+      expect(find.text('Refresh cadence'), findsOneWidget);
+      expect(find.text('Alert delivery'), findsOneWidget);
+      await tester.tap(find.byMaterialTooltip('Close settings'));
+      await tester.pumpAndSettle();
+      await tester.longPress(find.byType(ProviderTile).first);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Add Codex account'));
       await tester.pumpAndSettle();
       expect(connectedProviders, ['codex']);

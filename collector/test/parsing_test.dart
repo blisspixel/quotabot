@@ -2908,6 +2908,171 @@ void main() {
       expect(w.single.resetsAt, reset);
     });
 
+    test('a reset with an omitted fraction is a spent proto3 zero', () {
+      // Live fetchAvailableModels drops `remainingFraction: 0`. A spent Gemini
+      // pool then lists only its reset; it must not reject the whole table.
+      final spentReset = now + 2 * 86400;
+      final response = {
+        'models': {
+          'gemini-3-flash': {
+            'quotaInfo': {'resetTime': spentReset},
+          },
+          'claude-opus-5-5-medium': {
+            'quotaInfo': {'remainingFraction': 1, 'resetTime': now + 3600},
+          },
+          'tab_flash_lite_preview': {
+            'quotaInfo': {'remainingFraction': 1},
+          },
+        },
+      };
+      final rows = antigravityModelQuotasFromLive(response);
+      expect(rows.map((row) => row.model),
+          ['gemini-3-flash', 'claude-opus-5-5-medium']);
+      expect(rows.first.usedPercent, 100);
+      expect(rows.first.resetsAt, spentReset);
+    });
+
+    test('a spent pool omitted from the summary is restored from the table',
+        () {
+      // Real shape: the summary keeps only the open Claude and GPT group once
+      // the Gemini weekly bucket is spent.
+      final geminiReset = now + 2 * 86400;
+      final summary = {
+        'groups': [
+          {
+            'displayName': 'Claude and GPT models',
+            'buckets': [
+              {
+                'bucketId': '3p-weekly',
+                'window': 'weekly',
+                'remainingFraction': 0.77,
+                'resetTime': now + 6 * 86400,
+              },
+              {
+                'bucketId': '3p-5h',
+                'window': '5h',
+                'remainingFraction': 0.53,
+                'resetTime': now + 4 * 3600,
+              },
+            ],
+          },
+        ],
+      };
+      final models = {
+        'models': {
+          'gemini-3-flash': {
+            'quotaInfo': {'resetTime': geminiReset},
+          },
+          'gemini-3.1-flash-lite': {
+            'quotaInfo': {'resetTime': geminiReset},
+          },
+          'claude-opus-5-5-medium': {
+            'quotaInfo': {'remainingFraction': 1, 'resetTime': now + 3600},
+          },
+        },
+      };
+      final restored = antigravitySummaryWithOmittedPool(summary, models, now);
+      expect(restored, isNotNull);
+      final windows = antigravityQuotaSummaryWindows(restored, now: now)!;
+      expect(windows.map((w) => w.label), ['5h', 'weekly']);
+      expect(windows.last.usedPercent, closeTo(100, 0.01));
+      expect(windows.last.resetsAt, geminiReset);
+      final pools = antigravityQuotaSummaryModelQuotas(restored);
+      expect(pools.map((p) => '${p.model} ${p.windowLabel}'), [
+        'Claude and GPT models 5h',
+        'Gemini Models weekly',
+      ]);
+      expect(pools.last.usedPercent, closeTo(100, 0.01));
+
+      // Nothing to restore when the summary already reports a spent bucket,
+      // when no model row is spent, or when the spent row is past the horizon.
+      final spentSummary = {
+        'groups': [
+          ...summary['groups']!,
+          {
+            'displayName': 'Gemini Models',
+            'buckets': [
+              {
+                'bucketId': 'gemini-weekly',
+                'window': 'weekly',
+                'remainingFraction': 0,
+                'resetTime': geminiReset,
+              },
+            ],
+          },
+        ],
+      };
+      expect(
+        antigravitySummaryWithOmittedPool(spentSummary, models, now),
+        isNull,
+      );
+      expect(
+        antigravitySummaryWithOmittedPool(
+          summary,
+          {
+            'models': {
+              'claude-opus-5-5-medium': {
+                'quotaInfo': {'remainingFraction': 1, 'resetTime': now + 3600},
+              },
+            },
+          },
+          now,
+        ),
+        isNull,
+      );
+      expect(
+        antigravitySummaryWithOmittedPool(
+          summary,
+          {
+            'models': {
+              'gemini-3-flash': {
+                'quotaInfo': {'resetTime': now + 30 * 86400},
+              },
+            },
+          },
+          now,
+        ),
+        isNull,
+      );
+      expect(antigravitySummaryWithOmittedPool(const {}, models, now), isNull);
+
+      // A spent non-Gemini row is named generically, and a near reset is 5h.
+      final other = antigravitySummaryWithOmittedPool(
+        summary,
+        {
+          'models': {
+            'mystery-model': {
+              'quotaInfo': {'resetTime': now + 3600},
+            },
+          },
+        },
+        now,
+      )!;
+      final added = (other['groups'] as List).last as Map;
+      expect(added['displayName'], 'Other models');
+      expect(((added['buckets'] as List).single as Map)['window'], '5h');
+    });
+
+    test('a summary bucket with a reset and omitted fraction is spent', () {
+      final reset = now + 2 * 86400;
+      final windows = antigravityQuotaSummaryWindows({
+        'groups': [
+          {
+            'displayName': 'Gemini Models',
+            'buckets': [
+              {
+                'bucketId': 'gemini-weekly',
+                'window': 'weekly',
+                'resetTime': reset
+              },
+            ],
+          },
+        ],
+      }, now: now)!;
+      expect(windows.single.usedPercent, closeTo(100, 0.01));
+      expect(windows.single.resetsAt, reset);
+    });
+
     test('a non-boolean isExhausted flag rejects the live table', () {
       final reset = now + 3600;
       expect(
