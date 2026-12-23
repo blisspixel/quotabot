@@ -199,6 +199,64 @@ void main() {
     expect(failed.error, 'Codex usage read coordination unavailable');
     expect(requests, 1);
   });
+
+  test('shares fresh live captures within interval and invalidates past reset',
+      () async {
+    var resetAt = nowEpoch() + 6;
+    final sharingGate = ProviderReadGate(
+      directory: Directory('${temp.path}/gates-shared'),
+      clock: nowEpoch,
+      jitter: (_) => 0,
+      hardenDirectory: (_) {},
+      hardenFile: (_) {},
+      minimumLiveInterval: const Duration(minutes: 5),
+    );
+    var requests = 0;
+    final client = _MetadataClient((_) async {
+      requests++;
+      return http.Response(
+        jsonEncode({
+          'plan_type': 'pro',
+          'rate_limit': {
+            'allowed': true,
+            'limit_reached': false,
+            'primary_window': {
+              'used_percent': 25,
+              'limit_window_seconds': 18000,
+              'reset_at': resetAt,
+            },
+          },
+        }),
+        200,
+      );
+    });
+    CodexAdapter makeAdapter() => CodexAdapter(
+          authFile: auth,
+          client: client,
+          readGate: sharingGate,
+          grantCredential: () async => null,
+        );
+
+    final first = await makeAdapter().collect();
+    expect(first.ok, isTrue);
+    expect(requests, 1);
+
+    final shared = await makeAdapter().collect();
+    expect(shared.ok, isTrue);
+    expect(shared.toJson()['shared_from_capture_at'], first.asOf);
+    expect(requests, 1);
+
+    // Passing the window reset must invalidate shared reuse even inside the
+    // 5-minute reuse interval.
+    while (nowEpoch() < resetAt + 1) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    resetAt = nowEpoch() + 18000;
+    final afterReset = await makeAdapter().collect();
+    expect(afterReset.ok, isTrue);
+    expect(afterReset.toJson().containsKey('shared_from_capture_at'), isFalse);
+    expect(requests, 2);
+  });
 }
 
 String _usage(int now, {bool allowed = true}) => jsonEncode({

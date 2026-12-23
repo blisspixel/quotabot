@@ -362,8 +362,9 @@ rejects `--json`.
 | `status` (or `doctor`) | Every provider, its windows, and resets (the default). Doctor also shows a Claude session projection when one is stored. |
 | `claude-status` | Project a Claude Code status-line payload from stdin into a local file. `--show` prints the stored file. |
 | `update` | Check or install the newest checksum-verified release for the selected channel. |
-| `top`                  | Live dashboard that redraws in place (q quit, r now, s sort, m models). |
-| `watch`                | Stream threshold and projected-waste alerts (`--once`, `--json`, `--webhook`). |
+| `top`                  | Live dashboard that redraws in place (q quit, r now, s sort, m models, c copy/compare). |
+| `watch`                | Stream threshold, projected-waste, and opt-in restore alerts (`--once`, `--json`, `--on-restore`, `--webhook`). |
+| `wait <provider>`      | Block on adaptive cooldown-aware cadence until confirmed capacity restores (`0`/`64`/`69`). |
 | `models`               | Catalogued models ordered by routability, with explicit availability and caps. |
 | `calibration`          | Forecast reliability from recorded history.          |
 | `manual`               | List, set, or remove self-reported quota entries (`--plan` optional). |
@@ -742,6 +743,11 @@ low-quota alert the first time a provider's binding window crosses into red
 (spent or nearly so), naming where to route next. It is edge-triggered: it fires
 once per crossing and re-arms only after the window recovers, so a steady spent
 window never spams. Alerts carry quota metadata only, never prompts or content.
+Add `--on-restore` to also emit a `capacity_restored` alert (once per reset
+boundary) when fresh, trusted, authoritative live evidence confirms headroom has
+recovered to at least 10 percent free after a depleted observation. Stale,
+drifted, early-reset-pending, missing-window, or non-authoritative readings
+hold state unchanged without firing falsely.
 Add `--waste-threshold=N` to also alert when the recent burn pace projects that
 at least N percent of a paid window will expire unused at reset.
 Human alert lines include the same compact provenance tags as `doctor`: live
@@ -765,10 +771,20 @@ edge when collection succeeds again. JSON standard output remains reserved for
 quotabot watch                                   # print alerts, adaptive cadence
 quotabot watch --once                            # a single pass (cron-friendly)
 quotabot watch --json                            # one quotabot.alert.v1 per line
+quotabot watch --on-restore                      # also emit confirmed capacity_restored alerts
 quotabot watch --interval=120                    # pin the poll rate (seconds)
 quotabot watch --waste-threshold=35              # use paid quota before it expires
 quotabot watch --webhook http://127.0.0.1:9000/quota   # POST each alert
+quotabot wait claude --min-free=15 --deadline=2h --json
 ```
+
+`quotabot wait <provider>` blocks on the same adaptive cooldown-aware cadence
+until fresh authoritative live evidence confirms capacity at or above
+`--min-free` (default `10`, exit `0`), or until `--deadline` (default `30m`, up
+to `7d`) expires or the source cannot confirm live recovery (exit `69`). Pass
+`--account=EXACT` when a provider has multiple accounts. With `--json`, `wait`
+prints a `quotabot.wait.v1` object including `alternative_route` when waiting
+did not restore capacity.
 
 The `--webhook` URL must be loopback unless you add `--allow-external`, so an
 alert can never reach an external service (Slack, Discord, a remote box) by

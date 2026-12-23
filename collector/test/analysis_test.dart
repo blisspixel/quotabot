@@ -2769,4 +2769,107 @@ void main() {
       );
     });
   });
+
+  group('isCapacityRestored', () {
+    test('requires trusted post-reset authoritative headroom at or above floor',
+        () {
+      final healthy = _q(
+        'claude',
+        [
+          QuotaWindow(label: '5h', usedPercent: 40, resetsAt: _now + 3600),
+          QuotaWindow(label: 'weekly', usedPercent: 20, resetsAt: _now + 86400),
+        ],
+        sourceClass: ProviderSourceClass.authoritativeLive,
+      );
+      expect(isCapacityRestored(healthy, _now), isTrue);
+      expect(
+        bindingWindow(
+          _q('claude', [
+            QuotaWindow(label: '5h', usedPercent: 0, resetsAt: _now + 3600),
+          ]),
+          _now,
+        )?.label,
+        '5h',
+      );
+      expect(
+        isCapacityRestored(healthy, _now, minFreePercent: 70),
+        isFalse,
+      );
+
+      expect(
+        isCapacityRestored(
+          healthy.asStale('old'),
+          _now,
+        ),
+        isFalse,
+      );
+      expect(
+        isCapacityRestored(
+          ProviderQuota(
+            provider: 'codex',
+            displayName: 'Codex',
+            account: 'default',
+            asOf: _now,
+            pendingConfirmationReason: '5h early reset pending confirmation',
+            pendingConfirmationObservedAt: _now,
+            windows: [
+              QuotaWindow(label: '5h', usedPercent: 0, resetsAt: _now + 18000),
+            ],
+          ),
+          _now,
+        ),
+        isFalse,
+      );
+      expect(
+        isCapacityRestored(
+          ProviderQuota(
+            provider: 'claude',
+            displayName: 'Claude',
+            account: 'default',
+            asOf: _now,
+            driftReason: 'early_drop',
+            windows: [
+              QuotaWindow(label: '5h', usedPercent: 10, resetsAt: _now + 3600),
+            ],
+          ),
+          _now,
+        ),
+        isFalse,
+      );
+      expect(
+        isCapacityRestored(
+          ProviderQuota(
+            provider: 'cursor',
+            displayName: 'Cursor',
+            account: 'default',
+            asOf: _now,
+            source: 'local',
+            perMachine: true,
+            sourceClass: ProviderSourceClass.passiveLocalEvidence,
+            windows: [
+              QuotaWindow(
+                  label: 'monthly', usedPercent: 10, resetsAt: _now + 3600),
+            ],
+          ),
+          _now,
+        ),
+        isFalse,
+      );
+      expect(
+        isCapacityRestored(
+          ProviderQuota(
+            provider: 'claude',
+            displayName: 'Claude',
+            account: 'default',
+            asOf: _now - 600,
+            windows: [
+              QuotaWindow(label: '5h', usedPercent: 10, resetsAt: _now - 60),
+            ],
+          ),
+          _now,
+        ),
+        isFalse,
+      );
+    });
+  });
 }

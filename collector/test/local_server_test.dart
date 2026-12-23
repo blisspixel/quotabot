@@ -2438,4 +2438,71 @@ void main() {
       await server.close(force: true);
     }
   });
+
+  test('POST /outcomes/report validates auth, allowlist, and penalizes routes',
+      () async {
+    final temp = Directory.systemTemp.createTempSync('quotabot_http_outcomes_');
+    setQuotabotDirOverrideForTesting(temp);
+    final server = await startLocalQuotabotServer(
+      port: 0,
+      snapshotProvider: () async => [
+        _q('claude', 10),
+        _q('codex', 30),
+      ],
+      mutationToken: _mutationToken,
+      now: () => _now,
+    );
+    final base = 'http://127.0.0.1:${server.port}';
+    try {
+      final unauth = await _requestJson(
+        Uri.parse('$base/outcomes/report'),
+        method: 'POST',
+        headers: const {'Content-Type': 'application/json'},
+        jsonBody: {'provider': 'claude', 'outcome': 'rate_limit'},
+      );
+      expect(unauth.status, HttpStatus.unauthorized);
+
+      final badField = await _requestJson(
+        Uri.parse('$base/outcomes/report'),
+        method: 'POST',
+        headers: const {
+          HttpHeaders.authorizationHeader: 'Bearer $_mutationToken',
+          'Content-Type': 'application/json',
+        },
+        jsonBody: {
+          'provider': 'claude',
+          'outcome': 'rate_limit',
+          'error_details': 'secret prompt context',
+        },
+      );
+      expect(badField.status, HttpStatus.badRequest);
+
+      final ok = await _requestJson(
+        Uri.parse('$base/outcomes/report'),
+        method: 'POST',
+        headers: const {
+          HttpHeaders.authorizationHeader: 'Bearer $_mutationToken',
+          'Content-Type': 'application/json',
+        },
+        jsonBody: {
+          'provider': 'claude',
+          'outcome': 'rate_limit',
+          'http_status': 429,
+          'harness': 'claude_code',
+        },
+      );
+      expect(ok.status, HttpStatus.ok);
+      expect(ok.body['schema'], 'quotabot.harness_outcome_report.v1');
+      expect(ok.body['recorded'], isTrue);
+      expect(ok.body['pipe_health'], 'throttled');
+
+      final suggest = await _requestJson(Uri.parse('$base/suggest'));
+      expect(suggest.status, HttpStatus.ok);
+      expect((suggest.body['recommended'] as Map?)?['provider'], 'codex');
+    } finally {
+      await server.close(force: true);
+      setQuotabotDirOverrideForTesting(null);
+      if (temp.existsSync()) temp.deleteSync(recursive: true);
+    }
+  });
 }

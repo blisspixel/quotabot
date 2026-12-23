@@ -206,6 +206,8 @@ class ProviderReadGate {
   final GuardFileHardener _hardenFile;
   final Duration acquisitionTimeout;
   final Duration minimumLiveInterval;
+  final Duration staleLockAge;
+  static const _maxPruneScan = 64;
 
   ProviderReadGate({
     Directory? directory,
@@ -215,6 +217,7 @@ class ProviderReadGate {
     GuardFileHardener? hardenFile,
     this.acquisitionTimeout = const Duration(milliseconds: 100),
     this.minimumLiveInterval = Duration.zero,
+    this.staleLockAge = const Duration(hours: 24),
   })  : _directory = directory,
         _clock = clock ?? nowEpoch,
         _jitter = jitter ?? Random.secure().nextInt,
@@ -247,6 +250,7 @@ class ProviderReadGate {
       ));
       stateFile = File('${dir.path}/$digest.json');
       final lock = File('${stateFile.path}.lock');
+      _pruneStaleLocks(dir, skipLockPath: lock.path);
       _prepareLock(lock);
       guard = await acquireInterprocessFileGuard(
         lock,
@@ -476,6 +480,44 @@ class ProviderReadGate {
     _requireDirectory(dir.path);
     _hardenDirectory(dir);
     return dir;
+  }
+
+  /// Bounded sweep of orphaned `*.json.lock` markers so old lock stubs do not
+  /// accumulate across rotated credentials. Skips any lock still paired with a
+  /// state, shared-capture, or claim sibling, and ignores active OS locks.
+  void _pruneStaleLocks(Directory dir, {required String skipLockPath}) {
+    try {
+      final nowUtc =
+          DateTime.fromMillisecondsSinceEpoch(_now() * 1000, isUtc: true);
+      var examined = 0;
+      var entriesScanned = 0;
+      for (final entry in dir.listSync(followLinks: false)) {
+        if (++entriesScanned > _maxPruneScan * 4) break;
+        final path = entry.path;
+        if (!path.endsWith('.json.lock') || path == skipLockPath) continue;
+        if (++examined > _maxPruneScan) break;
+        if (FileSystemEntity.typeSync(path, followLinks: false) !=
+            FileSystemEntityType.file) {
+          continue;
+        }
+        final statePath = path.substring(0, path.length - '.lock'.length);
+        if (FileSystemEntity.typeSync(statePath, followLinks: false) !=
+                FileSystemEntityType.notFound ||
+            FileSystemEntity.typeSync('$statePath.shared',
+                    followLinks: false) !=
+                FileSystemEntityType.notFound ||
+            FileSystemEntity.typeSync('$path.claim', followLinks: false) !=
+                FileSystemEntityType.notFound) {
+          continue;
+        }
+        final modifiedUtc = File(path).statSync().modified.toUtc();
+        if (nowUtc.difference(modifiedUtc) < staleLockAge) continue;
+        File(path).deleteSync();
+      }
+    } catch (_) {
+      // Pruning is best-effort housekeeping; active handles or concurrent deletes
+      // never interfere with acquiring the current guard.
+    }
   }
 
   void _prepareLock(File lock) {

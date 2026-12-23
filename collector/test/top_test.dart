@@ -61,6 +61,7 @@ List<String> _frame(
   bool color = false,
   String? selected,
   bool inspectModels = false,
+  bool compareModels = false,
 }) {
   final suggestion = suggestRoute(providers, _now);
   return renderTopFrame(
@@ -72,6 +73,7 @@ List<String> _frame(
     clock: '12:00:00',
     selected: selected,
     inspectModels: inspectModels,
+    compareModels: compareModels,
   );
 }
 
@@ -1936,5 +1938,160 @@ void main() {
     final banner = lines.map(_plain).join('\n');
     expect(banner, contains('NEEDS ATTENTION'));
     expect(banner, isNot(contains('CACHED')));
+  });
+
+  group('local model compare in top', () {
+    final threeModelsQuota = _q(
+      'ollama',
+      const [],
+      kind: ProviderQuotaKind.local,
+      active: true,
+      models: const [
+        ModelInfo(
+          id: 'cold-alpha',
+          local: true,
+          loaded: false,
+          contextTokens: 8192,
+          quant: 'Q4_K_M',
+          sizeBytes: 4 * 1024 * 1024 * 1024,
+        ),
+        ModelInfo(
+          id: 'loaded-beta',
+          local: true,
+          loaded: true,
+          tools: true,
+          vision: true,
+          contextTokens: 32768,
+          quant: 'Q5_K_M',
+          sizeBytes: 8 * 1024 * 1024 * 1024,
+          vramBytes: 6 * 1024 * 1024 * 1024,
+        ),
+        ModelInfo(
+          id: 'cold-gamma',
+          local: true,
+          loaded: false,
+          reasoning: 'reasoning',
+          contextTokens: 16384,
+        ),
+        ModelInfo(
+          id: 'cold-zeta-excluded-by-cap',
+          local: true,
+          loaded: false,
+        ),
+      ],
+    );
+
+    test('compares top 3 loaded-first models side by side at width 120', () {
+      final lines = _frame(
+        [threeModelsQuota],
+        width: 120,
+        selected: 'ollama',
+        inspectModels: true,
+        compareModels: true,
+      );
+      final plain = lines.map(_plain).toList();
+      for (final line in plain) {
+        expect(line.length, 120);
+      }
+      final body = plain.join('\n');
+      expect(body, contains('MODELS COMPARE 4'));
+      expect(body, contains('Comparing 3 of 4'));
+      expect(body, contains('loaded-beta'));
+      expect(body, contains('cold-alpha'));
+      expect(body, contains('cold-gamma'));
+      expect(body, isNot(contains('cold-zeta-excluded-by-cap')));
+      expect(body, contains('Model'));
+      expect(body, contains('State'));
+      expect(body, contains('Context'));
+      expect(body, contains('Size'));
+      expect(body, contains('Caps'));
+      expect(body, contains('Status'));
+      expect(body, contains('tools vision'));
+      expect(plain.last, contains('c compare:on'));
+    });
+
+    test('caps comparison to 2 models at width 92', () {
+      final lines = _frame(
+        [threeModelsQuota],
+        width: 92,
+        selected: 'ollama',
+        inspectModels: true,
+        compareModels: true,
+      );
+      final plain = lines.map(_plain).toList();
+      for (final line in plain) {
+        expect(line.length, 92);
+      }
+      final body = plain.join('\n');
+      expect(body, contains('Comparing 2 of 4'));
+      expect(body, contains('loaded-beta'));
+      expect(body, contains('cold-alpha'));
+      expect(body, isNot(contains('cold-gamma')));
+    });
+
+    test('falls back to stacked layout below width 88', () {
+      final lines = _frame(
+        [threeModelsQuota],
+        width: 72,
+        selected: 'ollama',
+        inspectModels: true,
+        compareModels: true,
+      );
+      final plain = lines.map(_plain).toList();
+      for (final line in plain) {
+        expect(line.length, 72);
+      }
+      final body = plain.join('\n');
+      expect(body, contains('MODELS COMPARE 4'));
+      expect(body, contains('loaded-beta  loaded'));
+      expect(body, contains('caps:tools vision'));
+      expect(body, contains('cold-alpha  cold'));
+    });
+
+    test('falls back to standard inventory when fewer than 2 models exist', () {
+      final singleModelQuota = _q(
+        'ollama',
+        const [],
+        kind: ProviderQuotaKind.local,
+        active: true,
+        models: const [
+          ModelInfo(id: 'only-one', local: true, loaded: true),
+        ],
+      );
+      final plain = _frame(
+        [singleModelQuota],
+        width: 100,
+        selected: 'ollama',
+        inspectModels: true,
+        compareModels: true,
+      ).map(_plain).join('\n');
+      expect(plain, contains('MODELS 1'));
+      expect(plain, contains('compare needs at least 2 models'));
+      expect(plain, contains('only-one'));
+    });
+
+    test('footer switches c hint between compare and copy', () {
+      final inspectLocal = _frame(
+        [threeModelsQuota],
+        width: 120,
+        selected: 'ollama',
+        inspectModels: true,
+      ).map(_plain).last;
+      expect(inspectLocal, contains('c compare'));
+      expect(inspectLocal, isNot(contains('c copy')));
+
+      final inspectCloud = _frame(
+        [
+          _q('claude', [QuotaWindow(label: 'weekly', usedPercent: 10)]),
+          threeModelsQuota,
+        ],
+        width: 120,
+        selected: 'claude',
+        inspectModels: true,
+        compareModels: true,
+      ).map(_plain).last;
+      expect(inspectCloud, contains('c copy'));
+      expect(inspectCloud, isNot(contains('c compare')));
+    });
   });
 }

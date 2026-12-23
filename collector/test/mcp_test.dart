@@ -7,6 +7,7 @@ import 'package:quotabot_collector/bounded_snapshot.dart';
 import 'package:quotabot_collector/expiring_single_flight.dart';
 import 'package:quotabot_collector/identifiers.dart';
 import 'package:quotabot_collector/leases.dart';
+import 'package:quotabot_collector/litellm_metrics.dart';
 import 'package:quotabot_collector/mcp.dart';
 import 'package:quotabot_collector/models.dart';
 import 'package:quotabot_collector/profiles.dart';
@@ -922,6 +923,7 @@ void main() {
           'decide_now',
           'reserve_provider',
           'release_provider',
+          'report_outcome',
           'check_provider_availability',
         ]),
       );
@@ -943,7 +945,7 @@ void main() {
           expect(t.annotations?.readOnlyHint, isFalse, reason: t.name);
           expect(t.annotations?.idempotentHint, isTrue, reason: t.name);
           expect(t.annotations?.openWorldHint, isFalse, reason: t.name);
-        } else if (t.name == 'decide_now') {
+        } else if (t.name == 'decide_now' || t.name == 'report_outcome') {
           expect(t.annotations?.readOnlyHint, isFalse, reason: t.name);
           expect(t.annotations?.idempotentHint, isFalse, reason: t.name);
           expect(t.annotations?.openWorldHint, isFalse, reason: t.name);
@@ -3291,6 +3293,143 @@ void main() {
         expect(r.structuredContent?['available'], isTrue);
       }
       expect(loads, 1);
+    });
+  });
+
+  group('report_outcome MCP tool', () {
+    late Directory temp;
+
+    setUp(() {
+      temp = Directory.systemTemp.createTempSync('quotabot_mcp_outcome_');
+      setQuotabotDirOverrideForTesting(temp);
+    });
+
+    tearDown(() {
+      setQuotabotDirOverrideForTesting(null);
+      if (temp.existsSync()) temp.deleteSync(recursive: true);
+    });
+
+    test(
+        'accepts enum-only Claude Code & Codex recipe inputs and rejects free text',
+        () async {
+      final server = buildQuotabotMcpServer(
+        snapshot: () async => [
+          ProviderQuota(
+            provider: 'claude',
+            displayName: 'Claude',
+            account: 'acct-a',
+            asOf: _now,
+            windows: [
+              QuotaWindow(label: '5h', usedPercent: 10, resetsAt: _now + 3600),
+            ],
+          ),
+          ProviderQuota(
+            provider: 'codex',
+            displayName: 'Codex',
+            account: 'acct-b',
+            asOf: _now,
+            windows: [
+              QuotaWindow(label: '5h', usedPercent: 30, resetsAt: _now + 3600),
+            ],
+          ),
+        ],
+        burnByProvider: (_, __) => const {},
+        leaseStore: const FileRouteLeaseStore(),
+        enableSubscriptionTimers: false,
+        now: () => _now,
+      );
+      final a = _PairedTransport();
+      final b = _PairedTransport();
+      a.peer = b;
+      b.peer = a;
+      final client = McpClient(
+        const Implementation(name: 'outcome-test', version: '1.0'),
+      );
+      await server.connect(b);
+      await client.connect(a);
+      addTearDown(() async {
+        await client.close();
+        await server.close();
+      });
+
+      // Simulate templated Claude Code StopFailure enum-only substitution.
+      const claudeRecipeArgs = <String, dynamic>{
+        'provider': 'claude',
+        'outcome': 'rate_limit',
+        'harness': 'claude_code',
+      };
+      final claudeResult = await client.callTool(
+        const CallToolRequest(
+          name: 'report_outcome',
+          arguments: claudeRecipeArgs,
+        ),
+      );
+      expect(claudeResult.isError, isNot(true));
+      expect(claudeResult.structuredContent?['recorded'], isTrue);
+      expect(
+        claudeResult.structuredContent?['schema'],
+        'quotabot.harness_outcome_report.v1',
+      );
+      expect(
+        claudeResult.structuredContent?['pipe_health'],
+        'throttled',
+      );
+
+      // Simulate templated Codex PostModelRequest enum-only substitution.
+      const codexRecipeArgs = <String, dynamic>{
+        'provider': 'codex',
+        'outcome': 'completed',
+        'harness': 'codex',
+      };
+      final codexResult = await client.callTool(
+        const CallToolRequest(
+          name: 'report_outcome',
+          arguments: codexRecipeArgs,
+        ),
+      );
+      expect(codexResult.isError, isNot(true));
+      expect(codexResult.structuredContent?['recorded'], isTrue);
+      expect(codexResult.structuredContent?['pipe_health'], 'healthy');
+
+      // Ensure unknown free-text fields from un-templated hook payloads fail closed.
+      for (final unsafeArgs in const <Map<String, dynamic>>[
+        {
+          'provider': 'claude',
+          'outcome': 'rate_limit',
+          'error_details': 'raw stack trace',
+        },
+        {
+          'provider': 'claude',
+          'outcome': 'rate_limit',
+          'transcript_path': '/tmp/secret.jsonl',
+        },
+        {
+          'provider': 'codex',
+          'outcome': 'failed',
+          'error': 'model error text',
+        },
+      ]) {
+        final rejected = await client.callTool(
+          CallToolRequest(name: 'report_outcome', arguments: unsafeArgs),
+        );
+        expect(rejected.isError, isTrue);
+      }
+
+      // Semantic validation errors inside the tool handler also return structured errors.
+      final badProvider = await client.callTool(
+        const CallToolRequest(
+          name: 'report_outcome',
+          arguments: {'provider': 'ollama', 'outcome': 'rate_limit'},
+        ),
+      );
+      expect(badProvider.isError, isTrue);
+      expect(badProvider.structuredContent?['recorded'], isFalse);
+
+      // Persisted JSONL records contain zero free-text fields.
+      final persisted = defaultHarnessOutcomesFile().readAsStringSync();
+      expect(persisted, isNot(contains('error_details')));
+      expect(persisted, isNot(contains('transcript_path')));
+      expect(persisted, isNot(contains('model error text')));
     });
   });
 }

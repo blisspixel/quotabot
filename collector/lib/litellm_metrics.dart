@@ -2,11 +2,21 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'file_guard.dart';
+import 'leases.dart';
 import 'models.dart';
+import 'profiles.dart';
+import 'provider_adapters.dart';
+import 'provider_ids.dart';
+import 'schema_contracts.dart';
 import 'util.dart';
 
 const litellmMetricsFileName = 'litellm-metrics.jsonl';
 const routedRequestSummarySchema = 'quotabot.routed_requests.v1';
+const harnessOutcomesFileName = 'harness-outcomes.jsonl';
+const int harnessOutcomesMaxBytes = 1024 * 1024;
+const int harnessOutcomesKeepTailLines = 2000;
+const int _maxHarnessAccountBytes = 128;
 const litellmSpendLocal = 'local';
 const litellmSpendQuotaPlan = 'quota_plan';
 const litellmSpendPaidApi = 'paid_api';
@@ -26,6 +36,176 @@ const litellmDegradedPenaltyPercent = providerPipeDegradedPenaltyPercent;
 /// rather than quotabot's platform-specific config directory.
 File defaultLiteLlmMetricsFile() =>
     File('${home()}/.quotabot/$litellmMetricsFileName');
+
+/// Canonical storage location for content-free harness outcome reports,
+/// rooted inside [quotabotDir] so tests isolate cleanly via
+/// [setQuotabotDirOverrideForTesting].
+File defaultHarnessOutcomesFile() =>
+    File('${quotabotDir('').path}/$harnessOutcomesFileName');
+
+/// Closed outcome enum accepted from external agent harness hooks. Free text
+/// and message payloads are rejected at every boundary.
+enum HarnessOutcomeKind {
+  rateLimit('rate_limit'),
+  serverError('server_error'),
+  billingError('billing_error'),
+  accountOnHold('account_on_hold'),
+  authenticationFailed('authentication_failed'),
+  failed('failed'),
+  error('error'),
+  completed('completed'),
+  cancelled('cancelled');
+
+  final String wireName;
+
+  const HarnessOutcomeKind(this.wireName);
+
+  static HarnessOutcomeKind? fromWire(Object? value) {
+    if (value is! String) return null;
+    final normalized = value.trim().toLowerCase().replaceAll('-', '_');
+    for (final kind in values) {
+      if (kind.wireName == normalized) return kind;
+    }
+    return null;
+  }
+
+  bool get isFailure => this != completed && this != cancelled;
+
+  bool get isThrottle => this == rateLimit;
+}
+
+/// Closed harness source identifier attached to an outcome report.
+enum HarnessSourceKind {
+  claudeCode('claude_code'),
+  codex('codex'),
+  opencode('opencode'),
+  antigravity('antigravity'),
+  other('other');
+
+  final String wireName;
+
+  const HarnessSourceKind(this.wireName);
+
+  static HarnessSourceKind? fromWire(Object? value) {
+    if (value is! String) return null;
+    final normalized = value.trim().toLowerCase().replaceAll('-', '_');
+    for (final kind in values) {
+      if (kind.wireName == normalized) return kind;
+    }
+    return null;
+  }
+}
+
+/// Content-free outcome record appended to `harness-outcomes.jsonl`.
+class HarnessOutcomeRecord {
+  final int at;
+  final String provider;
+  final String? account;
+  final HarnessOutcomeKind outcome;
+  final HarnessSourceKind? harness;
+  final int? httpStatus;
+  final int? retryAfterSeconds;
+
+  const HarnessOutcomeRecord({
+    required this.at,
+    required this.provider,
+    this.account,
+    required this.outcome,
+    this.harness,
+    this.httpStatus,
+    this.retryAfterSeconds,
+  });
+
+  bool get failed => outcome.isFailure || httpStatus == 429;
+
+  bool get throttled => outcome.isThrottle || httpStatus == 429;
+
+  String get pipeHealth {
+    if (throttled) return litellmPipeHealthThrottled;
+    if (failed) return litellmPipeHealthDegraded;
+    return litellmPipeHealthHealthy;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'schema': quotabotHarnessOutcomeV1SchemaId,
+        'source': 'harness',
+        'at': at,
+        'provider': provider,
+        if (account != null) 'account': account,
+        'outcome': outcome.wireName,
+        if (harness != null) 'harness': harness!.wireName,
+        if (httpStatus != null) 'http_status': httpStatus,
+        if (retryAfterSeconds != null) 'retry_after_seconds': retryAfterSeconds,
+      };
+}
+
+/// Aggregate counters for `source: "harness"` in `quotabot.routed_requests.v1`.
+class HarnessOutcomeSummary {
+  final int total;
+  final int completed;
+  final int cancelled;
+  final int throttled;
+  final int degraded;
+  final int? firstAt;
+  final int? lastAt;
+
+  const HarnessOutcomeSummary({
+    required this.total,
+    required this.completed,
+    required this.cancelled,
+    required this.throttled,
+    required this.degraded,
+    required this.firstAt,
+    required this.lastAt,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'source': 'harness',
+        'total': total,
+        'completed': completed,
+        'cancelled': cancelled,
+        'throttled': throttled,
+        'degraded': degraded,
+        if (firstAt != null) 'first_at': firstAt,
+        if (lastAt != null) 'last_at': lastAt,
+      };
+}
+
+/// Bounded response envelope from [recordHarnessOutcome].
+class HarnessOutcomeWriteResult {
+  final bool recorded;
+  final String? reason;
+  final HarnessOutcomeRecord? record;
+  final String pipeHealth;
+  final double routingPenaltyPercent;
+  final int asOf;
+
+  const HarnessOutcomeWriteResult({
+    required this.recorded,
+    this.reason,
+    this.record,
+    required this.pipeHealth,
+    required this.routingPenaltyPercent,
+    required this.asOf,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'schema': quotabotHarnessOutcomeReportV1SchemaId,
+        'as_of': asOf,
+        'recorded': recorded,
+        if (reason != null) 'reason': reason,
+        if (record != null) 'provider': record!.provider,
+        if (record?.account != null) 'account': record!.account,
+        if (record != null) 'outcome': record!.outcome.wireName,
+        if (record?.harness != null) 'harness': record!.harness!.wireName,
+        if (record?.httpStatus != null) 'http_status': record!.httpStatus,
+        if (record?.retryAfterSeconds != null)
+          'retry_after_seconds': record!.retryAfterSeconds,
+        'pipe_health': pipeHealth,
+        'routing_penalty_percent':
+            double.parse(routingPenaltyPercent.toStringAsFixed(1)),
+      };
+}
 
 class LiteLlmRouteMetric {
   final int at;
@@ -115,6 +295,8 @@ class ProviderPipeHealth {
   final int? retryUntil;
   final int? lastProblemAt;
   final int? lastAt;
+  final String? source;
+  final double? flatPenaltyPercent;
 
   const ProviderPipeHealth({
     required this.provider,
@@ -127,6 +309,8 @@ class ProviderPipeHealth {
     required this.retryUntil,
     required this.lastProblemAt,
     required this.lastAt,
+    this.source,
+    this.flatPenaltyPercent,
   });
 
   String get key => liteLlmProviderPipeKey(provider, account);
@@ -141,27 +325,32 @@ class ProviderPipeHealth {
   }
 
   double get routingPenaltyPercent {
-    if (totalRequests <= 0) return 0;
-    final throttleRate = throttledRequests / totalRequests;
-    final degradedRate = degradedRequests / totalRequests;
-    final floor = throttledRequests > 0
-        ? 20.0
-        : degradedRequests > 0 || failedRequests > 0
-            ? 10.0
-            : 0.0;
-    final retryPenalty =
-        providerPipeRetryAfterPenaltyPercent(maxRetryAfterSeconds);
-    final ratePenalty = throttleRate * litellmThrottlePenaltyPercent +
-        degradedRate * litellmDegradedPenaltyPercent;
-    return math
-        .max(floor, ratePenalty + retryPenalty)
-        .clamp(0.0, providerPipeRoutingPenaltyMaxPercent)
-        .toDouble();
+    var sharePenalty = 0.0;
+    if (totalRequests > 0 && failedRequests > 0) {
+      final throttleRate = throttledRequests / totalRequests;
+      final degradedRate = degradedRequests / totalRequests;
+      final floor = throttledRequests > 0
+          ? 20.0
+          : degradedRequests > 0 || failedRequests > 0
+              ? 10.0
+              : 0.0;
+      final retryPenalty =
+          providerPipeRetryAfterPenaltyPercent(maxRetryAfterSeconds);
+      final ratePenalty = throttleRate * litellmThrottlePenaltyPercent +
+          degradedRate * litellmDegradedPenaltyPercent;
+      sharePenalty = math
+          .max(floor, ratePenalty + retryPenalty)
+          .clamp(0.0, providerPipeRoutingPenaltyMaxPercent)
+          .toDouble();
+    }
+    final flat = flatPenaltyPercent ?? 0.0;
+    return math.max(sharePenalty, flat);
   }
 
   Map<String, dynamic> toJson() => {
         'provider': provider,
         if (account != null) 'account': account,
+        if (source != null) 'source': source,
         'total_requests': totalRequests,
         'failed_requests': failedRequests,
         'throttled_requests': throttledRequests,
@@ -197,6 +386,7 @@ class RoutedRequestSummary {
   final int? lastAt;
   final List<RoutedModelCount> topServedModels;
   final List<ProviderPipeHealth> providerPipeHealth;
+  final HarnessOutcomeSummary? harnessOutcomes;
 
   const RoutedRequestSummary({
     required this.totalRequests,
@@ -219,6 +409,7 @@ class RoutedRequestSummary {
     required this.lastAt,
     required this.topServedModels,
     this.providerPipeHealth = const [],
+    this.harnessOutcomes,
   });
 
   int get totalTokens => promptTokens + completionTokens;
@@ -261,6 +452,8 @@ class RoutedRequestSummary {
             topServedModels.map((entry) => entry.toJson()).toList(),
         'provider_pipe_health':
             providerPipeHealth.map((entry) => entry.toJson()).toList(),
+        if (harnessOutcomes != null)
+          'harness_outcomes': harnessOutcomes!.toJson(),
       };
 
   Map<String, double> pipePenaltyByProvider({
@@ -307,6 +500,7 @@ const emptyRoutedRequestSummary = RoutedRequestSummary(
 /// cannot make the desktop widget scan an unbounded metrics log on refresh.
 RoutedRequestSummary loadRoutedRequestSummary({
   File? file,
+  File? harnessOutcomesFile,
   int maxRecords = 5000,
   int maxBytes = 1024 * 1024,
 }) {
@@ -316,7 +510,16 @@ RoutedRequestSummary loadRoutedRequestSummary({
       maxRecords: maxRecords,
       maxBytes: maxBytes,
     );
-    return summarizeRoutedRequests(metrics);
+    final outcomesSource = harnessOutcomesFile ??
+        (file == null ? defaultHarnessOutcomesFile() : null);
+    final outcomes = outcomesSource == null
+        ? const <HarnessOutcomeRecord>[]
+        : loadHarnessOutcomeRecords(
+            file: outcomesSource,
+            maxRecords: maxRecords,
+            maxBytes: maxBytes,
+          );
+    return summarizeRoutedRequests(metrics, harnessOutcomes: outcomes);
   } on FileSystemException {
     return emptyRoutedRequestSummary;
   }
@@ -328,7 +531,10 @@ List<LiteLlmRouteMetric> loadLiteLlmRouteMetrics({
   int maxBytes = 1024 * 1024,
 }) {
   final source = file ?? defaultLiteLlmMetricsFile();
-  if (!source.existsSync()) return const [];
+  if (FileSystemEntity.typeSync(source.path, followLinks: false) !=
+      FileSystemEntityType.file) {
+    return const [];
+  }
   final text = _readTail(source, math.max(1, maxBytes));
   final out = <LiteLlmRouteMetric>[];
   for (final line in text.split(RegExp(r'\r?\n'))) {
@@ -338,6 +544,309 @@ List<LiteLlmRouteMetric> loadLiteLlmRouteMetrics({
     if (out.length > maxRecords) out.removeAt(0);
   }
   return out;
+}
+
+({String? value, String? error}) _validateHarnessAccount(Object? raw) {
+  if (raw == null) return (value: null, error: null);
+  if (raw is! String) return (value: null, error: 'account must be a string');
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty ||
+      utf8.encode(trimmed).length > _maxHarnessAccountBytes ||
+      stripTerminalControl(trimmed) != trimmed ||
+      trimmed.contains('\u0000')) {
+    return (value: null, error: 'account must be 1..128 safe characters');
+  }
+  return (value: trimmed, error: null);
+}
+
+/// Parses one content-free `quotabot.harness_outcome.v1` JSONL line. Rejects
+/// invalid schemas, unknown outcomes, local runtimes, or malformed metadata.
+HarnessOutcomeRecord? parseHarnessOutcomeRecord(String line) {
+  final trimmed = line.trim();
+  if (trimmed.isEmpty) return null;
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(trimmed);
+  } catch (_) {
+    return null;
+  }
+  if (decoded is! Map) return null;
+  if (decoded['schema'] != quotabotHarnessOutcomeV1SchemaId) return null;
+  if (decoded['source'] != 'harness') return null;
+  final at = _nonNegativeInt(decoded['at']);
+  final rawProvider = _string(decoded['provider']);
+  final provider = rawProvider == null
+      ? null
+      : normalizeProviderId(rawProvider) ?? rawProvider.toLowerCase();
+  if (at == null ||
+      at <= 0 ||
+      provider == null ||
+      !kCurrentProviderIds.contains(provider) ||
+      providerAdapterById(provider)?.localRuntime == true) {
+    return null;
+  }
+  final outcome = HarnessOutcomeKind.fromWire(decoded['outcome']);
+  if (outcome == null) return null;
+  final accountCheck = _validateHarnessAccount(decoded['account']);
+  if (accountCheck.error != null) return null;
+  HarnessSourceKind? harness;
+  if (decoded['harness'] != null) {
+    harness = HarnessSourceKind.fromWire(decoded['harness']);
+    if (harness == null) return null;
+  }
+  int? statusCode;
+  if (decoded['http_status'] != null) {
+    statusCode = _statusCode(decoded['http_status']);
+    if (statusCode == null) return null;
+  }
+  int? retryAfter;
+  if (decoded['retry_after_seconds'] != null) {
+    retryAfter = _nonNegativeInt(decoded['retry_after_seconds']);
+    if (retryAfter == null || retryAfter > 86400) return null;
+  }
+  return HarnessOutcomeRecord(
+    at: at,
+    provider: provider,
+    account: accountCheck.value,
+    outcome: outcome,
+    harness: harness,
+    httpStatus: statusCode,
+    retryAfterSeconds: retryAfter,
+  );
+}
+
+List<HarnessOutcomeRecord> loadHarnessOutcomeRecords({
+  File? file,
+  int maxRecords = 5000,
+  int maxBytes = harnessOutcomesMaxBytes,
+}) {
+  final source = file ?? defaultHarnessOutcomesFile();
+  if (FileSystemEntity.typeSync(source.path, followLinks: false) !=
+      FileSystemEntityType.file) {
+    return const [];
+  }
+  final text = _readTail(source, math.max(1, maxBytes));
+  final out = <HarnessOutcomeRecord>[];
+  for (final line in text.split(RegExp(r'\r?\n'))) {
+    final record = parseHarnessOutcomeRecord(line);
+    if (record == null) continue;
+    out.add(record);
+    if (out.length > maxRecords) out.removeAt(0);
+  }
+  return out;
+}
+
+/// Validates and appends one content-free harness outcome record to local
+/// storage, enforcing owner-only file permissions and bounded log rotation.
+HarnessOutcomeWriteResult recordHarnessOutcome({
+  required Object? provider,
+  required Object? outcome,
+  Object? account,
+  Object? leaseId,
+  Object? httpStatus,
+  Object? retryAfterSeconds,
+  Object? harness,
+  RouteLeaseStore leaseStore = const FileRouteLeaseStore(),
+  File? file,
+  int? now,
+}) {
+  final current = now ?? nowEpoch();
+  HarnessOutcomeWriteResult invalid(String reason) => HarnessOutcomeWriteResult(
+        recorded: false,
+        reason: reason,
+        pipeHealth: litellmPipeHealthNoData,
+        routingPenaltyPercent: 0,
+        asOf: current,
+      );
+
+  if (provider is! String || provider.trim().isEmpty) {
+    return invalid('provider is required');
+  }
+  final normalizedProvider =
+      normalizeProviderId(provider) ?? provider.trim().toLowerCase();
+  if (!kCurrentProviderIds.contains(normalizedProvider)) {
+    return invalid('unknown provider: ${provider.trim()}');
+  }
+  if (providerAdapterById(normalizedProvider)?.localRuntime == true) {
+    return invalid('local runtimes do not support outcome penalties');
+  }
+
+  final parsedOutcome = outcome is HarnessOutcomeKind
+      ? outcome
+      : HarnessOutcomeKind.fromWire(outcome);
+  if (parsedOutcome == null) {
+    return invalid('outcome must be a recognized content-free enum value');
+  }
+
+  HarnessSourceKind? parsedHarness;
+  if (harness != null) {
+    parsedHarness = harness is HarnessSourceKind
+        ? harness
+        : HarnessSourceKind.fromWire(harness);
+    if (parsedHarness == null) {
+      return invalid(
+        'harness must be one of claude_code, codex, opencode, antigravity, or other',
+      );
+    }
+  }
+
+  final accountCheck = _validateHarnessAccount(account);
+  if (accountCheck.error != null) return invalid(accountCheck.error!);
+  var parsedAccount = accountCheck.value;
+
+  if (leaseId != null) {
+    final parsedLease = parseLeaseId(leaseId);
+    if (parsedLease.error != null || parsedLease.value == null) {
+      return invalid(parsedLease.error ?? 'lease_id is invalid');
+    }
+    final leaseState = leaseStore.activeState(current);
+    if (!leaseState.available) {
+      return invalid(leaseState.reason ?? 'lease store unavailable');
+    }
+    RouteLease? matchedLease;
+    for (final candidate in leaseState.activeLeases) {
+      if (candidate.id == parsedLease.value) {
+        matchedLease = candidate;
+        break;
+      }
+    }
+    if (matchedLease == null) {
+      return invalid('unknown or expired lease_id');
+    }
+    if (matchedLease.provider != normalizedProvider) {
+      return invalid(
+        'lease_id belongs to ${matchedLease.provider}, not $normalizedProvider',
+      );
+    }
+    if (parsedAccount != null && matchedLease.account != parsedAccount) {
+      return invalid('account does not match lease_id');
+    }
+    parsedAccount = matchedLease.account;
+  }
+
+  int? parsedStatus;
+  if (httpStatus != null) {
+    if (httpStatus is! int || httpStatus < 100 || httpStatus > 599) {
+      return invalid('http_status must be an integer between 100 and 599');
+    }
+    parsedStatus = httpStatus;
+  }
+
+  int? parsedRetryAfter;
+  if (retryAfterSeconds != null) {
+    if (retryAfterSeconds is! int ||
+        retryAfterSeconds < 0 ||
+        retryAfterSeconds > 86400) {
+      return invalid(
+        'retry_after_seconds must be an integer between 0 and 86400',
+      );
+    }
+    parsedRetryAfter = retryAfterSeconds;
+  }
+
+  final record = HarnessOutcomeRecord(
+    at: current,
+    provider: normalizedProvider,
+    account: parsedAccount,
+    outcome: parsedOutcome,
+    harness: parsedHarness,
+    httpStatus: parsedStatus,
+    retryAfterSeconds: parsedRetryAfter,
+  );
+
+  final target = file ?? defaultHarnessOutcomesFile();
+  try {
+    final parent = target.parent;
+    final parentType =
+        FileSystemEntity.typeSync(parent.path, followLinks: false);
+    if (parentType == FileSystemEntityType.notFound) {
+      parent.createSync(recursive: true);
+    }
+    if (FileSystemEntity.typeSync(parent.path, followLinks: false) !=
+        FileSystemEntityType.directory) {
+      return invalid('invalid outcome storage directory');
+    }
+    enforceOwnerOnlyDirectory(parent);
+
+    final lockFile = File('${target.path}.lock');
+    final targetLockType =
+        FileSystemEntity.typeSync(lockFile.path, followLinks: false);
+    if (targetLockType != FileSystemEntityType.file &&
+        targetLockType != FileSystemEntityType.notFound) {
+      return invalid('invalid outcome lock file');
+    }
+    final guard = acquireInterprocessFileGuardSync(
+      lockFile,
+      hardenClaim: enforceOwnerOnlyFile,
+      acquisitionTimeout: const Duration(seconds: 5),
+    );
+    try {
+      final existingType =
+          FileSystemEntity.typeSync(target.path, followLinks: false);
+      if (existingType != FileSystemEntityType.file &&
+          existingType != FileSystemEntityType.notFound) {
+        return invalid('outcome storage path is not a regular file');
+      }
+      final sink = target.openSync(mode: FileMode.append);
+      try {
+        sink.writeStringSync('${jsonEncode(record.toJson())}\n');
+        sink.flushSync();
+      } finally {
+        sink.closeSync();
+      }
+      enforceOwnerOnlyFile(target);
+      if (target.lengthSync() > harnessOutcomesMaxBytes) {
+        _trimHarnessOutcomesUnlocked(target);
+      }
+    } finally {
+      guard.release();
+    }
+
+    final records = loadHarnessOutcomeRecords(file: target);
+    final summary = summarizeRoutedRequests(const [], harnessOutcomes: records);
+    final key = liteLlmProviderPipeKey(normalizedProvider, parsedAccount);
+    ProviderPipeHealth? matchedHealth;
+    for (final item in summary.providerPipeHealth) {
+      if (item.key == key) {
+        matchedHealth = item;
+        break;
+      }
+    }
+    return HarnessOutcomeWriteResult(
+      recorded: true,
+      record: record,
+      pipeHealth: matchedHealth?.pipeHealth ?? record.pipeHealth,
+      routingPenaltyPercent: matchedHealth?.routingPenaltyPercent ?? 0,
+      asOf: current,
+    );
+  } catch (_) {
+    return invalid('unable to persist harness outcome');
+  }
+}
+
+void _trimHarnessOutcomesUnlocked(File target) {
+  final lines = const LineSplitter()
+      .convert(_readTail(target, harnessOutcomesMaxBytes))
+      .where((line) => line.trim().isNotEmpty)
+      .toList();
+  final kept = lines.length <= harnessOutcomesKeepTailLines
+      ? lines
+      : lines.sublist(lines.length - harnessOutcomesKeepTailLines);
+  final tmp = File('${target.path}.$pid.tmp');
+  tmp.createSync(exclusive: true);
+  try {
+    enforceOwnerOnlyFile(tmp);
+    tmp.writeAsStringSync(
+      kept.isEmpty ? '' : '${kept.join('\n')}\n',
+      flush: true,
+    );
+    tmp.renameSync(target.path);
+  } finally {
+    if (FileSystemEntity.typeSync(tmp.path, followLinks: false) ==
+        FileSystemEntityType.file) {
+      tmp.deleteSync();
+    }
+  }
 }
 
 LiteLlmRouteMetric? parseLiteLlmRouteMetric(String line) {
@@ -375,6 +884,7 @@ LiteLlmRouteMetric? parseLiteLlmRouteMetric(String line) {
 
 RoutedRequestSummary summarizeRoutedRequests(
   Iterable<LiteLlmRouteMetric> metrics, {
+  Iterable<HarnessOutcomeRecord> harnessOutcomes = const [],
   int topModelLimit = 3,
 }) {
   var total = 0;
@@ -398,6 +908,13 @@ RoutedRequestSummary summarizeRoutedRequests(
   int? last;
   final byModel = <String, int>{};
   final byProvider = <String, _ProviderPipeHealthAccumulator>{};
+  var harnessTotal = 0;
+  var harnessCompleted = 0;
+  var harnessCancelled = 0;
+  var harnessThrottled = 0;
+  var harnessDegraded = 0;
+  int? harnessFirst;
+  int? harnessLast;
   for (final metric in metrics) {
     total++;
     if (metric.wasRouted) routed++;
@@ -454,6 +971,45 @@ RoutedRequestSummary summarizeRoutedRequests(
       acc.add(metric);
     }
   }
+  for (final record in harnessOutcomes) {
+    harnessTotal++;
+    harnessFirst =
+        harnessFirst == null ? record.at : math.min(harnessFirst, record.at);
+    harnessLast =
+        harnessLast == null ? record.at : math.max(harnessLast, record.at);
+    first = first == null ? record.at : math.min(first, record.at);
+    last = last == null ? record.at : math.max(last, record.at);
+    if (record.outcome == HarnessOutcomeKind.cancelled) {
+      harnessCancelled++;
+      continue;
+    }
+    total++;
+    if (record.failed) {
+      failed++;
+      if (record.throttled) {
+        throttled++;
+        harnessThrottled++;
+      } else {
+        degraded++;
+        harnessDegraded++;
+      }
+    } else {
+      successful++;
+      harnessCompleted++;
+    }
+    if (record.retryAfterSeconds != null) {
+      final retryAfter = record.retryAfterSeconds!;
+      maxRetryAfter = maxRetryAfter == null
+          ? retryAfter
+          : math.max(maxRetryAfter, retryAfter).toInt();
+    }
+    final key = liteLlmProviderPipeKey(record.provider, record.account);
+    final acc = byProvider.putIfAbsent(
+      key,
+      () => _ProviderPipeHealthAccumulator(record.provider, record.account),
+    );
+    acc.addHarness(record);
+  }
   final top = byModel.entries.toList()
     ..sort((a, b) {
       final count = b.value.compareTo(a.value);
@@ -484,6 +1040,17 @@ RoutedRequestSummary summarizeRoutedRequests(
         RoutedModelCount(entry.key, entry.value),
     ],
     providerPipeHealth: _providerPipeHealth(byProvider),
+    harnessOutcomes: harnessTotal == 0
+        ? null
+        : HarnessOutcomeSummary(
+            total: harnessTotal,
+            completed: harnessCompleted,
+            cancelled: harnessCancelled,
+            throttled: harnessThrottled,
+            degraded: harnessDegraded,
+            firstAt: harnessFirst,
+            lastAt: harnessLast,
+          ),
   );
 }
 
@@ -585,6 +1152,11 @@ class _ProviderPipeHealthAccumulator {
   var failedRequests = 0;
   var throttledRequests = 0;
   var degradedRequests = 0;
+  var liteLlmCount = 0;
+  var harnessCount = 0;
+  var harnessThrottled = 0;
+  var harnessDegraded = 0;
+  int? harnessMaxRetryAfter;
   int? maxRetryAfterSeconds;
   int? retryUntil;
   int? lastProblemAt;
@@ -593,6 +1165,7 @@ class _ProviderPipeHealthAccumulator {
   _ProviderPipeHealthAccumulator(this.provider, this.account);
 
   void add(LiteLlmRouteMetric metric) {
+    liteLlmCount++;
     totalRequests++;
     if (metric.failed) {
       failedRequests++;
@@ -616,18 +1189,71 @@ class _ProviderPipeHealthAccumulator {
     lastAt = lastAt == null ? metric.at : math.max(lastAt!, metric.at);
   }
 
-  ProviderPipeHealth toPipeHealth() => ProviderPipeHealth(
-        provider: provider,
-        account: account,
-        totalRequests: totalRequests,
-        failedRequests: failedRequests,
-        throttledRequests: throttledRequests,
-        degradedRequests: degradedRequests,
-        maxRetryAfterSeconds: maxRetryAfterSeconds,
-        retryUntil: retryUntil,
-        lastProblemAt: lastProblemAt,
-        lastAt: lastAt,
+  void addHarness(HarnessOutcomeRecord record) {
+    harnessCount++;
+    totalRequests++;
+    if (record.failed) {
+      failedRequests++;
+      lastProblemAt = lastProblemAt == null
+          ? record.at
+          : math.max(lastProblemAt!, record.at);
+      if (record.throttled) {
+        throttledRequests++;
+        harnessThrottled++;
+      } else {
+        degradedRequests++;
+        harnessDegraded++;
+      }
+    }
+    if (record.retryAfterSeconds != null) {
+      final retry = record.retryAfterSeconds!;
+      maxRetryAfterSeconds = maxRetryAfterSeconds == null
+          ? retry
+          : math.max(maxRetryAfterSeconds!, retry).toInt();
+      harnessMaxRetryAfter = harnessMaxRetryAfter == null
+          ? retry
+          : math.max(harnessMaxRetryAfter!, retry).toInt();
+      final until = record.at + retry;
+      retryUntil = retryUntil == null ? until : math.max(retryUntil!, until);
+    }
+    lastAt = lastAt == null ? record.at : math.max(lastAt!, record.at);
+  }
+
+  ProviderPipeHealth toPipeHealth() {
+    final source = liteLlmCount > 0 && harnessCount > 0
+        ? 'mixed'
+        : harnessCount > 0
+            ? 'harness'
+            : liteLlmCount > 0
+                ? 'litellm'
+                : null;
+    double? flatPenalty;
+    if (harnessThrottled > 0) {
+      flatPenalty = providerPipeHealthRoutingPenaltyPercent(
+        providerPipeHealthThrottled,
+        retryAfterSeconds: harnessMaxRetryAfter,
       );
+    } else if (harnessDegraded > 0) {
+      flatPenalty = providerPipeHealthRoutingPenaltyPercent(
+        providerPipeHealthDegraded,
+        retryAfterSeconds: harnessMaxRetryAfter,
+      );
+    }
+    return ProviderPipeHealth(
+      provider: provider,
+      account: account,
+      totalRequests: totalRequests,
+      failedRequests: failedRequests,
+      throttledRequests: throttledRequests,
+      degradedRequests: degradedRequests,
+      maxRetryAfterSeconds: maxRetryAfterSeconds,
+      retryUntil: retryUntil,
+      lastProblemAt: lastProblemAt,
+      lastAt: lastAt,
+      source: source,
+      flatPenaltyPercent: flatPenalty,
+    );
+  }
 }
 
 double? _nonNegativeDouble(Object? value) {

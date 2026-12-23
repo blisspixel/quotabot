@@ -37,6 +37,7 @@ import 'package:quotabot_collector/top.dart';
 import 'package:quotabot_collector/updater.dart';
 import 'package:quotabot_collector/user_theme_store.dart';
 import 'package:quotabot_collector/util.dart';
+import 'package:quotabot_collector/wait.dart';
 import 'package:quotabot_collector/webhook.dart';
 
 /// quotabot CLI. Run `quotabot help` for the full command list. Quota and
@@ -850,6 +851,23 @@ Future<void> _runMain(List<String> rawArgs) async {
     case 'watch':
       await _runWatch(flags, profile, excludedProviders);
       return;
+    case 'wait':
+      if (pos.length < 2) {
+        stderr.writeln('usage: quotabot wait <provider>');
+        exitCode = _exitUsage;
+        return;
+      }
+      await _runWait(
+        pos[1],
+        flags,
+        wantsJson,
+        profile,
+        excludedProviders,
+      );
+      return;
+    case 'report-outcome':
+      _runReportOutcome(flags, wantsJson);
+      return;
     case 'models':
       final reqs = _modelRequirements(flags);
       if (!reqs.ok) {
@@ -1199,6 +1217,7 @@ const _quotaReadCommands = {
   'suggest',
   'top',
   'verify',
+  'wait',
   'watch',
 };
 
@@ -1880,17 +1899,25 @@ const _valueOptions = {
   'cost-penalty',
   'cost-weight',
   'current-price',
+  'deadline',
   'display-name',
   'exclude',
+  'harness',
+  'http-status',
   'interval',
+  'lease-id',
   'limit',
   'min-context',
+  'min-free',
   'mock-provider',
+  'outcome',
   'plan',
   'prefer',
   'profile',
+  'provider',
   'recover-analytics',
   'recover-drift',
+  'retry-after',
   'risk',
   'sort',
   'state',
@@ -1925,6 +1952,7 @@ const _switchOptions = {
   '--network',
   '--no-color',
   '--once',
+  '--on-restore',
   '--provider-route',
   '--preview',
   '--quota-stretch',
@@ -1989,6 +2017,7 @@ String? _commandOptionError(String command, Set<String> flags) {
     'suggest',
     'stats',
     'report',
+    'report-outcome',
     'watch',
     'models',
     'calibration',
@@ -1996,6 +2025,7 @@ String? _commandOptionError(String command, Set<String> flags) {
     'explain',
     'verify',
     'update',
+    'wait',
     'hide',
     'unhide',
     'hidden',
@@ -2064,15 +2094,33 @@ String? _commandOptionError(String command, Set<String> flags) {
       });
     case 'report':
       allowed.add('include-accounts');
+    case 'report-outcome':
+      allowed.addAll(const {
+        'account',
+        'harness',
+        'http-status',
+        'lease-id',
+        'outcome',
+        'provider',
+        'retry-after',
+      });
     case 'top':
       allowed.addAll(const {'interval', 'sort', 'theme', 'truecolor'});
     case 'watch':
       allowed.addAll(const {
         'allow-external',
         'interval',
+        'on-restore',
         'once',
         'waste-threshold',
         'webhook',
+      });
+    case 'wait':
+      allowed.addAll(const {
+        'account',
+        'deadline',
+        'interval',
+        'min-free',
       });
     case 'explain':
       allowed.addAll(const {'network', 'reads'});
@@ -2144,7 +2192,14 @@ String? _positionalError(String command, List<String> positionals) {
     return 'unexpected argument "${positionals[maximum]}" for theme $action';
   }
   final maximum = switch (command) {
-    'login' || 'logout' || 'check' || 'stats' || 'hide' || 'unhide' => 2,
+    'login' ||
+    'logout' ||
+    'check' ||
+    'stats' ||
+    'hide' ||
+    'unhide' ||
+    'wait' =>
+      2,
     _ => 1,
   };
   if (positionals.length <= maximum) return null;
@@ -2554,6 +2609,7 @@ Future<void> _runTop(
   var refreshFailure = '';
   var selected = 0; // cursor index into the visible (sorted, unhidden) list
   var inspectModels = false;
+  var compareModels = false;
   // Provider/account identities hidden this session with the x key. Same
   // `provider` / `provider|account` targets as `quotabot hide`, persisted to
   // the active profile so a cancelled subscription stays off after quit.
@@ -2642,6 +2698,7 @@ Future<void> _runTop(
         hidden: hidden.length,
         copied: copied,
         inspectModels: inspectModels,
+        compareModels: compareModels,
       );
     }
     final buf = StringBuffer()
@@ -2724,9 +2781,23 @@ Future<void> _runTop(
     quit.complete();
   }
 
+  bool selectedIsLocal() {
+    final visible = frame().visible;
+    return selected >= 0 &&
+        selected < visible.length &&
+        visible[selected].isLocal;
+  }
+
   void moveSel(int delta) {
     copied = '';
-    selected = moveSelection(selected, delta, frame().visible.length);
+    final visible = frame().visible;
+    selected = moveSelection(selected, delta, visible.length);
+    if (compareModels &&
+        (selected < 0 ||
+            selected >= visible.length ||
+            !visible[selected].isLocal)) {
+      compareModels = false;
+    }
     draw();
   }
 
@@ -2738,6 +2809,9 @@ Future<void> _runTop(
       hidden.add(target);
       sessionHidden.add(target);
       persistHiddenTarget(target, hide: true, profile: profile);
+    }
+    if (compareModels && !selectedIsLocal()) {
+      compareModels = false;
     }
     draw(); // draw() reclamps the cursor to the now-shorter list
   }
@@ -2799,10 +2873,16 @@ Future<void> _runTop(
         hideSel(); // x, h: hide the selected provider
       } else if (b == 117) {
         unhideSession(); // u: restore what this session hid
-      } else if (b == 99) {
-        copyRoute(); // c: copy the recommended route to the clipboard
+      } else if (b == 99 || b == 67) {
+        if (inspectModels && selectedIsLocal()) {
+          compareModels = !compareModels;
+          draw();
+        } else if (b == 99) {
+          copyRoute(); // c: copy the recommended route to the clipboard
+        }
       } else if (b == 109 || b == 77) {
         inspectModels = !inspectModels; // m, M: inspect selected models
+        if (!inspectModels) compareModels = false;
         draw();
       }
     }
@@ -3074,7 +3154,13 @@ void _printHelp([String? command]) {
   );
   _helpLine(
     '  watch               alert when a window goes red, naming where to route'
-    ' (--webhook URL, --json, --once, --waste-threshold N)',
+    ' (--webhook URL, --json, --once, --on-restore, --waste-threshold N)',
+  );
+  _helpLine(
+    '  wait <provider>     block until confirmed capacity is >= --min-free or --deadline expires (exits 0/64/69)',
+  );
+  _helpLine(
+    '  report-outcome      record one content-free harness outcome enum for local pipe health',
   );
   _helpLine(
     '  check <provider>    whether one provider is usable now; add --account for one returned account',
@@ -3512,6 +3598,7 @@ Future<void> _runWatch(
   final allowExternal = flags.contains('--allow-external');
   final wantsJson = flags.contains('--json');
   final once = flags.contains('--once');
+  final onRestore = flags.contains('--on-restore');
   final wasteThresholdRaw = _stringOption(flags, 'waste-threshold', null);
   final wasteThreshold =
       wasteThresholdRaw == null ? null : double.tryParse(wasteThresholdRaw);
@@ -3550,6 +3637,8 @@ Future<void> _runWatch(
   final client = http.Client();
   var armed = <String>{};
   var wasteArmed = <String>{};
+  var restoreArmed = <String>{};
+  var restoreBoundaries = <String, int>{};
   final health = WatchLoopHealth();
   var data = <ProviderQuota>[];
 
@@ -3592,14 +3681,27 @@ Future<void> _runWatch(
       wasteArmed = waste.armed;
       fired.addAll(waste.fired);
     }
+    if (onRestore) {
+      final restored = computeCapacityRestoredAlerts(
+        snapshot: data,
+        now: now,
+        armed: restoreArmed,
+        lastRestoredBoundaries: restoreBoundaries,
+      );
+      restoreArmed = restored.armed;
+      restoreBoundaries = restored.lastRestoredBoundaries;
+      fired.addAll(restored.fired);
+    }
     for (final a in fired) {
       if (wantsJson) {
         // Alert JSON is one machine-readable line. Wrapping it breaks parsers.
         print(jsonEncode(a.toJson()));
       } else {
-        final tag = a.severity == AlertSeverity.red
-            ? style.red('[red]')
-            : style.orange('[amber]');
+        final tag = a.kind == QuotaAlertKind.capacityRestored
+            ? style.green('[ok]')
+            : a.severity == AlertSeverity.red
+                ? style.red('[red]')
+                : style.orange('[amber]');
         final fallback = a.kind == QuotaAlertKind.lowQuota && a.routeTo == null
             ? _quotaAlertFallback(suggestion.fallback, now)
             : '';
@@ -3636,8 +3738,10 @@ Future<void> _runWatch(
     final wasteText = wasteThreshold == null
         ? ''
         : ' and projected waste >= ${wasteThreshold.toStringAsFixed(1)}%';
+    final restoreText = onRestore ? ' and confirmed capacity restores' : '';
     final webhookText = watchWebhookDeliverySummary(webhook);
-    stderr.writeln('quotabot watch: alerting on red crossings$wasteText'
+    stderr.writeln(
+        'quotabot watch: alerting on red crossings$wasteText$restoreText'
         '$webhookText. Ctrl-C to stop.');
   }
 
@@ -3682,6 +3786,174 @@ Future<void> _runWatch(
   await inFlight;
   await sigint.cancel();
   client.close();
+}
+
+Future<void> _runWait(
+  String providerQuery,
+  Set<String> flags,
+  bool wantsJson,
+  QuotaProfile? profile,
+  Set<String> excludedProviders,
+) async {
+  final account = _stringOption(flags, 'account', null);
+  final minFreeRaw = _stringOption(flags, 'min-free', null);
+  final minFree =
+      minFreeRaw == null ? kAlertRedBelow : double.tryParse(minFreeRaw);
+  if (minFreeRaw != null &&
+      (minFree == null || !minFree.isFinite || minFree < 0 || minFree > 100)) {
+    stderr.writeln('quotabot: --min-free must be between 0 and 100');
+    exitCode = _exitUsage;
+    return;
+  }
+
+  final deadlineRaw = _stringOption(flags, 'deadline', null);
+  final deadlineSeconds = deadlineRaw == null
+      ? kDefaultWaitDeadlineSeconds
+      : parseWaitDuration(deadlineRaw);
+  if (deadlineRaw != null && deadlineSeconds == null) {
+    stderr.writeln(
+      'quotabot: --deadline must be a positive duration like 30s, 15m, 2h, or 1d (up to 7d)',
+    );
+    exitCode = _exitUsage;
+    return;
+  }
+
+  final fixedIntervalRaw = _stringOption(flags, 'interval', null);
+  final parsedInterval =
+      fixedIntervalRaw == null ? null : int.tryParse(fixedIntervalRaw);
+  if (fixedIntervalRaw != null && parsedInterval == null) {
+    stderr.writeln(
+      'quotabot: --interval must be an integer number of seconds',
+    );
+    exitCode = _exitUsage;
+    return;
+  }
+  final fixedInterval = parsedInterval?.clamp(2, 86400);
+
+  var cancelled = false;
+  Completer<void>? pendingWait;
+  final sigint = ProcessSignal.sigint.watch().listen((_) {
+    cancelled = true;
+    final activeWait = pendingWait;
+    if (activeWait != null && !activeWait.isCompleted) {
+      activeWait.complete();
+    }
+  });
+
+  try {
+    final result = await runQuotaWait(
+      providerQuery: providerQuery,
+      account: account,
+      minFreePercent: minFree!,
+      deadlineSeconds: deadlineSeconds!,
+      fixedIntervalSeconds: fixedInterval,
+      readSnapshot: () => _collectProfiled(
+        profile,
+        excludedProviders: excludedProviders,
+      ),
+      waitForNextPoll: (duration) async {
+        if (cancelled) return;
+        final done = Completer<void>();
+        pendingWait = done;
+        final timer = RefreshTimer.seconds(duration.inSeconds, () {
+          if (!done.isCompleted) done.complete();
+        });
+        try {
+          await done.future;
+        } finally {
+          timer.cancel();
+          if (identical(pendingWait, done)) pendingWait = null;
+        }
+      },
+      shouldCancel: () => cancelled,
+      providersWithUsageCooldowns: providersWithMetadataUsageCooldowns,
+      preferenceOrder: profile?.preferenceOrder ?? const <String>[],
+      suggestAlternative: (snapshot, now) => _suggestFor(
+        snapshot,
+        now,
+        preferenceOrder: profile?.preferenceOrder ?? const <String>[],
+      ),
+    );
+    if (wantsJson) {
+      print(_jsonPretty(result.toJson()));
+    } else if (result.restored) {
+      _helpLine(
+        '${style.green('[ok]')} ${result.provider} ${result.window ?? ''} '
+        'restored at ${result.freePercent?.round() ?? 0}% free '
+        '(${result.sourceClass?.wireName ?? 'unknown'}, as_of=${result.asOf})',
+      );
+    } else {
+      final alt = result.alternativeRoute;
+      final altText = alt == null
+          ? ''
+          : ' (next: ${alt.provider}${alt.freePercent != null ? ' ${alt.freePercent!.round()}% free' : ''})';
+      stderr.writeln(
+        'quotabot wait: ${result.provider} ${result.status.wireName}'
+        '${result.reason != null ? ' (${result.reason})' : ''}$altText',
+      );
+    }
+    exitCode = result.restored ? 0 : _exitUnavailable;
+  } on QuotaWaitUsageError catch (error) {
+    stderr.writeln('quotabot: ${error.message}');
+    exitCode = _exitUsage;
+  } finally {
+    await sigint.cancel();
+  }
+}
+
+void _runReportOutcome(Set<String> flags, bool wantsJson) {
+  final provider = _stringOption(flags, 'provider', null);
+  final outcome = _stringOption(flags, 'outcome', null);
+  if (provider == null || outcome == null) {
+    stderr.writeln(
+      'usage: quotabot report-outcome --provider=<id> --outcome=<enum>',
+    );
+    exitCode = _exitUsage;
+    return;
+  }
+
+  final statusRaw = _stringOption(flags, 'http-status', null);
+  final parsedStatus = statusRaw == null ? null : int.tryParse(statusRaw);
+  if (statusRaw != null && parsedStatus == null) {
+    stderr.writeln('quotabot: --http-status must be an integer (100..599)');
+    exitCode = _exitUsage;
+    return;
+  }
+
+  final retryRaw = _stringOption(flags, 'retry-after', null);
+  final parsedRetry = retryRaw == null ? null : int.tryParse(retryRaw);
+  if (retryRaw != null && parsedRetry == null) {
+    stderr.writeln('quotabot: --retry-after must be an integer (0..86400)');
+    exitCode = _exitUsage;
+    return;
+  }
+
+  final result = recordHarnessOutcome(
+    provider: provider,
+    outcome: outcome,
+    account: _stringOption(flags, 'account', null),
+    leaseId: _stringOption(flags, 'lease-id', null),
+    httpStatus: parsedStatus,
+    retryAfterSeconds: parsedRetry,
+    harness: _stringOption(flags, 'harness', null),
+  );
+  if (!result.recorded) {
+    stderr.writeln('quotabot: ${result.reason ?? 'outcome report is invalid'}');
+    exitCode = _exitUsage;
+    return;
+  }
+  if (wantsJson) {
+    print(_jsonPretty(result.toJson()));
+  } else {
+    final rec = result.record!;
+    final penaltyText = result.routingPenaltyPercent > 0
+        ? ' (${result.routingPenaltyPercent.toStringAsFixed(0)}% penalty)'
+        : '';
+    _helpLine(
+      '${style.bold(rec.provider)}: ${rec.outcome.wireName} recorded '
+      '(${result.pipeHealth}$penaltyText)',
+    );
+  }
 }
 
 Future<void> _runStats(

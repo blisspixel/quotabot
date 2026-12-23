@@ -203,6 +203,7 @@ void main() {
         'decide_now',
         'reserve_provider',
         'release_provider',
+        'report_outcome',
         'check_provider_availability',
         'list_models',
         'suggest_model',
@@ -228,7 +229,7 @@ void main() {
         expect(tool.annotations?.readOnlyHint, isFalse, reason: tool.name);
         expect(tool.annotations?.idempotentHint, isTrue, reason: tool.name);
         expect(tool.annotations?.openWorldHint, isFalse, reason: tool.name);
-      } else if (tool.name == 'decide_now') {
+      } else if (tool.name == 'decide_now' || tool.name == 'report_outcome') {
         expect(tool.annotations?.readOnlyHint, isFalse, reason: tool.name);
         expect(tool.annotations?.idempotentHint, isFalse, reason: tool.name);
         expect(tool.annotations?.openWorldHint, isFalse, reason: tool.name);

@@ -594,7 +594,7 @@ QuotaWindow? bindingWindow(ProviderQuota q, int now) {
   double minRem = 100;
   for (final w in q.windows) {
     final remaining = quotaWindowHeadroom(q, w, now);
-    if (remaining < minRem) {
+    if (worst == null || remaining < minRem) {
       minRem = remaining;
       worst = w;
     }
@@ -2674,4 +2674,47 @@ double? averageRecentHeadroom(List<ProviderQuota> history, int now) {
   }
   if (count == 0) return null;
   return sum / count;
+}
+
+/// Positive restore predicate for confirmed quota capacity.
+///
+/// The passage of a window reset timestamp alone never counts as restored:
+/// [quota] must be a fresh, trusted capture (authoritative live by default,
+/// non-local, non-manual, undrifted, un-suppressed by early-reset
+/// confirmation) captured after any reset boundary that has already elapsed,
+/// with binding and overall headroom at or above [minFreePercent].
+bool isCapacityRestored(
+  ProviderQuota quota,
+  int now, {
+  double minFreePercent = 10.0,
+  bool requireAuthoritativeLive = true,
+}) {
+  if (!minFreePercent.isFinite || minFreePercent < 0 || minFreePercent > 100) {
+    return false;
+  }
+  if (quota.isLocal || quota.isManual || !quota.ok || quota.stale) {
+    return false;
+  }
+  if (quota.driftReason != null ||
+      quota.suspect != null ||
+      quota.pendingConfirmationReason != null) {
+    return false;
+  }
+  if (requireAuthoritativeLive &&
+      quota.sourceClass != ProviderSourceClass.authoritativeLive) {
+    return false;
+  }
+  if (!isTrustedQuotaEvidenceAt(quota, now)) {
+    return false;
+  }
+  if (quota.windows.any(
+    (w) => w.resetsAt != null && w.resetsAt! <= now && quota.asOf < w.resetsAt!,
+  )) {
+    return false;
+  }
+  final bw = bindingWindow(quota, now);
+  final free = providerHeadroom(quota, now);
+  if (bw == null || free == null) return false;
+  return quotaWindowHeadroom(quota, bw, now) >= minFreePercent &&
+      free >= minFreePercent;
 }

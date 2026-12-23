@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
 import '../auth/anthropic_auth.dart';
@@ -10,7 +9,6 @@ import '../auth/provider_disconnect.dart';
 import '../auth/tokens.dart';
 import '../cache.dart';
 import '../credential_pool_store.dart';
-import '../drift.dart';
 import '../http_client.dart';
 import '../models.dart';
 import '../parsing.dart';
@@ -518,48 +516,19 @@ class ClaudeAdapter {
       purpose: ProviderReadPurpose.usage,
       loadShared: (capture) {
         final account = _cachedAccountForCredential(credential.identity);
-        final stored = loadAccountSnapshot(id, account);
-        final cached =
-            stored == null ? null : attachProviderDriftObservation(stored);
-        final now = nowEpoch();
-        if (cached == null ||
-            cached.asOf != capture.asOf ||
-            sha256
-                    .convert(utf8.encode(jsonEncode(cached.toJson())))
-                    .toString() !=
-                capture.digest ||
-            cached.sourceClass != ProviderSourceClass.authoritativeLive ||
-            !isTrustedQuotaEvidenceAt(cached, now) ||
-            cached.windows.any((window) =>
-                window.resetsAt != null && window.resetsAt! <= now)) {
-          return null;
-        }
+        final shared = loadSharedQuotaSnapshot(id, account, capture);
+        if (shared == null) return null;
         return _ReadOutcome.ok(
-          ProviderQuota.fromJson(
-              {...cached.toJson(), 'shared_from_capture_at': capture.asOf}),
+          shared,
           poolIdentity: account == credential.identity ? null : account,
         );
       },
-      saveShared: (outcome) {
-        final quota = outcome.quota;
-        if (quota == null ||
-            outcome.poolIdentity == null ||
-            !isTrustedQuotaEvidenceAt(quota, nowEpoch())) {
-          return null;
-        }
-        final admitted = admitAndCacheQuotaEvidence(quota,
-            observedAt: nowEpoch(), observedAtMicros: generation);
-        final digest =
-            sha256.convert(utf8.encode(jsonEncode(quota.toJson()))).toString();
-        return isTrustedQuotaEvidenceAt(admitted, nowEpoch()) &&
-                admitted.asOf == quota.asOf &&
-                sha256
-                        .convert(utf8.encode(jsonEncode(admitted.toJson())))
-                        .toString() ==
-                    digest
-            ? SharedReadCapture(admitted.asOf, digest)
-            : null;
-      },
+      saveShared: (outcome) => outcome.poolIdentity == null
+          ? null
+          : saveSharedQuotaCapture(
+              outcome.quota,
+              observedAtMicros: generation,
+            ),
       attempt: (operation) => _readUsage(
         credential,
         fallbackPlanEvidence,

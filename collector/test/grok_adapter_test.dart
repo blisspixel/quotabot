@@ -901,4 +901,53 @@ void main() {
       expect(GrokAdapter.readVersionFile(File(linkedPath)), isNull);
     });
   });
+
+  group('shared capture coalescing', () {
+    test(
+        'reuses live billing capture within interval until window reset passes',
+        () async {
+      writeHost();
+      final resetIso = DateTime.fromMillisecondsSinceEpoch(
+        (nowEpoch() + 3600) * 1000,
+        isUtc: true,
+      ).toIso8601String();
+      final sharingGate = ProviderReadGate(
+        directory: Directory('${temp.path}/shared-gates'),
+        clock: () => clock,
+        jitter: (_) => 0,
+        hardenDirectory: (_) {},
+        hardenFile: (_) {},
+        minimumLiveInterval: const Duration(seconds: 30),
+      );
+      var billingCalls = 0;
+      final client = MockClient((_) async {
+        billingCalls++;
+        return _json({
+          'config': {
+            'creditUsagePercent': 32,
+            'currentPeriod': {
+              'type': 'USAGE_PERIOD_TYPE_WEEKLY',
+              'start': '2026-09-05T00:00:00Z',
+              'end': resetIso,
+            },
+          },
+        });
+      });
+      GrokAdapter makeAdapter() => GrokAdapter(
+            authFile: authFile,
+            client: client,
+            readGate: sharingGate,
+          );
+
+      final first = await makeAdapter().collect();
+      expect(first.ok, isTrue);
+      expect(billingCalls, 1);
+
+      clock += 5;
+      final shared = await makeAdapter().collect();
+      expect(shared.ok, isTrue);
+      expect(shared.toJson()['shared_from_capture_at'], first.asOf);
+      expect(billingCalls, 1);
+    });
+  });
 }

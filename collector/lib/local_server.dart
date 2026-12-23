@@ -788,6 +788,46 @@ Future<HttpServer> startLocalQuotabotServer({
     });
   }
 
+  void handleOutcomeReportMutation(
+    HttpRequest request,
+    Map<String, dynamic> body,
+  ) {
+    final unknown = rejectUnknownFields(body, const {
+      'provider',
+      'outcome',
+      'account',
+      'lease_id',
+      'http_status',
+      'retry_after_seconds',
+      'harness',
+    });
+    if (unknown != null) {
+      writeJson(request, {'error': unknown}, HttpStatus.badRequest);
+      return;
+    }
+    final current = now();
+    final result = recordHarnessOutcome(
+      provider: body['provider'],
+      outcome: body['outcome'],
+      account: body['account'],
+      leaseId: body['lease_id'],
+      httpStatus: body['http_status'],
+      retryAfterSeconds: body['retry_after_seconds'],
+      harness: body['harness'],
+      leaseStore: leaseStore,
+      now: current,
+    );
+    if (!result.recorded) {
+      writeJson(
+        request,
+        {'error': result.reason ?? 'outcome report is invalid'},
+        HttpStatus.badRequest,
+      );
+      return;
+    }
+    writeJson(request, result.toJson(), HttpStatus.ok);
+  }
+
   ({int? deadlineMs, String? error}) queryDeadlineMs(Uri uri) {
     final values = queryValues(uri, 'deadline_ms', 'deadline-ms');
     if (values == null) return (deadlineMs: null, error: null);
@@ -951,6 +991,8 @@ Future<HttpServer> startLocalQuotabotServer({
         await handleReserveMutation(request, decoded.body!);
       case '/leases/release':
         handleReleaseMutation(request, decoded.body!);
+      case '/outcomes/report':
+        handleOutcomeReportMutation(request, decoded.body!);
     }
   }
 
@@ -1213,7 +1255,9 @@ Future<HttpServer> startLocalQuotabotServer({
       return;
     }
     final path = request.uri.path;
-    final mutationPath = path == '/leases/reserve' || path == '/leases/release';
+    final mutationPath = path == '/leases/reserve' ||
+        path == '/leases/release' ||
+        path == '/outcomes/report';
     if (mutationPath) {
       if (mutationToken == null) {
         await rejectWithoutReadingBody(

@@ -540,6 +540,10 @@ List<RuntimeAccessRecord> _sharedReads(
         'local analytics history updates'),
     _file(join(h, '.quotabot/$litellmMetricsFileName'),
         'local LiteLLM routed-request metadata'),
+    _file(join(config, 'quotabot/$harnessOutcomesFileName'),
+        'content-free harness outcome metadata for pipe-health penalties'),
+    _fileWrite(join(config, 'quotabot/$harnessOutcomesFileName'),
+        'bounded harness outcome appends from report-outcome'),
     if (operatingSystem == 'linux')
       if (activityStateRoot(env) case final String root)
         _file(join(root, 'omarchy/agents/usage/<collector>.json'),
