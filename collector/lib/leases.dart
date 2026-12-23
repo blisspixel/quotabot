@@ -306,6 +306,20 @@ class RouteLeaseRelease {
   });
 }
 
+class RouteLeaseRenewal {
+  final bool renewed;
+  final String reason;
+  final RouteLease? lease;
+  final List<RouteLease> activeLeases;
+
+  const RouteLeaseRenewal({
+    required this.renewed,
+    required this.reason,
+    required this.lease,
+    required this.activeLeases,
+  });
+}
+
 abstract class RouteLeaseStore {
   /// The active leases, degrading to an empty list on any read failure. Advisory
   /// read-only routing tools use this and must not break on a lock or IO error.
@@ -344,6 +358,12 @@ abstract class RouteLeaseStore {
   RouteLeaseRelease release({
     required String leaseId,
     required int now,
+  });
+
+  RouteLeaseRenewal renew({
+    required String leaseId,
+    required int now,
+    int leaseSeconds = defaultLeaseSeconds,
   });
 }
 
@@ -414,6 +434,19 @@ class NoopRouteLeaseStore implements RouteLeaseStore {
   RouteLeaseRelease release({required String leaseId, required int now}) =>
       RouteLeaseRelease(
         released: false,
+        reason: 'lease store unavailable',
+        lease: null,
+        activeLeases: const [],
+      );
+
+  @override
+  RouteLeaseRenewal renew({
+    required String leaseId,
+    required int now,
+    int leaseSeconds = defaultLeaseSeconds,
+  }) =>
+      RouteLeaseRenewal(
+        renewed: false,
         reason: 'lease store unavailable',
         lease: null,
         activeLeases: const [],
@@ -546,6 +579,33 @@ class InMemoryRouteLeaseStore implements RouteLeaseStore {
       lease: found,
       activeLeases: List.unmodifiable(_leases),
     );
+  }
+
+  @override
+  RouteLeaseRenewal renew({
+    required String leaseId,
+    required int now,
+    int leaseSeconds = defaultLeaseSeconds,
+  }) {
+    final parsedId = parseLeaseId(leaseId);
+    final parsedSeconds = parseLeaseSeconds(leaseSeconds);
+    if (parsedId.error != null || parsedSeconds.error != null) {
+      return RouteLeaseRenewal(
+        renewed: false,
+        reason: parsedId.error ?? parsedSeconds.error!,
+        lease: null,
+        activeLeases: List.unmodifiable(_leases),
+      );
+    }
+    _leases = _activeOnly(_leases, now);
+    final renewal = _renewActiveLease(
+      active: _leases,
+      leaseId: parsedId.value!,
+      now: now,
+      leaseSeconds: parsedSeconds.value!,
+    );
+    _leases = List.of(renewal.activeLeases);
+    return renewal;
   }
 }
 
@@ -744,6 +804,45 @@ class FileRouteLeaseStore implements RouteLeaseStore {
     }
   }
 
+  @override
+  RouteLeaseRenewal renew({
+    required String leaseId,
+    required int now,
+    int leaseSeconds = defaultLeaseSeconds,
+  }) {
+    final parsedId = parseLeaseId(leaseId);
+    final parsedSeconds = parseLeaseSeconds(leaseSeconds);
+    if (parsedId.error != null || parsedSeconds.error != null) {
+      return RouteLeaseRenewal(
+        renewed: false,
+        reason: parsedId.error ?? parsedSeconds.error!,
+        lease: null,
+        activeLeases: const [],
+      );
+    }
+    try {
+      return _withLock((dir) {
+        final file = _dataFile(dir);
+        final active = _activeOnly(_readLeaseLedger(file), now);
+        final renewal = _renewActiveLease(
+          active: active,
+          leaseId: parsedId.value!,
+          now: now,
+          leaseSeconds: parsedSeconds.value!,
+        );
+        _writeUnlocked(file, renewal.activeLeases);
+        return renewal;
+      });
+    } catch (_) {
+      return RouteLeaseRenewal(
+        renewed: false,
+        reason: 'lease store unavailable',
+        lease: null,
+        activeLeases: const [],
+      );
+    }
+  }
+
   T _withLock<T>(T Function(Directory dir) run) {
     final dir = dirFactory();
     restrictOwnerOnlyDirectory(dir);
@@ -837,6 +936,48 @@ File _createLeaseTemporaryFile(File target) {
 List<RouteLease> _activeOnly(List<RouteLease> leases, int now) =>
     leases.where((lease) => lease.activeAt(now)).toList()
       ..sort((a, b) => a.expiresAt.compareTo(b.expiresAt));
+
+RouteLeaseRenewal _renewActiveLease({
+  required List<RouteLease> active,
+  required String leaseId,
+  required int now,
+  required int leaseSeconds,
+}) {
+  RouteLease? renewedLease;
+  final next = <RouteLease>[];
+  for (final lease in active) {
+    if (lease.id == leaseId) {
+      renewedLease = RouteLease(
+        id: lease.id,
+        provider: lease.provider,
+        account: lease.account,
+        createdAt: lease.createdAt,
+        expiresAt: now + leaseSeconds,
+        weightPercent: lease.weightPercent,
+        client: lease.client,
+        idempotencyKey: lease.idempotencyKey,
+      );
+      next.add(renewedLease);
+    } else {
+      next.add(lease);
+    }
+  }
+  if (renewedLease == null) {
+    return RouteLeaseRenewal(
+      renewed: false,
+      reason: 'lease not found',
+      lease: null,
+      activeLeases: List.unmodifiable(active),
+    );
+  }
+  next.sort((a, b) => a.expiresAt.compareTo(b.expiresAt));
+  return RouteLeaseRenewal(
+    renewed: true,
+    reason: 'lease renewed',
+    lease: renewedLease,
+    activeLeases: List.unmodifiable(next),
+  );
+}
 
 RouteLeaseReservation _selectAndReserve({
   required List<RouteLease> active,

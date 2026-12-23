@@ -20,6 +20,9 @@ const grokProviderName = 'Grok';
 const kiroProviderId = 'kiro';
 const kiroProviderName = 'Kiro';
 
+const llamacppProviderId = 'llamacpp';
+const llamacppProviderName = 'llama.cpp';
+
 const lemonadeProviderId = 'lemonade';
 const lemonadeProviderName = 'Lemonade';
 
@@ -43,6 +46,7 @@ String providerDisplayName(String id) => switch (id) {
       cursorProviderId => cursorProviderName,
       grokProviderId => grokProviderName,
       kiroProviderId => kiroProviderName,
+      llamacppProviderId => llamacppProviderName,
       lemonadeProviderId => lemonadeProviderName,
       lmStudioProviderId => lmStudioProviderName,
       ollamaProviderId => ollamaProviderName,
@@ -58,6 +62,7 @@ const Set<String> kCurrentProviderIds = {
   cursorProviderId,
   grokProviderId,
   kiroProviderId,
+  llamacppProviderId,
   lemonadeProviderId,
   lmStudioProviderId,
   ollamaProviderId,

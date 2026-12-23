@@ -39,8 +39,11 @@ collector/ (Dart package)
                      provider reads several logins); recent burn stats
   expiring_single_flight.dart short-lived MCP live-read coalescing
   file_guard.dart     claim-backed native process/isolate transaction guard
-  leases.dart        local routing leases for parallel-agent reservation and
-                     release, backed by the file guard in production
+  fitr_evidence.dart opt-in fail-closed reader for `~/.fitr/results/*.quotabot.json`
+  leases.dart        local routing leases for parallel-agent reservation,
+                     renewal, and release, backed by the file guard in production
+  labels.dart        pure human labels and typed `FailureCategory` classifier
+  connect.dart       read-only harness detection, config snippets, and MCP self-check
   litellm_metrics.dart  bounded parser and summarizer for local LiteLLM
                      routed-request JSONL metrics
   ansi.dart          shared ANSI styling and color-depth detection
@@ -59,12 +62,12 @@ collector/ (Dart package)
   mcp_http.dart      Opt-in Streamable HTTP MCP wrapper with loopback guards
   collector.dart     full or provider-scoped adapter collection, cache; exports
   adapters/          codex, claude, grok, antigravity, kiro, cursor, windsurf,
-                     nvidia, ollama, lmstudio, lemonade (thin I/O shells)
+                     nvidia, ollama, lmstudio, lemonade, llamacpp (thin I/O shells)
   auth/              tokens + store, disconnect markers, PKCE/loopback util,
                      anthropic, openai, xai, and google OAuth
   util.dart          home/config dirs, varint + protobuf helpers
   bin/collect.dart        CLI: status/doctor, top, watch, models, suggest,
-                          update,
+                          update, connect, lease,
                           verify/explain, stats/report/calibration, manual,
                           json, login/logout (stable exit codes 0/64/65/69/74)
   bin/mcp_server.dart     MCP server over stdio or opt-in Streamable HTTP

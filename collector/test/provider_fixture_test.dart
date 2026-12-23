@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:quotabot_collector/adapters/grok.dart';
 import 'package:quotabot_collector/adapters/lemonade.dart';
+import 'package:quotabot_collector/adapters/llamacpp.dart';
 import 'package:quotabot_collector/adapters/lmstudio.dart';
 import 'package:quotabot_collector/adapters/ollama.dart';
 import 'package:quotabot_collector/parsing.dart';
@@ -100,6 +101,12 @@ void _assertFixtureParses(ProviderAdapterRegistration entry, int now) {
       expect(models.first.context, 32768);
       expect(models.first.tools, isTrue);
       expect(models.last.cloud, isTrue);
+    case ProviderFixtureKind.llamacppModels:
+      final models = llamacppModelsFromJson(_fixtureMap(entry.fixtureFile));
+      expect(models, hasLength(2));
+      expect(models!.first.name, 'qwen2.5-coder-14b-q4_k_m');
+      expect(models.first.param, '15B');
+      expect(models.first.context, 32768);
     case ProviderFixtureKind.nvidiaModels:
       final fixture = _fixtureMap(entry.fixtureFile);
       expect(fixture['object'], 'list');

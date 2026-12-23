@@ -44,6 +44,7 @@ const firstRunProviderIds = <String>[
   ollamaProviderId,
   lmStudioProviderId,
   lemonadeProviderId,
+  llamacppProviderId,
   nvidiaProviderId,
 ];
 
@@ -58,6 +59,7 @@ const firstRunProviderNames = <String, String>{
   ollamaProviderId: ollamaProviderName,
   lmStudioProviderId: lmStudioProviderName,
   lemonadeProviderId: lemonadeProviderName,
+  llamacppProviderId: llamacppProviderName,
   nvidiaProviderId: nvidiaProviderName,
 };
 
@@ -121,7 +123,8 @@ String firstRunSetupHint(
   if (presence == FirstRunPresence.live) return 'Ready.';
   if (id == ollamaProviderId ||
       id == lmStudioProviderId ||
-      id == lemonadeProviderId) {
+      id == lemonadeProviderId ||
+      id == llamacppProviderId) {
     return switch (httpStatus) {
       401 => 'The local server requires authentication. Review its metadata access settings.',
       403 =>

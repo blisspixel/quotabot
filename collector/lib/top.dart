@@ -316,11 +316,14 @@ List<_Cell> _bar(
 /// and is included in width planning, so spend class and stale state are visible
 /// without wrapping the dashboard. A local headline already states loaded or
 /// ready, so its tag names only the evidence class instead of repeating state.
-String _topTrustTag(ProviderQuota q, int now) {
+String _topTrustTag(ProviderQuota q, int now, {double pipePenalty = 0}) {
   if (q.isLocal) {
     return ' (${q.sourceClass.label})';
   }
-  final parts = <String>[_topReadState(q, now), q.sourceClass.label];
+  final parts = <String>[
+    _topReadState(q, now, pipePenalty: pipePenalty),
+    q.sourceClass.label,
+  ];
   final admission = requestAdmissionLabel(q.requestAdmission);
   if (admission != null) parts.add(admission);
   final spendClass = providerSpendClass(q);
@@ -331,9 +334,10 @@ String _topTrustTag(ProviderQuota q, int now) {
 /// True when a row is an ordinary, current, account-wide read with nothing
 /// unusual to disclose, so its provenance tag repeats what the band heading and
 /// the meter already say. Cached, drifted, this-machine, passive, status-only,
-/// and failed rows are never routine: those tags are the whole point.
-bool _isRoutineLiveRead(ProviderQuota q, int now) =>
+/// penalized, and failed rows are never routine: those tags are the whole point.
+bool _isRoutineLiveRead(ProviderQuota q, int now, {double pipePenalty = 0}) =>
     q.ok &&
+    pipePenalty <= 0 &&
     !q.requestAdmission.blocksRequests &&
     !q.stale &&
     !q.isLocal &&
@@ -345,7 +349,7 @@ bool _isRoutineLiveRead(ProviderQuota q, int now) =>
     q.windows.isNotEmpty &&
     isTrustedQuotaEvidenceAt(q, now);
 
-String _topReadState(ProviderQuota q, int now) {
+String _topReadState(ProviderQuota q, int now, {double pipePenalty = 0}) {
   if (q.driftReason != null) {
     final age = q.asOf > 0 && now > q.asOf
         ? ' ${compactAge(now - q.asOf, floorNow: true)}'
@@ -375,6 +379,7 @@ String _topReadState(ProviderQuota q, int now) {
   if (q.windows.isEmpty && (q.status ?? '').isEmpty) return 'no live data';
   if (q.windows.isEmpty) return 'metadata';
   if (!isTrustedQuotaEvidenceAt(q, now)) return 'unverified';
+  if (pipePenalty > 0) return 'live, -${pipePenalty.round()}% pipe';
   return 'live';
 }
 
@@ -589,7 +594,8 @@ List<String> _providerRows(ProviderQuota q, int now, int width, AnsiStyle s,
     ({bool reset, bool forecast}) columns = (reset: true, forecast: true),
     String trustTag = '',
     String accountTag = '',
-    bool compact = false}) {
+    bool compact = false,
+    double pipePenalty = 0}) {
   if (!q.ok) {
     final retry = providerRetrySummary(q);
     final text = q.driftReason != null
@@ -695,8 +701,13 @@ List<String> _providerRows(ProviderQuota q, int now, int width, AnsiStyle s,
             : knownSpend || trusted
                 ? spentResetPhrase(binding.resetsAt!, now)
                 : 'reset ${countdown(binding.resetsAt!, now)}';
-    final state =
-        trusted || knownSpend ? 'spent' : 'was spent (${evidenceLabel!})';
+    final openPool = openDisagreementPoolHeadroom(q, now);
+    final isPartial = openPool != null && (trusted || knownSpend);
+    final state = isPartial
+        ? 'partial (${openPool.round()}% open)'
+        : trusted || knownSpend
+            ? 'spent'
+            : 'was spent (${evidenceLabel!})';
     final text = '$state${reset.isEmpty ? '' : '   $reset'}';
     final visibleTags = _visibleInlineTags(
       width: width,
@@ -708,7 +719,14 @@ List<String> _providerRows(ProviderQuota q, int now, int width, AnsiStyle s,
       _line([
         ..._rowHead(q.displayName, binding.label,
             selected: selected, palette: p),
-        _Cell(state, (s, t) => q.driftReason != null ? s.dim(t) : s.red(t)),
+        _Cell(
+          state,
+          (s, t) => q.driftReason != null
+              ? s.dim(t)
+              : isPartial
+                  ? s.yellow(t)
+                  : s.red(t),
+        ),
         if (reset.isNotEmpty) _Cell('   $reset', (s, t) => s.dim(t)),
         _Cell(visibleTags.trustTag, (s, t) => s.dim(t)),
         _Cell(visibleTags.accountTag, (s, t) => s.dim(t)),
@@ -752,7 +770,8 @@ List<String> _providerRows(ProviderQuota q, int now, int width, AnsiStyle s,
       first: false,
       selected: selected,
     );
-    rows.addAll(_detailRows(q, width, s, now: now, selected: selected));
+    rows.addAll(_detailRows(q, width, s,
+        now: now, selected: selected, pipePenalty: pipePenalty));
     return rows;
   }
 
@@ -822,7 +841,8 @@ List<String> _providerRows(ProviderQuota q, int now, int width, AnsiStyle s,
     first: first,
     selected: selected,
   );
-  lines.addAll(_detailRows(q, width, s, now: now, selected: selected));
+  lines.addAll(_detailRows(q, width, s,
+      now: now, selected: selected, pipePenalty: pipePenalty));
   return lines;
 }
 
@@ -945,6 +965,7 @@ List<String> _detailRows(
   AnsiStyle s, {
   required int now,
   bool selected = false,
+  double pipePenalty = 0,
 }) {
   final rows = <String>[];
   // Detail text is indented past the name and label columns, so it must be
@@ -953,6 +974,17 @@ List<String> _detailRows(
   // mid-word at the frame edge.
   final detailRoom = width - 2 - (_nameW + _labelW);
   String fit(String text) => _fitReason(text, detailRoom);
+  if (pipePenalty > 0 && !q.isLocal) {
+    final text =
+        'active pipe penalty (-${pipePenalty.round()}% in routing); check quota or retry-after';
+    for (final line in _wrapReason(text, detailRoom)) {
+      rows.add(_line([
+        const _Cell('  '),
+        _Cell(' ' * (_nameW + _labelW)),
+        _Cell(line, (s, t) => s.yellow(t)),
+      ], width, s));
+    }
+  }
   // A redeemable off-cycle reset leads in green: it is the way to keep working
   // now, so it must not read as one more dim note under a spent card.
   final poolSplit = disagreementModelQuotas(q, now);
@@ -975,6 +1007,22 @@ List<String> _detailRows(
       _Cell(' ' * (_nameW + _labelW)),
       _Cell(reset, (s, t) => s.green(t)),
     ], width, s));
+  }
+  if (q.driftReason != null && selected) {
+    final cause = plainFailureCause(
+      q,
+      now: now,
+      activePipePenalty: pipePenalty,
+    );
+    if (cause != null) {
+      for (final line in _wrapReason(cause, detailRoom)) {
+        rows.add(_line([
+          const _Cell('  '),
+          _Cell(' ' * (_nameW + _labelW)),
+          _Cell(line, (s, t) => s.yellow(t)),
+        ], width, s));
+      }
+    }
   }
   if (!q.isLocal &&
       q.stale &&
@@ -1424,6 +1472,7 @@ List<String> renderTopFrame({
   bool inspectModels = false,
   bool compareModels = false,
   Set<String> hiddenTargets = const {},
+  Map<String, double> pipePenaltyByProvider = const {},
 }) {
   final w = width < 1 ? 1 : width;
   final paintDepth = !applyPalette && depth == ColorDepth.truecolor
@@ -1500,13 +1549,15 @@ List<String> renderTopFrame({
   final trustTags = <ProviderQuota, ({String trustTag, String accountTag})>{};
   final tagBudget = _trailingTagBudget(w, columns) - evidenceWidthExtra;
   for (final q in cloud) {
+    final pipePenalty = pipePenaltyForQuota(q, pipePenaltyByProvider);
     // On a terminal with room to spare, a routine tag costs meter width while
     // saying the same thing on every healthy row. Drop it there and let the
     // meter grow; rows with something to disclose always keep their tag, and a
     // narrow terminal keeps every tag because the meter is short regardless.
-    final rawTrustTag = w >= _tagReserveWidth && _isRoutineLiveRead(q, now)
+    final rawTrustTag = w >= _tagReserveWidth &&
+            _isRoutineLiveRead(q, now, pipePenalty: pipePenalty)
         ? ''
-        : _topTrustTag(q, now);
+        : _topTrustTag(q, now, pipePenalty: pipePenalty);
     final rawAccountTag = accountTagFor(q);
     final usesInlineTagFit =
         !q.ok || q.windows.isEmpty || _isCollapsedSpent(q, now);
@@ -1545,12 +1596,14 @@ List<String> renderTopFrame({
     }
     final visibleTags =
         trustTags[q] ?? (trustTag: '', accountTag: accountTagFor(q));
+    final pipePenalty = pipePenaltyForQuota(q, pipePenaltyByProvider);
     final rows = _providerRows(q, now, w, s, p, barW, forecasts[q],
         selected: isSelected(q),
         columns: columns,
         trustTag: visibleTags.trustTag,
         accountTag: visibleTags.accountTag,
-        compact: compact);
+        compact: compact,
+        pipePenalty: pipePenalty);
     lines.addAll(rows);
     final admission = requestAdmissionLabel(q.requestAdmission);
     if (admission != null && !rows.any((row) => row.contains(admission))) {

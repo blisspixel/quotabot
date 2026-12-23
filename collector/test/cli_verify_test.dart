@@ -901,6 +901,82 @@ void main() {
         '--outcome=rate_limit',
       ]);
       expectExitCode(reportBad, 64);
+
+      final connectOk = await runCli([
+        'connect',
+        'claude',
+        '--verify',
+        '--json',
+      ]);
+      expectExitCode(connectOk, 0);
+      final connectJson =
+          jsonDecode(connectOk.stdout as String) as Map<String, dynamic>;
+      expect(connectJson['schema'], 'quotabot.connect.v1');
+      expect(connectJson['transport'], 'stdio');
+      expect((connectJson['guides'] as List).single['harness'], 'claude');
+      expect(connectJson['mcp_verify']['ok'], isTrue);
+
+      final connectBad = await runCli(['connect', 'unknown-harness']);
+      expectExitCode(connectBad, 64);
+
+      final reserve = await runCli([
+        'lease',
+        'reserve',
+        '--provider=claude',
+        '--lease-seconds=60',
+        '--json',
+      ]);
+      expectExitCode(reserve, 0);
+      final reserveJson =
+          jsonDecode(reserve.stdout as String) as Map<String, dynamic>;
+      expect(reserveJson['reserved'], isTrue);
+      final leaseId =
+          (reserveJson['lease'] as Map<String, dynamic>)['id'] as String;
+
+      final listed = await runCli(['lease', 'list', '--json']);
+      expectExitCode(listed, 0);
+      final listedJson =
+          jsonDecode(listed.stdout as String) as Map<String, dynamic>;
+      expect(listedJson['schema'], 'quotabot.leases.v1');
+      expect((listedJson['active_leases'] as List).length, 1);
+
+      final renewed = await runCli([
+        'lease',
+        'renew',
+        '--lease-id=$leaseId',
+        '--lease-seconds=240',
+        '--json',
+      ]);
+      expectExitCode(renewed, 0);
+      final renewJson =
+          jsonDecode(renewed.stdout as String) as Map<String, dynamic>;
+      expect(renewJson['schema'], 'quotabot.renew.v1');
+      expect(renewJson['renewed'], isTrue);
+
+      final released = await runCli([
+        'lease',
+        'release',
+        '--lease-id=$leaseId',
+        '--json',
+      ]);
+      expectExitCode(released, 0);
+      final releaseJson =
+          jsonDecode(released.stdout as String) as Map<String, dynamic>;
+      expect(releaseJson['schema'], 'quotabot.release.v1');
+      expect(releaseJson['released'], isTrue);
+
+      final doctorDrift = await runCli([
+        'doctor',
+        '--mock-provider=claude',
+        '--state=provider-drift',
+        '--json',
+      ]);
+      expectExitCode(doctorDrift, 0);
+      final doctorJson =
+          jsonDecode(doctorDrift.stdout as String) as Map<String, dynamic>;
+      final doctorProvider =
+          (doctorJson['providers'] as List).single as Map<String, dynamic>;
+      expect(doctorProvider['failure_category'], 'provider_drift');
     },
     timeout: Timeout.factor(2),
   );

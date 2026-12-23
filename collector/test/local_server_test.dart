@@ -2536,4 +2536,76 @@ void main() {
       await server.close(force: true);
     }
   });
+
+  test('POST /leases/renew validates auth, allowlist, and extends active TTL',
+      () async {
+    var current = _now;
+    final store = InMemoryRouteLeaseStore(idFactory: () => 'renew-lease-0001');
+    final reserved = store.reserve(
+      provider: 'claude',
+      account: 'work',
+      now: current,
+      leaseSeconds: 60,
+      weightPercent: 15,
+    );
+    expect(reserved.reserved, isTrue);
+
+    final server = await startLocalQuotabotServer(
+      port: 0,
+      snapshotProvider: () async => [_q('claude', 20)],
+      leaseStore: store,
+      mutationToken: _mutationToken,
+      now: () => current,
+    );
+    final base = 'http://127.0.0.1:${server.port}';
+    try {
+      final unauth = await _requestJson(
+        Uri.parse('$base/leases/renew'),
+        method: 'POST',
+        headers: const {'Content-Type': 'application/json'},
+        jsonBody: {'lease_id': 'renew-lease-0001'},
+      );
+      expect(unauth.status, HttpStatus.unauthorized);
+
+      final unknownKey = await _requestJson(
+        Uri.parse('$base/leases/renew'),
+        method: 'POST',
+        headers: const {
+          HttpHeaders.authorizationHeader: 'Bearer $_mutationToken',
+          'Content-Type': 'application/json',
+        },
+        jsonBody: {'lease_id': 'renew-lease-0001', 'extra': true},
+      );
+      expect(unknownKey.status, HttpStatus.badRequest);
+
+      current += 30;
+      final ok = await _requestJson(
+        Uri.parse('$base/leases/renew'),
+        method: 'POST',
+        headers: const {
+          HttpHeaders.authorizationHeader: 'Bearer $_mutationToken',
+          'Content-Type': 'application/json',
+        },
+        jsonBody: {'lease_id': 'renew-lease-0001', 'lease_seconds': 240},
+      );
+      expect(ok.status, HttpStatus.ok);
+      expect(ok.body['schema'], 'quotabot.renew.v1');
+      expect(ok.body['renewed'], isTrue);
+      expect((ok.body['lease'] as Map)['expires_at'], current + 240);
+
+      final missing = await _requestJson(
+        Uri.parse('$base/leases/renew'),
+        method: 'POST',
+        headers: const {
+          HttpHeaders.authorizationHeader: 'Bearer $_mutationToken',
+          'Content-Type': 'application/json',
+        },
+        jsonBody: {'lease_id': 'missing-lease-0001'},
+      );
+      expect(missing.status, HttpStatus.ok);
+      expect(missing.body['renewed'], isFalse);
+    } finally {
+      await server.close(force: true);
+    }
+  });
 }

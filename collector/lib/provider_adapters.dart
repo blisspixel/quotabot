@@ -13,6 +13,7 @@ import 'adapters/cursor.dart';
 import 'adapters/grok.dart';
 import 'adapters/kiro.dart';
 import 'adapters/lemonade.dart';
+import 'adapters/llamacpp.dart';
 import 'adapters/lmstudio.dart';
 import 'adapters/nvidia.dart';
 import 'adapters/ollama.dart';
@@ -45,6 +46,7 @@ enum ProviderFixtureKind {
   ollamaTags,
   lmStudioNativeModels,
   lemonadeModels,
+  llamacppModels,
   nvidiaModels,
 }
 
@@ -172,6 +174,16 @@ const kProviderAdapterRegistry = <ProviderAdapterRegistration>[
     fixtureFile: 'lemonade_models.json',
   ),
   ProviderAdapterRegistration(
+    id: llamacppProviderId,
+    displayName: llamacppProviderName,
+    adapterClass: ProviderAdapterClass.localRuntime,
+    sourceClasses: kLocalRuntimeSourceClasses,
+    collect: _collectLlamacpp,
+    cached: false,
+    fixtureKind: ProviderFixtureKind.llamacppModels,
+    fixtureFile: 'llamacpp_models.json',
+  ),
+  ProviderAdapterRegistration(
     id: nvidiaProviderId,
     displayName: nvidiaProviderName,
     adapterClass: ProviderAdapterClass.subscription,
@@ -286,6 +298,9 @@ Future<List<ProviderQuota>> _collectLmStudio() async =>
 
 Future<List<ProviderQuota>> _collectLemonade() async =>
     [await LemonadeAdapter().collect()];
+
+Future<List<ProviderQuota>> _collectLlamacpp() async =>
+    [await LlamacppAdapter().collect()];
 
 Future<List<ProviderQuota>> _collectNvidia() async =>
     [await NvidiaAdapter().collect()];

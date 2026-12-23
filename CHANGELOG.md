@@ -4,6 +4,43 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+## 0.13.0 - 2026-12-23
+
+- Add read-only `quotabot connect [<harness>] [--transport=stdio|http] [--verify] [--json]`
+  discovering installed agent harnesses (`claude`, `codex`, `opencode-1`,
+  `opencode-2`, `openclaw`, `hermes`, `antigravity`, `litellm`), rendering
+  copy-only MCP configs and content-free `report-outcome` hooks without
+  modifying host files, and running an in-memory MCP `tools/list` self-check.
+- Surface active harness and LiteLLM pipe penalties consistently across
+  `quotabot suggest` route candidates (`(-N% pipe penalty)`), `quotabot top`
+  status tags and detail rows (`-N% pipe`), `quotabot doctor` JSON and human
+  warnings (`pipe_penalty_percent`), and the desktop Quota Analytics
+  Routed Requests card.
+- Add bounded loopback `llamacpp` (`llama-server`) local runtime adapter reading
+  `GET /v1/models` and optional `GET /props` (`LLAMACPP_HOST`, `LLAMACPP_PORT`
+  defaulting to `8080`), stripping directory prefixes from `model_path`, plus
+  runtime audit manifest entries and a dedicated monochrome vector mark in
+  `app/lib/logos.dart`.
+- Add opt-in, fail-closed `fitr.quotabot.evidence.v1` benchmark evidence reader
+  for local models under `~/.fitr/results/*.quotabot.json` (read-only,
+  symlink-refusing, 64 KiB cap, 64-file cap, failing closed on stale, future,
+  digest/runtime/device mismatch, or unmapped task filters).
+- Add cross-agent lease renewal: `RouteLeaseStore.renew` (`renew_lease` MCP
+  tool returning `quotabot.renew.v1`, authenticated `POST /leases/renew` on
+  the local HTTP server, and `quotabot lease [list|reserve|renew|release]` CLI)
+  and deny `quotabot_renew_lease` alongside reserve/release/report hooks in
+  OpenCode advisory presets.
+- Add typed `FailureCategory` classification (`failure_category` in
+  `doctor --json`) and plain-English drift/failure explanations in `doctor` and
+  `quotabot top`, preserving distinct treatment of 5xx service errors versus 429
+  throttling.
+- Distinguish Antigravity partial pool exhaustion from full account exhaustion
+  when at least one named pool still has remaining quota (`PARTIAL` in
+  `doctor`, `partial (N% open)` in `top`, amber `partial` badge and
+  `weekly pool spent` in the desktop card, and `FailureCategory.none` instead of
+  `quota_exhausted`), keeping `providerHeadroom` fail-closed at the tightest
+  pool.
+
 ## 0.12.0 - 2026-12-23
 
 - Answer deadline-bounded advice calls (`collect`, `suggest`, `models`, and MCP)
@@ -20,7 +57,7 @@ Notable changes to quotabot. Newest first.
   `isCapacityRestored` / `capacity_restored` alert detection, and stale runtime
   lock pruning.
 - Add content-free outcome reporting via `quotabot report-outcome`, MCP
-  `report_outcome`, loopback HTTP `POST /outcome`, OpenCode denial hooks, and
+  `report_outcome`, loopback HTTP `POST /outcomes/report`, OpenCode denial hooks, and
   bounded `harness-outcomes.jsonl` storage.
 - Add bounded local-model comparison views in `quotabot top` (`c`) and desktop
   model inspection dialogs.

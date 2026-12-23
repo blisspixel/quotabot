@@ -5,6 +5,7 @@
 const ollamaDefaultPort = 11434;
 const lmStudioDefaultPort = 1234;
 const lemonadeDefaultPort = 13305;
+const llamacppDefaultPort = 8080;
 
 /// Maximum bytes accepted from one local runtime's metadata response. The
 /// limit applies while streaming, before JSON decoding or model normalization.

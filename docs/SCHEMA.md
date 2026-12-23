@@ -9,6 +9,14 @@ The Omarchy bar widget writes a separate redacted display file,
 [integrations/omarchy/README.md](../integrations/omarchy/README.md).
 That file is not a snapshot, a suggestion, or an MCP response.
 
+Version 0.13.0 extends `doctor --json` provider rows with `failure_category`
+(`none`, `auth_required`, `provider_drift`, `rate_limited`, `stale_cache`,
+`clock_invalid`, `network_unavailable`, `unverified`, `quota_exhausted`, or
+`configuration_error`) and optional `pipe_penalty_percent` when harness or
+LiteLLM pipe penalties are active, while local model entries may attach a
+verified `measured_evidence` object from optional `fitr.quotabot.evidence.v1`
+files.
+
 Version 0.11.14 adds presentation fields `read_state` and optional `next_step`
 to observed provider rows in the `doctor --json` snapshot. Undetected sources are
 omitted, as with other snapshot commands; `verify` reports registry coverage.
@@ -351,6 +359,15 @@ exact `selected` routing candidate and its content-blind `decision_id`, allowing
 an execution hook to verify the target it is about to dispatch. HTTP selection
 evaluates the caller's complete provider/account target set and writes the lease
 under one ledger lock.
+
+MCP `renew_lease`, authenticated loopback HTTP `POST /leases/renew`, and CLI
+`quotabot lease renew` emit `quotabot.renew.v1`: `as_of`, `renewed`, `reason`,
+`lease_id`, the nullable updated `lease` (with original `id`, `provider`,
+`account`, `created_at`, `weight_percent`, `client`, and `idempotency_key`
+preserved and `expires_at` updated), and `active_leases`. Invalid lease ids or
+TTLs fail before lock acquisition or ledger writes. `quotabot lease list --json`
+emits `quotabot.leases.v1`, and `quotabot connect --json` emits
+`quotabot.connect.v1`.
 
 MCP `release_provider` and authenticated loopback HTTP
 `POST /leases/release` emit `quotabot.release.v1`: `as_of`, `released`, `reason`,

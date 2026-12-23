@@ -788,6 +788,38 @@ Future<HttpServer> startLocalQuotabotServer({
     });
   }
 
+  void handleRenewMutation(
+    HttpRequest request,
+    Map<String, dynamic> body,
+  ) {
+    final unknown =
+        rejectUnknownFields(body, const {'lease_id', 'lease_seconds'});
+    final parsedId = parseLeaseId(body['lease_id']);
+    final parsedSeconds = parseLeaseSeconds(body['lease_seconds']);
+    final error = unknown ?? parsedId.error ?? parsedSeconds.error;
+    if (error != null ||
+        parsedId.value == null ||
+        parsedSeconds.value == null) {
+      writeJson(request, {'error': error}, HttpStatus.badRequest);
+      return;
+    }
+    final current = now();
+    final renewal = leaseStore.renew(
+      leaseId: parsedId.value!,
+      now: current,
+      leaseSeconds: parsedSeconds.value!,
+    );
+    writeJson(request, {
+      'schema': 'quotabot.renew.v1',
+      'as_of': current,
+      'renewed': renewal.renewed,
+      'reason': renewal.reason,
+      'lease_id': parsedId.value,
+      'lease': renewal.lease?.toJson(),
+      'active_leases': activeLeaseJson(renewal.activeLeases),
+    });
+  }
+
   void handleOutcomeReportMutation(
     HttpRequest request,
     Map<String, dynamic> body,
@@ -989,6 +1021,8 @@ Future<HttpServer> startLocalQuotabotServer({
     switch (request.uri.path) {
       case '/leases/reserve':
         await handleReserveMutation(request, decoded.body!);
+      case '/leases/renew':
+        handleRenewMutation(request, decoded.body!);
       case '/leases/release':
         handleReleaseMutation(request, decoded.body!);
       case '/outcomes/report':
@@ -1258,6 +1292,7 @@ Future<HttpServer> startLocalQuotabotServer({
     }
     final path = request.uri.path;
     final mutationPath = path == '/leases/reserve' ||
+        path == '/leases/renew' ||
         path == '/leases/release' ||
         path == '/outcomes/report';
     if (mutationPath) {

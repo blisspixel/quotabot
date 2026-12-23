@@ -970,6 +970,8 @@ void main() {
     );
     await tester.pump();
 
+    expect(find.text('weekly pool spent'), findsOneWidget);
+    expect(find.text('weekly spent'), findsNothing);
     expect(find.text('Named pools'), findsOneWidget);
     expect(find.text('Model-specific quota (separate)'), findsNothing);
     expect(
@@ -978,6 +980,48 @@ void main() {
     );
     expect(find.text('Gemini Models weekly'), findsOneWidget);
     expect(find.text('Claude and GPT models weekly'), findsOneWidget);
+    final chrome = AppChromeTheme.forSpec(Brightness.dark, appThemeDark);
+    expect(providerStatus(quota, now, chrome: chrome).color, chrome.warning);
+    expect(
+      desktopProviderStateChip(
+        quota,
+        now,
+        chrome: chrome,
+        errorColor: chrome.error,
+      ),
+      ('partial', chrome.warning),
+    );
+    final allSpent = ProviderQuota(
+      provider: antigravityProviderId,
+      displayName: antigravityProviderName,
+      account: 'default',
+      asOf: now,
+      windows: quota.windows,
+      modelQuotas: [
+        ModelQuota(
+          model: 'Gemini Models',
+          usedPercent: 100,
+          resetsAt: now + 5 * 86400,
+          windowLabel: 'weekly',
+        ),
+        ModelQuota(
+          model: 'Claude and GPT models',
+          usedPercent: 100,
+          resetsAt: now + 6 * 86400,
+          windowLabel: 'weekly',
+        ),
+      ],
+    );
+    expect(providerStatus(allSpent, now, chrome: chrome).color, chrome.error);
+    expect(
+      desktopProviderStateChip(
+        allSpent,
+        now,
+        chrome: chrome,
+        errorColor: chrome.error,
+      ),
+      ('spent', chrome.error),
+    );
     expect(tester.takeException(), isNull);
   });
 

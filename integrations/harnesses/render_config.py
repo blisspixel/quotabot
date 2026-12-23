@@ -47,6 +47,11 @@ def _lease_denials() -> list[dict[str, str]]:
             "effect": "deny",
         },
         {
+            "action": "quotabot_renew_lease",
+            "resource": "*",
+            "effect": "deny",
+        },
+        {
             "action": "quotabot_report_outcome",
             "resource": "*",
             "effect": "deny",
@@ -142,6 +147,7 @@ def render_config(
             "tools": {
                 "quotabot_reserve_provider": False,
                 "quotabot_release_provider": False,
+                "quotabot_renew_lease": False,
                 "quotabot_report_outcome": False,
             },
         }

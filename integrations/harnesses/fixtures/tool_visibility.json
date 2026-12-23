@@ -8,6 +8,7 @@
     "decide_now",
     "reserve_provider",
     "release_provider",
+    "renew_lease",
     "report_outcome",
     "provider_with_most_headroom",
     "check_provider_availability",

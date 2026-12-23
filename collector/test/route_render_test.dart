@@ -12,6 +12,7 @@ RouteCandidate _candidate({
   String? driftReason,
   double? confidence,
   double? strandProbability,
+  double pipeDiscount = 0,
   bool capabilityLimited = false,
   bool capabilityBudgetLimited = false,
   String? bindingPool,
@@ -34,6 +35,7 @@ RouteCandidate _candidate({
       driftReason: driftReason,
       confidence: confidence,
       strandProbability: strandProbability,
+      pipeDiscount: pipeDiscount,
       capabilityLimited: capabilityLimited,
       capabilityBudgetLimited: capabilityBudgetLimited,
       bindingPool: bindingPool,
@@ -78,6 +80,15 @@ void main() {
     );
     expect(staleLine, contains('48% free, last known'));
     expect(staleLine, contains('unavailable'));
+  });
+
+  test('active pipe penalty is rendered explicitly on route candidates', () {
+    final penalized = routeCandidateGlanceLine(
+      _candidate(provider: 'claude', headroom: 90, pipeDiscount: 35),
+      style: plain,
+      provenance: '[live]',
+    );
+    expect(penalized, contains('-35% pipe penalty'));
   });
 
   test('a capability-limited candidate with headroom reads "no capable model"',

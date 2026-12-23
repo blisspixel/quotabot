@@ -262,6 +262,45 @@ void main() {
         isEmpty,
       );
     });
+
+    test('openDisagreementPoolHeadroom detects an open Antigravity pool', () {
+      expect(
+        openDisagreementPoolHeadroom(
+          split(modelQuotas: const [claude, gemini]),
+          _now,
+        ),
+        100.0,
+      );
+      expect(
+        openDisagreementPoolHeadroom(
+          split(modelQuotas: const [
+            gemini,
+            ModelQuota(
+              model: 'Claude and GPT models',
+              usedPercent: 100,
+              resetsAt: _now + 6 * 86400,
+              windowLabel: '5h',
+            ),
+          ]),
+          _now,
+        ),
+        isNull,
+      );
+      expect(
+        openDisagreementPoolHeadroom(
+          ProviderQuota(
+            provider: 'claude',
+            displayName: 'Claude',
+            account: 'a',
+            asOf: _now,
+            windows: [QuotaWindow(label: 'weekly', usedPercent: 100)],
+            modelQuotas: const [gemini, claude],
+          ),
+          _now,
+        ),
+        isNull,
+      );
+    });
   });
 
   group('sparseScopedModelQuotas', () {

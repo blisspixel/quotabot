@@ -475,6 +475,19 @@ List<ProviderRuntimeAccess> defaultProviderRuntimeAccess({
       ],
     ),
     ProviderRuntimeAccess(
+      provider: llamacppProviderId,
+      displayName: llamacppProviderName,
+      kind: 'local',
+      network: [
+        _localRuntime(env, 'LLAMACPP_HOST', llamacppDefaultPort, '/v1/models',
+            'llama.cpp OpenAI-compatible model metadata',
+            portVariable: 'LLAMACPP_PORT'),
+        _localRuntime(env, 'LLAMACPP_HOST', llamacppDefaultPort, '/props',
+            'llama.cpp server model and context metadata',
+            portVariable: 'LLAMACPP_PORT'),
+      ],
+    ),
+    ProviderRuntimeAccess(
       provider: nvidiaProviderId,
       displayName: nvidiaProviderName,
       kind: 'subscription',
@@ -544,6 +557,9 @@ List<RuntimeAccessRecord> _sharedReads(
         'content-free harness outcome metadata for pipe-health penalties'),
     _fileWrite(join(config, 'quotabot/$harnessOutcomesFileName'),
         'bounded harness outcome appends from report-outcome'),
+    _file(join(h, '.fitr/results/*.quotabot.json'),
+        'optional sealed fitr local model benchmark evidence',
+        dataClass: 'local_runtime_metadata'),
     if (operatingSystem == 'linux')
       if (activityStateRoot(env) case final String root)
         _file(join(root, 'omarchy/agents/usage/<collector>.json'),
@@ -755,4 +771,5 @@ const _localProviderIds = {
   ollamaProviderId,
   lmStudioProviderId,
   lemonadeProviderId,
+  llamacppProviderId,
 };

@@ -20,6 +20,7 @@ import 'package:quotabot_collector/cli_layout.dart';
 import 'package:quotabot_collector/cli_stdio.dart';
 import 'package:quotabot_collector/collect_progress.dart';
 import 'package:quotabot_collector/collector.dart';
+import 'package:quotabot_collector/connect.dart';
 import 'package:quotabot_collector/demo.dart' as demo;
 import 'package:quotabot_collector/drift.dart';
 import 'package:quotabot_collector/http_client.dart';
@@ -45,7 +46,7 @@ import 'package:quotabot_collector/webhook.dart';
 /// Live reads may contact provider metadata endpoints and refresh bounded local
 /// state.
 
-const _version = '0.12.0';
+const _version = '0.13.0';
 
 /// Documented, stable CLI exit codes a shell or agent can branch on:
 /// 0 success; 64 usage error (bad arguments or an unknown provider); 65 a
@@ -894,6 +895,12 @@ Future<void> _runMain(List<String> rawArgs) async {
     case 'claude-status':
       await _runClaudeStatus(flags, wantsJson);
       return;
+    case 'connect':
+      await _runConnect(pos.skip(1).toList(), flags, wantsJson);
+      return;
+    case 'lease':
+      _runLease(pos.skip(1).toList(), flags, wantsJson);
+      return;
     case 'explain':
       _runExplain(flags, wantsJson, profile, excludedProviders);
       return;
@@ -933,25 +940,37 @@ Future<void> _runMain(List<String> rawArgs) async {
     return;
   }
   if (cmd.isEmpty || cmd == 'status' || cmd == 'doctor') {
+    final docNow = nowEpoch();
     final sessionProjection = cmd == 'doctor' && !_usingSimulation
-        ? claudeStatusDoctorJson(nowEpoch())
+        ? claudeStatusDoctorJson(docNow)
         : null;
-    wantsJson
-        ? print(_jsonPretty({
-            ..._snapshot(results, incidentInventory, profile),
-            if (cmd == 'doctor')
-              'providers': results
-                  .map((q) => doctorProviderJson(q, nowEpoch()))
-                  .toList(),
-            if (sessionProjection != null)
-              'claude_session_projection': sessionProjection,
-          }))
-        : _printDoctor(
-            results,
-            preferenceOrder: profile?.preferenceOrder ?? const [],
-            analyticsIncidentInventory: incidentInventory,
-            hiddenTargets: _routeHintHiddenTargets(profile, excludedProviders),
-          );
+    if (wantsJson) {
+      final pipePenalties = cmd == 'doctor'
+          ? _pipePenaltyFor(results, docNow)
+          : const <String, double>{};
+      print(_jsonPretty({
+        ..._snapshot(results, incidentInventory, profile),
+        if (cmd == 'doctor')
+          'providers': results
+              .map(
+                (q) => doctorProviderJson(
+                  q,
+                  docNow,
+                  pipePenalty: pipePenaltyForQuota(q, pipePenalties),
+                ),
+              )
+              .toList(),
+        if (sessionProjection != null)
+          'claude_session_projection': sessionProjection,
+      }));
+    } else {
+      _printDoctor(
+        results,
+        preferenceOrder: profile?.preferenceOrder ?? const [],
+        analyticsIncidentInventory: incidentInventory,
+        hiddenTargets: _routeHintHiddenTargets(profile, excludedProviders),
+      );
+    }
     return;
   }
 }
@@ -1896,6 +1915,7 @@ String? _stringOption(Iterable<String> flags, String name, String? dflt) {
 const _valueOptions = {
   'account',
   'budget',
+  'client',
   'cost-penalty',
   'cost-weight',
   'current-price',
@@ -1904,8 +1924,10 @@ const _valueOptions = {
   'exclude',
   'harness',
   'http-status',
+  'idempotency-key',
   'interval',
   'lease-id',
+  'lease-seconds',
   'limit',
   'min-context',
   'min-free',
@@ -1929,10 +1951,12 @@ const _valueOptions = {
   'tier-floor',
   'tier-plan',
   'tier-risk',
+  'transport',
   'reset',
   'used',
   'waste-threshold',
   'webhook',
+  'weight',
   'window',
   'target',
 };
@@ -1966,6 +1990,7 @@ const _switchOptions = {
   '--truecolor',
   '--tuned-burn',
   '--verbose',
+  '--verify',
   '--use-expiring-quota',
   '--version',
   '--yes',
@@ -2011,6 +2036,7 @@ String? _commandOptionError(String command, Set<String> flags) {
     '',
     'status',
     'claude-status',
+    'connect',
     'doctor',
     'json',
     'check',
@@ -2021,6 +2047,7 @@ String? _commandOptionError(String command, Set<String> flags) {
     'watch',
     'models',
     'calibration',
+    'lease',
     'manual',
     'explain',
     'verify',
@@ -2044,6 +2071,18 @@ String? _commandOptionError(String command, Set<String> flags) {
   switch (command) {
     case 'check':
       allowed.add('account');
+    case 'connect':
+      allowed.addAll(const {'transport', 'verify'});
+    case 'lease':
+      allowed.addAll(const {
+        'account',
+        'client',
+        'idempotency-key',
+        'lease-id',
+        'lease-seconds',
+        'provider',
+        'weight',
+      });
     case 'manual':
       allowed.addAll(const {
         'account',
@@ -2195,6 +2234,8 @@ String? _positionalError(String command, List<String> positionals) {
     'login' ||
     'logout' ||
     'check' ||
+    'connect' ||
+    'lease' ||
     'stats' ||
     'hide' ||
     'unhide' ||
@@ -2584,6 +2625,7 @@ Future<void> _runTop(
       now,
       preferenceOrder: preferenceOrder,
     );
+    final pipePenalties = _pipePenaltyFor(data, now);
     final lines = renderTopFrame(
       providers: sortProvidersForTop(data, suggestion, now, sort),
       suggestion: suggestion,
@@ -2596,6 +2638,7 @@ Future<void> _runTop(
       updated: _usingSimulation ? 'SIMULATION' : '',
       sort: sort == TopSort.defaultOrder ? '' : sort.label,
       hiddenTargets: routeHintHidden,
+      pipePenaltyByProvider: pipePenalties,
     );
     stdout.writeln(lines.join('\n'));
     if (!anyProviderUsable(data, now)) exitCode = _exitUnavailable;
@@ -2603,6 +2646,7 @@ Future<void> _runTop(
   }
 
   var data = <ProviderQuota>[];
+  var pipePenalties = const <String, double>{};
   var loading = true;
   var lastCollect = 0;
   var failStreak = 0;
@@ -2678,6 +2722,7 @@ Future<void> _runTop(
         color: color,
         clock: _clock(),
         hiddenTargets: {...routeHintHidden, ...hidden},
+        pipePenaltyByProvider: pipePenalties,
         depth: depth,
         palette: palette,
         applyPalette: applyPalette,
@@ -2738,6 +2783,7 @@ Future<void> _runTop(
     apply: (fresh) {
       data = fresh;
       lastCollect = nowEpoch();
+      pipePenalties = _pipePenaltyFor(fresh, lastCollect);
       loading = false;
       refreshing = false;
       refreshFailure = '';
@@ -3201,8 +3247,14 @@ void _printHelp([String? command]) {
     '  suggest             which subscription to use next (ranked); add a model'
     ' filter (e.g. --task) to get one recommended model',
   );
+  _helpLine(
+    '  lease [action]      inspect, reserve, renew, or release local routing leases',
+  );
   _helpLine('');
   _helpLine(head('CONNECT'));
+  _helpLine(
+    '  connect [harness]   print MCP and outcome hook recipes without editing host files (--transport, --verify)',
+  );
   _helpLine(
     '  login <provider>    connect grok, antigravity, claude, or codex '
     '(adds a refreshable path; inspect with doctor)',
@@ -3956,6 +4008,297 @@ void _runReportOutcome(Set<String> flags, bool wantsJson) {
   }
 }
 
+Future<void> _runConnect(
+  List<String> rest,
+  Set<String> flags,
+  bool wantsJson,
+) async {
+  final transport = _stringOption(flags, 'transport', 'stdio')!;
+  final normalizedTransport = transport.trim().toLowerCase();
+  if (normalizedTransport != 'stdio' && normalizedTransport != 'http') {
+    stderr.writeln(
+      'quotabot: invalid --transport "$transport" (use stdio or http)',
+    );
+    exitCode = _exitUsage;
+    return;
+  }
+  final targetArg = rest.isEmpty ? null : rest.first;
+  String? target;
+  if (targetArg != null) {
+    target = normalizeConnectTarget(targetArg);
+    if (target == null) {
+      stderr.writeln(
+        'quotabot: unknown harness "$targetArg" '
+        '(use ${connectTargets.join(', ')})',
+      );
+      exitCode = _exitUsage;
+      return;
+    }
+  }
+
+  final verifyRequested = flags.contains('--verify');
+  final selfCheck = verifyRequested ? await verifyMcpSelfCheck() : null;
+  if (selfCheck != null && !selfCheck.ok) {
+    exitCode = 1;
+  }
+
+  final detected =
+      _usingSimulation ? const <String>[] : detectInstalledHarnesses();
+  final guides = target != null
+      ? <HarnessConnectionGuide>[
+          renderHarnessConnection(target, transport: normalizedTransport),
+        ]
+      : <HarnessConnectionGuide>[
+          for (final id in detected)
+            renderHarnessConnection(id, transport: normalizedTransport),
+        ];
+
+  if (wantsJson) {
+    print(_jsonPretty({
+      'schema': connectReportSchema,
+      'transport': normalizedTransport,
+      'detected_harnesses': detected,
+      'supported_harnesses': connectTargets,
+      'guides': [for (final guide in guides) guide.toJson()],
+      if (selfCheck != null) 'mcp_verify': selfCheck.toJson(),
+    }));
+    return;
+  }
+
+  if (target == null) {
+    _helpLine(
+      '${style.bold('quotabot connect')}  '
+      '${style.dim('(read-only connection recipes; host files are never modified)')}',
+    );
+    _helpLine('');
+    if (detected.isEmpty) {
+      _helpLine(
+        'No local harness directories detected. Supported targets:',
+      );
+      _helpLine('  ${connectTargets.join(', ')}');
+      _helpLine('Run: quotabot connect <harness> [--transport=stdio|http]');
+    } else {
+      _helpLine('Detected harnesses: ${detected.join(', ')}');
+      _helpLine(
+        'Print one recipe: quotabot connect <harness> [--transport=stdio|http]',
+      );
+      for (final guide in guides) {
+        _helpLine('');
+        for (final line in guide.lines) {
+          _helpLine(line);
+        }
+      }
+    }
+  } else {
+    for (final line in guides.single.lines) {
+      _helpLine(line);
+    }
+  }
+
+  if (selfCheck != null) {
+    _helpLine('');
+    if (selfCheck.ok) {
+      _helpLine(
+        style.green(
+          'MCP self-check passed: ${selfCheck.toolCount} tools listed in ${selfCheck.elapsedMs}ms',
+        ),
+      );
+    } else {
+      _helpLine(
+        style.red(
+          'MCP self-check failed: ${selfCheck.error ?? 'unknown error'}',
+        ),
+      );
+    }
+  }
+}
+
+void _runLease(
+  List<String> rest,
+  Set<String> flags,
+  bool wantsJson,
+) {
+  final action = (rest.isEmpty ? 'list' : rest.first).trim().toLowerCase();
+  if (!const {'list', 'reserve', 'renew', 'release'}.contains(action)) {
+    stderr.writeln(
+      'quotabot: unknown lease action "$action" '
+      '(use list, reserve, renew, or release)',
+    );
+    exitCode = _exitUsage;
+    return;
+  }
+
+  final now = nowEpoch();
+  const store = FileRouteLeaseStore();
+  switch (action) {
+    case 'list':
+      final state = store.activeState(now);
+      if (wantsJson) {
+        print(_jsonPretty({
+          'schema': 'quotabot.leases.v1',
+          'as_of': now,
+          'lease_store_available': state.available,
+          if (!state.available && state.reason != null)
+            'lease_store_reason': state.reason,
+          'active_leases': state.activeLeases.map((l) => l.toJson()).toList(),
+          'discounts': leaseDiscounts(state.activeLeases)
+              .map((d) => d.toJson())
+              .toList(),
+        }));
+      } else if (!state.available) {
+        stderr
+            .writeln('quotabot: ${state.reason ?? 'lease store unavailable'}');
+        exitCode = _exitUnavailable;
+        return;
+      } else if (state.activeLeases.isEmpty) {
+        _helpLine('No active routing leases.');
+      } else {
+        for (final lease in state.activeLeases) {
+          final remaining = (lease.expiresAt - now).clamp(0, 1 << 31);
+          _helpLine(
+            '${lease.id}  ${lease.provider}/${lease.account}  '
+            '-${lease.weightPercent.round()}%  ${remaining}s left',
+          );
+        }
+      }
+      if (!state.available) exitCode = _exitUnavailable;
+      return;
+    case 'reserve':
+      final rawProvider = _stringOption(flags, 'provider', null);
+      final parsedProvider = parseExactProviderSelector(rawProvider);
+      final rawAccount = _stringOption(flags, 'account', null);
+      final parsedAccount = rawAccount == null
+          ? (value: 'default', error: null)
+          : parseExactAccountSelector(rawAccount);
+      final secondsRaw = _stringOption(flags, 'lease-seconds', null);
+      final secondsParsed = secondsRaw == null
+          ? (value: defaultLeaseSeconds, error: null)
+          : int.tryParse(secondsRaw) == null
+              ? (value: null, error: 'lease_seconds must be an integer')
+              : parseLeaseSeconds(int.parse(secondsRaw));
+      final weightRaw = _stringOption(flags, 'weight', null);
+      final weightParsed = weightRaw == null
+          ? (value: defaultLeaseWeightPercent, error: null)
+          : double.tryParse(weightRaw) == null
+              ? (value: null, error: 'weight_percent must be numeric')
+              : parseLeaseWeight(double.parse(weightRaw));
+      final clientParsed =
+          parseLeaseClient(_stringOption(flags, 'client', null));
+      final rawKey = _stringOption(flags, 'idempotency-key', null);
+      final keyParsed = parseIdempotencyKey(rawKey);
+      final error = parsedProvider.error ??
+          parsedAccount.error ??
+          secondsParsed.error ??
+          weightParsed.error ??
+          clientParsed.error ??
+          keyParsed.error;
+      if (error != null || parsedProvider.value == null) {
+        stderr.writeln('quotabot: $error');
+        exitCode = _exitUsage;
+        return;
+      }
+      final reservation = store.reserve(
+        provider: parsedProvider.value!,
+        account: parsedAccount.value ?? 'default',
+        now: now,
+        leaseSeconds: secondsParsed.value!,
+        weightPercent: weightParsed.value!,
+        client: clientParsed.value,
+        idempotencyKey: keyParsed.value,
+      );
+      if (wantsJson) {
+        print(_jsonPretty({
+          'schema': 'quotabot.reserve.v1',
+          'as_of': now,
+          'reserved': reservation.reserved,
+          'reused': reservation.reused,
+          'reason': reservation.reason,
+          'lease': reservation.lease?.toJson(),
+          'active_leases': leaseDiscounts(reservation.activeLeases)
+              .map((d) => d.toJson())
+              .toList(),
+        }));
+      } else if (reservation.reserved && reservation.lease != null) {
+        final lease = reservation.lease!;
+        _helpLine(
+          '${style.bold(lease.provider)}: ${reservation.reused ? 'reused' : 'reserved'} '
+          '${lease.id} (${lease.expiresAt - now}s TTL)',
+        );
+      } else {
+        stderr.writeln('quotabot: ${reservation.reason}');
+      }
+      if (!reservation.reserved) exitCode = _exitUnavailable;
+      return;
+    case 'renew':
+      final parsedId = parseLeaseId(_stringOption(flags, 'lease-id', null));
+      final secondsRaw = _stringOption(flags, 'lease-seconds', null);
+      final secondsParsed = secondsRaw == null
+          ? (value: defaultLeaseSeconds, error: null)
+          : int.tryParse(secondsRaw) == null
+              ? (value: null, error: 'lease_seconds must be an integer')
+              : parseLeaseSeconds(int.parse(secondsRaw));
+      final error = parsedId.error ?? secondsParsed.error;
+      if (error != null || parsedId.value == null) {
+        stderr.writeln('quotabot: $error');
+        exitCode = _exitUsage;
+        return;
+      }
+      final renewal = store.renew(
+        leaseId: parsedId.value!,
+        now: now,
+        leaseSeconds: secondsParsed.value!,
+      );
+      if (wantsJson) {
+        print(_jsonPretty({
+          'schema': 'quotabot.renew.v1',
+          'as_of': now,
+          'renewed': renewal.renewed,
+          'reason': renewal.reason,
+          'lease_id': parsedId.value,
+          'lease': renewal.lease?.toJson(),
+          'active_leases': leaseDiscounts(renewal.activeLeases)
+              .map((d) => d.toJson())
+              .toList(),
+        }));
+      } else if (renewal.renewed && renewal.lease != null) {
+        _helpLine(
+          '${style.bold(renewal.lease!.id)}: renewed (${renewal.lease!.expiresAt - now}s TTL)',
+        );
+      } else {
+        stderr.writeln('quotabot: ${renewal.reason}');
+      }
+      if (!renewal.renewed) exitCode = _exitUnavailable;
+      return;
+    case 'release':
+      final parsedId = parseLeaseId(_stringOption(flags, 'lease-id', null));
+      if (parsedId.error != null || parsedId.value == null) {
+        stderr.writeln('quotabot: ${parsedId.error}');
+        exitCode = _exitUsage;
+        return;
+      }
+      final release = store.release(leaseId: parsedId.value!, now: now);
+      if (wantsJson) {
+        print(_jsonPretty({
+          'schema': 'quotabot.release.v1',
+          'as_of': now,
+          'released': release.released,
+          'reason': release.reason,
+          'lease_id': parsedId.value,
+          'lease': release.lease?.toJson(),
+          'active_leases': leaseDiscounts(release.activeLeases)
+              .map((d) => d.toJson())
+              .toList(),
+        }));
+      } else if (release.released) {
+        _helpLine('${style.bold(parsedId.value!)}: released');
+      } else {
+        stderr.writeln('quotabot: ${release.reason}');
+      }
+      if (!release.released) exitCode = _exitUnavailable;
+      return;
+  }
+}
+
 Future<void> _runStats(
   List<String> rest,
   bool wantsJson,
@@ -4450,6 +4793,7 @@ String _stateStyled(String state) {
       return style.cyan(padded);
     case 'cached':
     case 'sign-in needed':
+    case 'PARTIAL':
     case 'NEEDS REVIEW':
     case 'UNVERIFIED':
       return style.yellow(padded);
@@ -4596,6 +4940,7 @@ ProviderQuota? _findQuota(
 
 String _providerReadStateLabel(String state) => switch (state) {
       'OUT OF QUOTA' => 'live',
+      'PARTIAL' => 'live',
       'PROVIDER DRIFT' => 'provider drift',
       'NEEDS REVIEW' => 'review reading',
       'UNVERIFIED' => 'unverified',
@@ -4649,20 +4994,35 @@ String doctorProviderState(ProviderQuota q, int now) {
   if (!isTrustedQuotaEvidenceAt(q, now)) return 'UNVERIFIED';
   final headroom = providerHeadroom(q, now);
   if (headroom == null) return 'UNVERIFIED';
-  return headroom <= kSpentHeadroomFloor
-      ? 'OUT OF QUOTA'
-      : q.sharedFromCaptureAt == q.asOf
-          ? 'live shared'
-          : 'live';
+  if (headroom <= kSpentHeadroomFloor) {
+    return openDisagreementPoolHeadroom(q, now) != null
+        ? 'PARTIAL'
+        : 'OUT OF QUOTA';
+  }
+  return q.sharedFromCaptureAt == q.asOf ? 'live shared' : 'live';
 }
 
 /// Add doctor readiness without rewriting the normalized failure evidence.
-Map<String, dynamic> doctorProviderJson(ProviderQuota q, int now) => {
-      ...q.toJson(),
-      'read_state': doctorProviderState(q, now),
-      if (doctorRecoveryHint(q, doctorProviderState(q, now)) case final hint?)
-        'next_step': hint,
-    };
+Map<String, dynamic> doctorProviderJson(
+  ProviderQuota q,
+  int now, {
+  double pipePenalty = 0,
+}) {
+  final state = doctorProviderState(q, now);
+  final failureCategory = classifyProviderFailure(
+    q,
+    now: now,
+    activePipePenalty: pipePenalty,
+  );
+  return {
+    ...q.toJson(),
+    'read_state': state,
+    'failure_category': failureCategory.wireName,
+    if (pipePenalty > 0)
+      'pipe_penalty_percent': double.parse(pipePenalty.toStringAsFixed(1)),
+    if (doctorRecoveryHint(q, state) case final hint?) 'next_step': hint,
+  };
+}
 
 String doctorModelSummary(
   String provider,
@@ -4733,6 +5093,7 @@ void _printDoctor(
   Set<String> hiddenTargets = const {},
 }) {
   final now = nowEpoch();
+  final pipePenalties = _pipePenaltyFor(results, now);
   final storageNoticesByIdentity = _usingSimulation
       ? const <String, AnalyticsStorageNotice>{}
       : {
@@ -4839,6 +5200,14 @@ void _printDoctor(
       );
       _humanLine('  $indent ${_stateColumn('models')} $summary');
     }
+    final activePipePenalty = pipePenaltyForQuota(q, pipePenalties);
+    if (activePipePenalty > 0 && !q.isLocal) {
+      _humanLine(
+        '  $indent ${_stateColumn('')} '
+        '${style.yellow('! active pipe penalty (-${activePipePenalty.round()}% in routing); '
+            'check quota or retry-after')}',
+      );
+    }
     if (q.driftReason != null) {
       final detected = q.driftObservedAt == null
           ? ''
@@ -4848,6 +5217,17 @@ void _printDoctor(
         '${style.red('! provider drift$detected: ${q.driftReason}; '
             '${_providerDriftEvidenceSummary(q)}')}',
       );
+      final cause = plainFailureCause(
+        q,
+        now: now,
+        activePipePenalty: activePipePenalty,
+      );
+      if (cause != null) {
+        _humanLine(
+          '  $indent ${_stateColumn('')} ${style.dim(cause)}',
+          hang: detailHang,
+        );
+      }
     }
     if (q.suspect != null) {
       _humanLine(

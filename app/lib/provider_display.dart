@@ -418,6 +418,7 @@ String providerSetupText(String provider) {
     case 'ollama':
     case 'lmstudio':
     case 'lemonade':
+    case 'llamacpp':
       return 'Local runtime. Start its server and check its model inventory. '
           'quotabot reads installed and loaded model metadata without loading '
           'a model. Token-required metadata access is reported; quotabot does '

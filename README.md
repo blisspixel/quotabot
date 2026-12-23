@@ -3,24 +3,52 @@
 [![CI](https://github.com/blisspixel/quotabot/actions/workflows/ci.yml/badge.svg)](https://github.com/blisspixel/quotabot/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-**htop for your agentic-AI quota plans.**
+**The local AI quota control plane.**
 
-quotabot shows how much included quota remains across AI coding subscriptions
-and recommends where to send the next request. It also inspects supported local
-runtimes (loaded models, active context, and memory/hardware fit) so you can
-route on-device directly or fall back when subscription caps run low.
+Check remaining quota across your AI coding subscriptions, inspect ready models
+on local runtimes (`Ollama`, `LM Studio`, `Lemonade`, `llama.cpp`), and route the
+next agent turn or CLI command cleanly. Zero proxy hops, zero prompts or source
+code read, zero usage tokens spent.
 
-> **Current stable:** 0.11.28. quotabot remains under active 0.x development.
-> **Pending publication:** 0.12.0.
-> **Next:** installed harness proof, idle-machine account freshness, a positive
-> on-device producer, and a supported Claude quota integration remain open.
-> Native signing proceeds alongside product development and remains a 1.0
-> release gate. See [roadmap Next](ROADMAP.md#next) and the
-> [documentation index](docs/README.md).
+```text
+$ quotabot suggest
+next  Claude   81% free   weekly resets Thu 3:00 PM   [authoritative, quota plan]
+alt   Codex    64% free   weekly resets Sat 11:00 AM  [authoritative, quota plan]
+safe  llama.cpp  qwen2.5-coder-14b-q4_k_m loaded (16K running context)
 
-quotabot is a local advisor, not a proxy. Quota and routing reads make no model
-calls, spend zero usage tokens, and never read prompts or source code. The CLI
-is the complete workflow; the desktop app is optional.
+$ quotabot connect claude --verify
+MCP self-check passed: 11 tools listed in 18ms
+```
+
+*Illustrative example; run `quotabot connect` to print copy-only snippets for
+your installed harnesses.*
+
+## Why quotabot
+
+| Tool category | Knows subscription reset & spend windows | Coordinates multi-agent leases & MCP | Zero inference proxy / zero prompt access |
+|---|---|---|---|
+| **Menu-bar quota widgets** | Usually read-only | No routing, leases, or MCP server | Local UI only |
+| **API / router proxies** | Focused on API keys & tokens | Requests pass through the proxy | Sits inline with prompts & responses |
+| **quotabot** | **Yes**, fail-closed across windows | **Yes**, MCP, HTTP leases, outcome feedback, `wait` | **Yes**, metadata-only advisor, never a proxy |
+
+## How agent routing works
+
+```mermaid
+flowchart LR
+  Agent["Coding Agent or Harness"] -->|"decide_now / suggest_provider"| Core["quotabot MCP or HTTP Advisor"]
+  Core -->|"reserve_provider / renew_lease"| Leases["Local File Lease Store"]
+  Agent -->|"runs work directly with provider"| Provider["Claude / Codex / Antigravity / Local Runtime"]
+  Provider -->|"if throttled or saturated"| Wait["quotabot wait / report-outcome"]
+  Wait -->|"capacity_restored / pipe penalty"| Core
+  Agent -->|"release_provider"| Leases
+```
+
+Quota reads make no generation calls and never modify host credentials or
+application configs. Failed or drifted reads fail closed on availability and hold
+the last trusted reading visibly stale until verified recovery.
+
+> **Current stable:** 0.11.28.
+> **Pending publication:** 0.13.0.
 
 ## What it looks like
 
@@ -71,34 +99,52 @@ curl -fsSL https://raw.githubusercontent.com/blisspixel/quotabot/main/install.sh
 irm https://raw.githubusercontent.com/blisspixel/quotabot/main/install.ps1 | iex
 ```
 
-Restart the terminal, then run:
+Restart the terminal, then inspect your setup and connect your agent harness:
 
 ```bash
 quotabot doctor
 quotabot suggest
+quotabot connect
 ```
 
-`doctor` explains missing, stale, or sign-in-needed sources with exact repair
-commands. `suggest` ranks usable accounts and supplies a local fallback when one
-is available. Run `quotabot update` to stay current. See the
-[setup guide](docs/SETUP.md) for inspect-before-run installation, login,
-multi-machine setup, updates, rollback, and uninstall.
+`doctor` explains missing, stale, drifted, or sign-in-needed sources with
+typed `failure_category` classifications and exact repair commands. `suggest`
+ranks usable accounts and supplies an on-device fallback when available.
+`quotabot connect` detects installed harnesses (`claude`, `codex`, `opencode-1`,
+`opencode-2`, `openclaw`, `hermes`, `antigravity`, `litellm`) and prints
+copy-only MCP and content-free outcome hook configs without touching host files.
+Run `quotabot update` to stay current. See the [setup guide](docs/SETUP.md) for
+inspect-before-run installation, login, multi-machine setup, rollback, and
+uninstall.
 
 ## Core commands
+
+### Everyday use
 
 | Goal | Command |
 |---|---|
 | Show the full quota snapshot | `quotabot` or `quotabot --json` |
+| Diagnose failures and failure categories | `quotabot doctor` (`--json`) |
 | Recommend an account with usable quota | `quotabot suggest` |
 | Prefer local capacity / preserve a reserve | `quotabot suggest --local-first` / `--quota-stretch` |
 | Pick a concrete model for a task | `quotabot suggest --task=hard` |
 | Inspect model availability and budget | `quotabot models` |
-| Check one provider or watch live changes | `quotabot check claude` / `quotabot top` |
-| Wait for recovery or report outcome | `quotabot wait claude` / `quotabot report-outcome` |
+| Watch live changes in the terminal | `quotabot top` |
+| Check one provider or hide cancelled plans | `quotabot check claude` / `quotabot hide kiro` |
 | Inspect reported token activity | `quotabot activity` / `quotabot activity --codex-account` |
 | Inspect saved Omarchy account windows | `quotabot omarchy-accounts` |
-| Hide a cancelled subscription | `quotabot hide kiro` |
-| Connect an agent over MCP | `quotabot mcp` |
+
+### Agent control & automation
+
+| Goal | Command |
+|---|---|
+| Print harness MCP & hook configs + self-check | `quotabot connect [harness] [--transport=stdio\|http] [--verify]` |
+| Manage cross-agent local routing leases | `quotabot lease [list\|reserve\|renew\|release]` |
+| Block until confirmed capacity returns | `quotabot wait <provider> [--min-free=N] [--deadline=15m]` |
+| Stream alerts or capacity-restored webhooks | `quotabot watch --on-restore --webhook=http://127.0.0.1:9000` |
+| Record content-free harness outcome enums | `quotabot report-outcome --provider=claude --outcome=rate_limit` |
+| Run the MCP server (stdio or loopback HTTP) | `quotabot mcp` / `quotabot mcp --http` |
+| Verify integrity and audit reads/hosts | `quotabot verify` / `quotabot explain` |
 
 By default, provider routing balances included quota and falls back to local
 capacity when subscriptions are low, while model suggestions stay within
@@ -111,11 +157,14 @@ calibration math lives in [docs/ROUTING-MATH.md](docs/ROUTING-MATH.md).
 
 - **Cloud subscriptions and apps:** Claude, Codex, Antigravity / Gemini, Grok,
   Cursor (passive plan detection), Windsurf / Devin, Kiro, and optional NVIDIA
-  NIM discovery.
-- **Local runtimes:** Ollama, LM Studio, and Lemonade, reporting loaded models,
-  active context, KV-aware memory fit when metadata is available, and host
-  RAM/VRAM evidence. Cloud-offloaded and upstream routes are excluded from local
-  budgets.
+  NIM catalog reachability (`status_only`).
+- **Local runtimes:** Ollama, LM Studio, Lemonade, and llama.cpp
+  (`llama-server` via loopback `/v1/models` and `/props`), reporting loaded
+  models, active context, KV-aware memory fit when metadata is available, and
+  host RAM/VRAM evidence. Optional sealed `fitr.quotabot.evidence.v1` results
+  under `~/.fitr/results/*.quotabot.json` add verified benchmark pass status when
+  present without invoking external tools or mutating `~/.fitr`. Cloud-offloaded
+  and upstream routes are excluded from local budgets.
 - **Manual entries:** explicitly labeled as self-reported.
 
 Endpoints, auth behavior, scope limits, and multi-machine trade-offs are
@@ -128,31 +177,32 @@ documented in [Data sources](docs/DATA_SOURCES.md),
 - Open **Settings** from the tray or dashboard. Under **Cards**, select
   **Show all** to restore hidden cards in the current profile, or **Manage
   provider accounts** to review connections. Turning off account names hides
-  them on the dashboard. Setup and right-click menus still identify accounts.
+  them on the dashboard; setup and context menus still identify accounts.
 - Right-click a card to change visible cards or open **Refresh and alert
   settings**. **Window** controls text size and theme. **Route** selects a
   profile.
-- When Antigravity pools run out at different times, check the named rows
-  for each reset. The CLI also lists the reset beside each spent pool.
+- When Antigravity pools run out at different times, check the named rows for
+  each reset; the CLI also lists the reset beside each spent pool.
+- On the **Quota Analytics** screen, compare local models side-by-side and
+  inspect local LiteLLM proxy plus harness pipe penalties.
 
 Portable desktop bundles are published alongside the CLI for Windows, macOS,
-and Linux, and include an opt-in **Check for updates** action on the
-Settings Updates page, plus **Install latest update**
-(never automatic on launch). Both install the packaged archive for this
-operating system and do not open a release page. Outside testers on Linux
-can run the fixture-only activity trial with `./quotabot --activity-study`
-([participant instructions](docs/ACTIVITY-TRIAL.md)).
-
-Current Windows and macOS artifacts are unsigned while
-[signing readiness](docs/RELEASE-SIGNING.md) proceeds as a 1.0 gate.
+and Linux, and include an opt-in **Check for updates** action on the Settings
+**Updates** page plus **Install latest update** (never automatic on launch).
+Outside testers on Linux can run the fixture-only activity trial with
+`./quotabot --activity-study` ([participant instructions](docs/ACTIVITY-TRIAL.md)).
 Verification, Linux AppIndicator prerequisites, launch, update, rollback, and
-uninstall are in [Desktop release bundles](docs/DESKTOP-DISTRIBUTION.md);
-source setup and packaging are in [Building from source](docs/BUILDING.md).
+uninstall live in [Desktop release bundles](docs/DESKTOP-DISTRIBUTION.md);
+source setup and packaging live in [Building from source](docs/BUILDING.md).
 
 ## Agents and integrations
 
-- **MCP server (`quotabot mcp`):** stdio and authenticated loopback HTTP for
-  agents and routers. See [docs/AGENT-GUIDE.md](docs/AGENT-GUIDE.md) and
+- **MCP server (`quotabot mcp`):** stdio and authenticated loopback Streamable
+  HTTP exposing `list_quotas`, `suggest_provider`, `decide_now`,
+  `reserve_provider`, `renew_lease`, `release_provider`, `report_outcome`,
+  `provider_with_most_headroom`, `check_provider_availability`, `list_models`,
+  and `suggest_model`, plus `quotas://current` and `quotas://alerts`
+  subscriptions. See [docs/AGENT-GUIDE.md](docs/AGENT-GUIDE.md) and
   [docs/SCHEMA.md](docs/SCHEMA.md).
 - **Integrations:** [LiteLLM router](integrations/litellm/),
   [minimal MCP clients](integrations/mcp_clients/),
@@ -181,13 +231,17 @@ adapter. Full promises and architecture: [Principles](docs/PRINCIPLES.md),
 
 ## Release status
 
+quotabot remains under active 0.x development. Installed harness proof,
+idle-machine account freshness, a positive on-device producer, supported Claude
+quota integration, and native publisher signing remain 1.0 release gates (see
+[roadmap Next](ROADMAP.md#next), [documentation index](docs/README.md), and
+[signing readiness](docs/RELEASE-SIGNING.md)).
+
 Current verified stable release: [v0.11.28](https://github.com/blisspixel/quotabot/releases/tag/v0.11.28)
 ([main CI](https://github.com/blisspixel/quotabot/actions/runs/50564822249),
 [Release workflow](https://github.com/blisspixel/quotabot/actions/runs/50569165559),
 [Install smoke](https://github.com/blisspixel/quotabot/actions/runs/50576296909)).
-Full release history is in [CHANGELOG.md](CHANGELOG.md); full verification
-details and open 1.0 gates live in [docs/README.md](docs/README.md) and
-[ROADMAP.md](ROADMAP.md#next).
+Full release history is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Disclaimer
 

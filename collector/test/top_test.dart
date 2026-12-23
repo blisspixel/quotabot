@@ -124,6 +124,7 @@ void main() {
       ],
     );
     final text = _plain(_frame([quota], width: 120).join('\n'));
+    expect(text, contains('partial (100% open)'));
     expect(
       text,
       contains(
@@ -2092,6 +2093,43 @@ void main() {
       ).map(_plain).last;
       expect(inspectCloud, contains('c copy'));
       expect(inspectCloud, isNot(contains('c compare')));
+    });
+
+    test('renders active pipe penalty on healthy provider rows', () {
+      final providers = [
+        _q('claude', [QuotaWindow(label: 'weekly', usedPercent: 10)]),
+      ];
+      final frame = renderTopFrame(
+        providers: providers,
+        suggestion: suggestRoute(
+          providers,
+          _now,
+          pipePenaltyByProvider: const {'claude': 60},
+        ),
+        now: _now,
+        width: 110,
+        color: false,
+        clock: '12:00:00',
+        pipePenaltyByProvider: const {'claude': 60},
+      ).map(_plain).join('\n');
+      expect(frame, contains('-60% pipe'));
+      expect(frame, contains('active pipe penalty (-60% in routing)'));
+    });
+
+    test('renders plain-English drift explanation when drifted row is selected',
+        () {
+      final drifted = _q(
+        'claude',
+        [QuotaWindow(label: 'weekly', usedPercent: 20, resetsAt: _now + 3600)],
+        asOf: _now - 600,
+      ).withProviderDrift('weekly reset moved earlier', _now - 30);
+      final frame = _frame(
+        [drifted],
+        width: 110,
+        selected: 'claude',
+      ).map(_plain).join('\n');
+      expect(frame, contains('last trusted'));
+      expect(frame, contains('quotabot verify'));
     });
   });
 }

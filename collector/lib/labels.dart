@@ -4,8 +4,135 @@
 library;
 
 import 'analysis.dart';
+import 'drift.dart';
 import 'models.dart';
 import 'util.dart';
+
+/// Canonical classification of why a provider observation is degraded,
+/// withheld, or unusable. Pure so CLI `doctor`, `top`, JSON, and UI agree.
+enum FailureCategory {
+  none('none'),
+  authRequired('auth_required'),
+  providerDrift('provider_drift'),
+  rateLimited('rate_limited'),
+  staleCache('stale_cache'),
+  clockInvalid('clock_invalid'),
+  networkUnavailable('network_unavailable'),
+  unverified('unverified'),
+  quotaExhausted('quota_exhausted'),
+  configurationError('configuration_error');
+
+  final String wireName;
+  const FailureCategory(this.wireName);
+}
+
+/// Classifies the primary operational reason a [quota] row is unhealthy,
+/// withheld, or unusable at [now]. Generic 5xx degraded responses map to
+/// [FailureCategory.networkUnavailable], never [FailureCategory.rateLimited].
+FailureCategory classifyProviderFailure(
+  ProviderQuota quota, {
+  int? now,
+  double activePipePenalty = 0,
+}) {
+  if (now != null && quota.asOf > now + kQuotaEvidenceClockSkewSeconds) {
+    return FailureCategory.clockInvalid;
+  }
+  final lowerError = (quota.error ?? '').toLowerCase();
+  if (lowerError.contains('future') || lowerError.contains('clock skew')) {
+    return FailureCategory.clockInvalid;
+  }
+  if (quota.driftReason != null) {
+    return FailureCategory.providerDrift;
+  }
+  if (quota.httpStatus == 401 ||
+      (quota.provider == 'antigravity' && quota.httpStatus == 403) ||
+      quotaFailureNeedsSignIn(quota.error)) {
+    return FailureCategory.authRequired;
+  }
+  if (quota.httpStatus == 429 ||
+      (quota.error?.contains('gRPC status 8') ?? false) ||
+      (quota.pipeHealth == providerPipeHealthThrottled &&
+          quota.httpStatus != null &&
+          quota.httpStatus! < 500) ||
+      activePipePenalty > 0) {
+    return FailureCategory.rateLimited;
+  }
+  final lowerStatus = (quota.status ?? '').toLowerCase();
+  if (lowerStatus.contains('not loopback') ||
+      lowerError.contains('non-loopback') ||
+      lowerError.contains('invalid configuration')) {
+    return FailureCategory.configurationError;
+  }
+  if (quota.ok && quota.stale) {
+    return FailureCategory.staleCache;
+  }
+  if (!quota.ok) {
+    return FailureCategory.networkUnavailable;
+  }
+  if (quota.requestAdmission == RequestAdmission.unresolved ||
+      quota.requestAdmission == RequestAdmission.denied ||
+      quota.sourceClassViolation != null ||
+      quota.suspect != null ||
+      (quota.windows.isNotEmpty &&
+          now != null &&
+          !isTrustedQuotaEvidenceAt(quota, now))) {
+    return FailureCategory.unverified;
+  }
+  if (now != null &&
+      spentResetStillAhead(quota, now) &&
+      openDisagreementPoolHeadroom(quota, now) == null) {
+    return FailureCategory.quotaExhausted;
+  }
+  return FailureCategory.none;
+}
+
+/// Concise plain-English explanation of a non-trivial failure or drift state,
+/// suitable for operator detail lines. Never calls 5xx service errors throttled
+/// or rate limited.
+String? plainFailureCause(
+  ProviderQuota quota, {
+  int? now,
+  double activePipePenalty = 0,
+}) {
+  final category = classifyProviderFailure(
+    quota,
+    now: now,
+    activePipePenalty: activePipePenalty,
+  );
+  return switch (category) {
+    FailureCategory.none => null,
+    FailureCategory.clockInvalid =>
+      'Capture timestamp exceeds host clock skew tolerance; check system clock.',
+    FailureCategory.providerDrift => quota.windows.isNotEmpty
+        ? 'Provider response shape or reset shifted against baseline; keeping '
+            'last trusted quota and holding route out of selection. Run '
+            'quotabot verify to inspect or clear drift.'
+        : 'Provider evidence failed integrity checks and was quarantined; '
+            'quotabot refused to assume free headroom. Run quotabot verify.',
+    FailureCategory.authRequired => quota.provider == 'grok' ||
+            quota.provider == 'claude' ||
+            quota.provider == 'codex' ||
+            quota.provider == 'antigravity'
+        ? 'Provider sign-in needs attention; run quotabot login ${quota.provider}.'
+        : 'Provider credentials need attention before quota can be read.',
+    FailureCategory.rateLimited =>
+      'Quota checks or harness requests hit provider throttling; routing '
+          'headroom is reduced until backoff clears.',
+    FailureCategory.configurationError =>
+      'Local runtime configuration is not loopback; non-loopback hosts are '
+          'not eligible as on-device capacity.',
+    FailureCategory.staleCache =>
+      'Showing cached quota because a fresh read has not succeeded yet.',
+    FailureCategory.networkUnavailable =>
+      quota.pipeHealth == providerPipeHealthDegraded
+          ? 'Quota endpoint returned a service error; retrying with backoff.'
+          : 'Could not reach the provider quota endpoint right now.',
+    FailureCategory.unverified =>
+      'Quota evidence or request admission could not be verified.',
+    FailureCategory.quotaExhausted =>
+      'Binding quota window is spent; routing skips this pool until reset.',
+  };
+}
 
 /// A coarse "resets in ..." label for an optional reset time: `soon` when
 /// unknown, `now` when already reached, else the largest useful whole unit

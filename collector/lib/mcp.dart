@@ -50,7 +50,7 @@ export 'bounded_snapshot.dart'
 export 'expiring_single_flight.dart' show SnapshotAnswerSource;
 
 const quotabotMcpName = 'quotabot';
-const quotabotMcpVersion = '0.12.0';
+const quotabotMcpVersion = '0.13.0';
 const quotasCurrentResourceUri = 'quotas://current';
 const quotasAlertsResourceUri = 'quotas://alerts';
 
@@ -1135,6 +1135,30 @@ final releaseProviderOutputSchema = JsonSchema.object(
   ],
 );
 
+final renewLeaseOutputSchema = JsonSchema.object(
+  description: 'Result of renewing a temporary local routing reservation.',
+  properties: {
+    'schema': JsonSchema.string(),
+    'as_of': JsonSchema.integer(),
+    'renewed': JsonSchema.boolean(),
+    'reason': JsonSchema.string(),
+    'lease_id': JsonSchema.string(),
+    'lease': _nullable(_routeLeaseSchema),
+    'active_leases': JsonSchema.array(items: _leaseDiscountSchema),
+    'lease_store_available': JsonSchema.boolean(),
+    'lease_store_reason': JsonSchema.string(),
+  },
+  required: [
+    'schema',
+    'as_of',
+    'renewed',
+    'reason',
+    'lease_id',
+    'active_leases',
+    'lease_store_available'
+  ],
+);
+
 /// One model entry in the registry: the model's capability fields plus the live
 /// provider or model-specific budget that gates it. Permissive (additive fields
 /// allowed).
@@ -1959,6 +1983,29 @@ Map<String, dynamic> _releaseJson(
     'lease_store_available': storeAvailable,
     if (!storeAvailable)
       'lease_store_reason': leaseStoreReason ?? release.reason,
+  };
+}
+
+Map<String, dynamic> _renewJson(
+  RouteLeaseRenewal renewal,
+  String leaseId,
+  int now, {
+  bool? leaseStoreAvailable,
+  String? leaseStoreReason,
+}) {
+  final storeAvailable =
+      leaseStoreAvailable ?? renewal.reason != 'lease store unavailable';
+  return {
+    'schema': 'quotabot.renew.v1',
+    'as_of': now,
+    'renewed': renewal.renewed,
+    'reason': renewal.reason,
+    'lease_id': leaseId,
+    'lease': renewal.lease?.toJson(),
+    'active_leases': _leaseDiscountJson(renewal.activeLeases),
+    'lease_store_available': storeAvailable,
+    if (!storeAvailable)
+      'lease_store_reason': leaseStoreReason ?? renewal.reason,
   };
 }
 
@@ -2991,6 +3038,58 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     },
   );
 
+  final renewLeaseTool = server.registerTool(
+    'renew_lease',
+    title: 'Renew provider lease',
+    description: 'Extend an active local routing lease TTL.',
+    inputSchema: JsonSchema.object(
+      properties: {
+        'lease_id': JsonSchema.string(description: 'Active lease id.'),
+        'lease_seconds': JsonSchema.integer(
+          description: 'New TTL seconds ($minLeaseSeconds..$maxLeaseSeconds).',
+        ),
+      },
+      required: ['lease_id'],
+      additionalProperties: false,
+    ),
+    outputSchema: renewLeaseOutputSchema,
+    annotations: _localMaintenance,
+    callback: (args, extra) async {
+      final n = now();
+      final parsedId = parseLeaseId(args['lease_id']);
+      final parsedSeconds = parseLeaseSeconds(args['lease_seconds']);
+      final error = parsedId.error ?? parsedSeconds.error;
+      if (error != null ||
+          parsedId.value == null ||
+          parsedSeconds.value == null) {
+        final leaseState = leaseStore.activeState(n);
+        return CallToolResult.fromStructuredContent(
+          _renewJson(
+            RouteLeaseRenewal(
+              renewed: false,
+              reason: error ?? 'lease_id is invalid',
+              lease: null,
+              activeLeases: leaseState.activeLeases,
+            ),
+            parsedId.value ?? '',
+            n,
+            leaseStoreAvailable: leaseState.available,
+            leaseStoreReason: leaseState.reason,
+          ),
+        );
+      }
+      final leaseId = parsedId.value!;
+      final renewal = leaseStore.renew(
+        leaseId: leaseId,
+        now: n,
+        leaseSeconds: parsedSeconds.value!,
+      );
+      return CallToolResult.fromStructuredContent(
+        _renewJson(renewal, leaseId, n),
+      );
+    },
+  );
+
   final reportOutcomeTool = server.registerTool(
     'report_outcome',
     title: 'Report harness outcome',
@@ -3333,6 +3432,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
       decideNowTool,
       reserveProviderTool,
       releaseProviderTool,
+      renewLeaseTool,
       reportOutcomeTool,
       listModelsTool,
       suggestModelTool,

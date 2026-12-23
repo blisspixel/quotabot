@@ -115,6 +115,7 @@ const providersWithLogo = {
   'ollama',
   'lmstudio',
   'lemonade',
+  'llamacpp',
 };
 
 /// The painter for a provider's logo. A known [provider] gets its branded mark;
@@ -131,6 +132,7 @@ CustomPainter providerLogoPainter(String provider, Color color) =>
       'ollama' => _OllamaLlama(color),
       'lmstudio' => _LmStudioMark(),
       'lemonade' => _LemonadeMark(),
+      'llamacpp' => _LlamacppMark(color),
       _ => _Fallback(color),
     };
 
@@ -444,6 +446,37 @@ class _LemonadeMark extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter o) => false;
+}
+
+/// llama.cpp: a monochrome geometric chevron/peak with twin inference-free node
+/// dots underneath, matching the monochrome runtime marks and recoloring
+/// cleanly for light and dark surfaces.
+class _LlamacppMark extends CustomPainter {
+  final Color color;
+  _LlamacppMark(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.12
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final path = Path()
+      ..moveTo(w * 0.18, h * 0.72)
+      ..lineTo(w * 0.50, h * 0.22)
+      ..lineTo(w * 0.82, h * 0.72);
+    canvas.drawPath(path, stroke);
+    final dotPaint = Paint()..color = color;
+    canvas.drawCircle(Offset(w * 0.38, h * 0.74), w * 0.08, dotPaint);
+    canvas.drawCircle(Offset(w * 0.62, h * 0.74), w * 0.08, dotPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _LlamacppMark o) => o.color != color;
 }
 
 class _Fallback extends CustomPainter {
