@@ -38,6 +38,8 @@ with unittest.mock.patch.dict(os.environ, {"LITELLM_LOCAL_MODEL_COST_MAP": "True
         _load_local_http_token,
         _metric_info_for_candidate,
         _reservation_candidates,
+        _restrict_owner_only_directory,
+        _restrict_owner_only_file,
     )
 
 
@@ -2608,8 +2610,6 @@ class LocalMetadataTests(unittest.TestCase):
         mutation.assert_not_called()
 
     def test_windows_acl_helpers_set_subprocess_timeouts(self):
-        import quotabot_router as mod
-
         with tempfile.TemporaryDirectory() as raw:
             file_path = Path(raw) / "metrics.jsonl"
             dir_path = Path(raw) / "dir"
@@ -2619,17 +2619,21 @@ class LocalMetadataTests(unittest.TestCase):
                 calls.append(kwargs)
 
             with (
-                unittest.mock.patch.object(mod.os, "name", "nt"),
-                unittest.mock.patch.object(
-                    mod, "_windows_acl_principal", return_value="*S-1-5-21-1-2-3"
+                unittest.mock.patch("quotabot_router.os.name", "nt"),
+                unittest.mock.patch(
+                    "quotabot_router._windows_acl_principal",
+                    return_value="*S-1-5-21-1-2-3",
                 ),
-                unittest.mock.patch.object(
-                    mod, "_windows_system_executable", return_value="icacls.exe"
+                unittest.mock.patch(
+                    "quotabot_router._windows_system_executable",
+                    return_value="icacls.exe",
                 ),
-                unittest.mock.patch.object(mod.subprocess, "run", side_effect=fake_run),
+                unittest.mock.patch(
+                    "quotabot_router.subprocess.run", side_effect=fake_run
+                ),
             ):
-                mod._restrict_owner_only_file(file_path)
-                mod._restrict_owner_only_directory(dir_path)
+                _restrict_owner_only_file(file_path)
+                _restrict_owner_only_directory(dir_path)
 
             self.assertEqual(len(calls), 4)
             for kwargs in calls:
