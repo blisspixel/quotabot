@@ -12,6 +12,7 @@ import 'models.dart';
 import 'provider_adapters.dart';
 import 'provider_id_migration.dart';
 import 'provider_ids.dart';
+import 'provider_read_gate.dart' show SharedReadCapture;
 import 'schema_contracts.dart';
 import 'storage_keys.dart';
 import 'util.dart';
@@ -1314,6 +1315,59 @@ ProviderQuota? loadAccountSnapshotForAdmission(
   return quota != null &&
           (isTrustedQuotaEvidence(quota) || isLegacySuspectQuotaEvidence(quota))
       ? quota
+      : null;
+}
+
+/// Loads a shared live snapshot matching [capture] for [provider]/[account].
+/// Returns null on digest mismatch, untrusted evidence, non-authoritative
+/// source, or once any quota window has reached its reset boundary.
+ProviderQuota? loadSharedQuotaSnapshot(
+  String provider,
+  String account,
+  SharedReadCapture capture,
+) {
+  final stored = loadAccountSnapshot(provider, account);
+  final cached = stored == null ? null : attachProviderDriftObservation(stored);
+  final now = nowEpoch();
+  if (cached == null ||
+      cached.asOf != capture.asOf ||
+      sha256.convert(utf8.encode(jsonEncode(cached.toJson()))).toString() !=
+          capture.digest ||
+      cached.sourceClass != ProviderSourceClass.authoritativeLive ||
+      !isTrustedQuotaEvidenceAt(cached, now) ||
+      cached.windows.any(
+          (window) => window.resetsAt != null && window.resetsAt! <= now)) {
+    return null;
+  }
+  return ProviderQuota.fromJson(
+    {...cached.toJson(), 'shared_from_capture_at': capture.asOf},
+  );
+}
+
+/// Admits [quota] into canonical cache and emits a [SharedReadCapture] receipt
+/// only when admission preserved it intact without attaching drift or suspect
+/// markers.
+SharedReadCapture? saveSharedQuotaCapture(
+  ProviderQuota? quota, {
+  required int observedAtMicros,
+}) {
+  if (quota == null || !isTrustedQuotaEvidenceAt(quota, nowEpoch())) {
+    return null;
+  }
+  final admitted = admitAndCacheQuotaEvidence(
+    quota,
+    observedAt: nowEpoch(),
+    observedAtMicros: observedAtMicros,
+  );
+  final digest =
+      sha256.convert(utf8.encode(jsonEncode(quota.toJson()))).toString();
+  return isTrustedQuotaEvidenceAt(admitted, nowEpoch()) &&
+          admitted.asOf == quota.asOf &&
+          sha256
+                  .convert(utf8.encode(jsonEncode(admitted.toJson())))
+                  .toString() ==
+              digest
+      ? SharedReadCapture(admitted.asOf, digest)
       : null;
 }
 

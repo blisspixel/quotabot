@@ -1,7 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:quotabot_collector/analysis.dart';
+import 'package:quotabot_collector/decision.dart';
+import 'package:quotabot_collector/leases.dart';
 import 'package:quotabot_collector/litellm_metrics.dart';
+import 'package:quotabot_collector/models.dart';
+import 'package:quotabot_collector/routing_context.dart';
+import 'package:quotabot_collector/util.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -332,5 +338,210 @@ void main() {
     expect(summary.hasData, isFalse);
     expect(summary.totalRequests, 0);
     expect(summary.pipeHealth, litellmPipeHealthNoData);
+  });
+
+  group('harness outcomes', () {
+    late Directory temp;
+
+    setUp(() {
+      temp = Directory.systemTemp.createTempSync('quotabot_harness_outcomes_');
+      setQuotabotDirOverrideForTesting(temp);
+    });
+
+    tearDown(() {
+      setQuotabotDirOverrideForTesting(null);
+      if (temp.existsSync()) temp.deleteSync(recursive: true);
+    });
+
+    test(
+        'records content-free enums, rejects bad input, and folds flat penalties',
+        () {
+      const now = 1800000000;
+      expect(
+        recordHarnessOutcome(
+          provider: 'ollama',
+          outcome: 'rate_limit',
+          now: now,
+        ).recorded,
+        isFalse,
+      );
+      expect(
+        recordHarnessOutcome(
+          provider: 'claude',
+          outcome: 'arbitrary_free_text',
+          now: now,
+        ).recorded,
+        isFalse,
+      );
+      expect(
+        recordHarnessOutcome(
+          provider: 'claude',
+          outcome: 'failed',
+          account: 'bad\nline',
+          now: now,
+        ).recorded,
+        isFalse,
+      );
+
+      final res = recordHarnessOutcome(
+        provider: 'claude',
+        outcome: 'rate_limit',
+        account: 'work-acct',
+        httpStatus: 429,
+        retryAfterSeconds: 150,
+        harness: 'claude_code',
+        now: now,
+      );
+      expect(res.recorded, isTrue);
+      expect(res.pipeHealth, litellmPipeHealthThrottled);
+      expect(res.routingPenaltyPercent, 62.5);
+
+      // Completed harness records do not dilute the active flat penalty window.
+      final completed = recordHarnessOutcome(
+        provider: 'claude',
+        outcome: 'completed',
+        account: 'work-acct',
+        harness: 'codex',
+        now: now + 10,
+      );
+      expect(completed.recorded, isTrue);
+      expect(completed.routingPenaltyPercent, 62.5);
+
+      final summary = loadRoutedRequestSummary();
+      expect(summary.totalRequests, 2);
+      expect(summary.throttledRequests, 1);
+      expect(summary.harnessOutcomes?.total, 2);
+      expect(summary.harnessOutcomes?.throttled, 1);
+      expect(summary.harnessOutcomes?.completed, 1);
+      expect(summary.toJson()['harness_outcomes']['source'], 'harness');
+      expect(summary.providerPipeHealth.single.source, 'harness');
+      expect(
+        summary.pipePenaltyByProvider(
+            now: now + 20)[liteLlmProviderPipeKey('claude', 'work-acct')],
+        62.5,
+      );
+      expect(
+        summary.pipePenaltyByProvider(
+          now: now + litellmRecentPipePenaltyMaxAgeSeconds + 1,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('binds lease_id to lease account and fails closed on symlinks', () {
+      const now = 1800000000;
+      const store = FileRouteLeaseStore();
+      final reserved = store.selectAndReserve(
+        select: (_) => const RouteLeaseSelection.selected(
+          RouteLeaseTarget(provider: 'claude', account: 'acct-leased'),
+        ),
+        now: now,
+        leaseSeconds: 300,
+        weightPercent: 10,
+      );
+      expect(reserved.reserved, isTrue);
+      final leaseId = reserved.lease!.id;
+
+      final wrongProvider = recordHarnessOutcome(
+        provider: 'codex',
+        outcome: 'rate_limit',
+        leaseId: leaseId,
+        leaseStore: store,
+        now: now,
+      );
+      expect(wrongProvider.recorded, isFalse);
+
+      final ok = recordHarnessOutcome(
+        provider: 'claude',
+        outcome: 'server_error',
+        leaseId: leaseId,
+        leaseStore: store,
+        now: now,
+      );
+      expect(ok.recorded, isTrue);
+      expect(ok.record?.account, 'acct-leased');
+      expect(ok.pipeHealth, litellmPipeHealthDegraded);
+      expect(ok.routingPenaltyPercent, 30.0);
+
+      // Symlinked outcomes file fails closed.
+      final real = defaultHarnessOutcomesFile();
+      final target = File('${temp.path}/redirect-target.jsonl')
+        ..writeAsStringSync(real.readAsStringSync(), flush: true);
+      real.deleteSync();
+      try {
+        Link(real.path).createSync(target.path);
+      } on FileSystemException catch (error) {
+        if (!Platform.isWindows || error.osError?.errorCode != 1314) rethrow;
+        return;
+      }
+      expect(
+        recordHarnessOutcome(
+          provider: 'codex',
+          outcome: 'failed',
+          now: now,
+        ).recorded,
+        isFalse,
+      );
+      expect(loadHarnessOutcomeRecords(), isEmpty);
+    });
+
+    test(
+        'two parallel agents divert away from throttled route with pipe_discount_percent',
+        () {
+      const now = 1800000000;
+      final snapshot = [
+        ProviderQuota(
+          provider: 'claude',
+          displayName: 'Claude',
+          account: 'acct-1',
+          asOf: now,
+          windows: [
+            QuotaWindow(label: '5h', usedPercent: 10, resetsAt: now + 3600),
+          ],
+        ),
+        ProviderQuota(
+          provider: 'codex',
+          displayName: 'Codex',
+          account: 'acct-2',
+          asOf: now,
+          windows: [
+            QuotaWindow(label: '5h', usedPercent: 30, resetsAt: now + 3600),
+          ],
+        ),
+      ];
+
+      Decision routeAgent() => decide(
+            snapshot,
+            now,
+            context: providerRouteDecisionContext(
+              snapshot,
+              now,
+              pipePenaltyByProvider:
+                  loadRoutedRequestSummary().pipePenaltyByProvider(now: now),
+            ),
+          );
+
+      // Initially Claude wins (90% free vs 70% free).
+      expect(routeAgent().route.recommended?.provider, 'claude');
+
+      // Agent 1 hits HTTP 429 and reports rate_limit enum.
+      final report = recordHarnessOutcome(
+        provider: 'claude',
+        outcome: 'rate_limit',
+        account: 'acct-1',
+        httpStatus: 429,
+        harness: 'claude_code',
+        now: now,
+      );
+      expect(report.recorded, isTrue);
+
+      // Agent 2 immediately routes to Codex and shows pipe_discount_percent on Claude.
+      final nextDecision = routeAgent();
+      expect(nextDecision.route.recommended?.provider, 'codex');
+      final penalized = nextDecision.route.ranked.singleWhere(
+          (RouteCandidate candidate) => candidate.provider == 'claude');
+      expect(penalized.pipeDiscount, 60.0);
+      expect(penalized.toJson()['pipe_discount_percent'], 60.0);
+    });
   });
 }

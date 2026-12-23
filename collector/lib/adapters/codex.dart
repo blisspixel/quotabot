@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import '../auth/openai_auth.dart';
 import '../auth/provider_disconnect.dart';
 import '../auth/tokens.dart';
+import '../cache.dart';
 import '../http_client.dart';
 import '../models.dart';
 import '../parsing.dart';
@@ -84,7 +85,11 @@ class CodexAdapter {
         _usageCredentialIdentity = usageCredentialIdentity,
         _http = client,
         _disconnectReader = disconnectReader,
-        _readGate = readGate ?? ProviderReadGate(),
+        _readGate = readGate ??
+            ProviderReadGate(
+              minimumLiveInterval:
+                  ProviderReadGate.configuredMinimumLiveInterval,
+            ),
         _grantResolutionDeadline = grantResolutionDeadline,
         _grantCredential = grantCredential ??
             (grantToken != null
@@ -356,65 +361,75 @@ class CodexAdapter {
     // at once. Give it more headroom so a slow-but-successful read is not cut
     // off and reported as a timeout.
     Duration timeout = const Duration(seconds: 20),
-  }) =>
-      _readGate.run<_ReadOutcome>(
-        provider: id,
-        // Codex's existing identity uses the configured account selector or
-        // provider account claim when present, and the established credential
-        // identity for legacy auth. Access rotation must not clear a cooldown.
-        // This preserves exact-ID deduplication without joining account labels.
-        credentialIdentity: credential.identity,
-        purpose: ProviderReadPurpose.usage,
-        attempt: (operation) => _readUsage(
-          credential,
-          accountId,
-          asOf,
-          operation,
-          timeout: timeout,
-        ),
-        classify: (outcome) {
-          final error = outcome.error;
-          if (outcome.quota != null || error?.httpStatus == 401) {
-            return const ProviderReadDisposition.completed();
-          }
-          final status = error?.httpStatus;
-          if (status != null) {
-            return ProviderReadDisposition.httpFailure(
-              status,
-              retryAfterSeconds: error?.retryAfterSeconds,
-            );
-          }
-          return ProviderReadDisposition.failed(
-            error?.pipeHealth == providerPipeHealthThrottled
-                ? ProviderReadFailure.timedOut
-                : ProviderReadFailure.unavailable,
+  }) {
+    final observedAtMicros = DateTime.now().microsecondsSinceEpoch;
+    return _readGate.run<_ReadOutcome>(
+      provider: id,
+      // Codex's existing identity uses the configured account selector or
+      // provider account claim when present, and the established credential
+      // identity for legacy auth. Access rotation must not clear a cooldown.
+      // This preserves exact-ID deduplication without joining account labels.
+      credentialIdentity: credential.identity,
+      purpose: ProviderReadPurpose.usage,
+      loadShared: (capture) {
+        final shared =
+            loadSharedQuotaSnapshot(id, credential.identity, capture);
+        return shared == null ? null : _ReadOutcome.ok(shared);
+      },
+      saveShared: (outcome) => saveSharedQuotaCapture(
+        outcome.quota,
+        observedAtMicros: observedAtMicros,
+      ),
+      attempt: (operation) => _readUsage(
+        credential,
+        accountId,
+        asOf,
+        operation,
+        timeout: timeout,
+      ),
+      classify: (outcome) {
+        final error = outcome.error;
+        if (outcome.quota != null || error?.httpStatus == 401) {
+          return const ProviderReadDisposition.completed();
+        }
+        final status = error?.httpStatus;
+        if (status != null) {
+          return ProviderReadDisposition.httpFailure(
+            status,
+            retryAfterSeconds: error?.retryAfterSeconds,
           );
+        }
+        return ProviderReadDisposition.failed(
+          error?.pipeHealth == providerPipeHealthThrottled
+              ? ProviderReadFailure.timedOut
+              : ProviderReadFailure.unavailable,
+        );
+      },
+      deferred: (deferral) => _ReadOutcome.error(ProviderQuota.error(
+        id,
+        name,
+        switch (deferral.reason) {
+          ProviderReadDeferralReason.cooldown => 'Codex usage read deferred',
+          ProviderReadDeferralReason.busy =>
+            'Codex usage read already in progress',
+          ProviderReadDeferralReason.storageUnavailable =>
+            'Codex usage read coordination unavailable',
+          ProviderReadDeferralReason.failed => 'unable to read Codex usage',
         },
-        deferred: (deferral) => _ReadOutcome.error(ProviderQuota.error(
-          id,
-          name,
-          switch (deferral.reason) {
-            ProviderReadDeferralReason.cooldown => 'Codex usage read deferred',
-            ProviderReadDeferralReason.busy =>
-              'Codex usage read already in progress',
-            ProviderReadDeferralReason.storageUnavailable =>
-              'Codex usage read coordination unavailable',
-            ProviderReadDeferralReason.failed => 'unable to read Codex usage',
-          },
-          asOf,
-          account: credential.identity,
-          httpStatus: deferral.httpStatus,
-          retryAfterSeconds: deferral.retryAfterSeconds,
-          pipeHealth: switch (deferral.failure) {
-            ProviderReadFailure.rateLimited ||
-            ProviderReadFailure.timedOut =>
-              providerPipeHealthThrottled,
-            ProviderReadFailure.serviceUnavailable =>
-              providerPipeHealthDegraded,
-            _ => null,
-          },
-        )),
-      );
+        asOf,
+        account: credential.identity,
+        httpStatus: deferral.httpStatus,
+        retryAfterSeconds: deferral.retryAfterSeconds,
+        pipeHealth: switch (deferral.failure) {
+          ProviderReadFailure.rateLimited ||
+          ProviderReadFailure.timedOut =>
+            providerPipeHealthThrottled,
+          ProviderReadFailure.serviceUnavailable => providerPipeHealthDegraded,
+          _ => null,
+        },
+      )),
+    );
+  }
 
   Future<_ReadOutcome> _readUsage(
     OpenAiCredential credential,

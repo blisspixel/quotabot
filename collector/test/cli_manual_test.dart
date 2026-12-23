@@ -140,7 +140,8 @@ void main() {
       saved.stderr as String,
       contains('--reset 2020-01-01 is already in the past'),
     );
-    final doctor = await runCli(['doctor', '--no-color']);
+    final doctor =
+        await runCli(['doctor', '--no-color', '--exclude=antigravity']);
     expectExitCode(doctor, 0);
     final out = doctor.stdout as String;
     final index = out.indexOf('custom-ai');
@@ -171,7 +172,8 @@ void main() {
       expectExitCode(result, 0);
     }
 
-    final doctor = await runCli(['doctor', '--no-color']);
+    final doctor =
+        await runCli(['doctor', '--no-color', '--exclude=antigravity']);
 
     expectExitCode(doctor, 0);
     final out = doctor.stdout as String;
@@ -400,7 +402,8 @@ void main() {
     ]);
     expectExitCode(set, 0);
 
-    final watch = await runCli(['watch', '--once', '--no-color']);
+    final watch = await runCli(
+        ['watch', '--once', '--no-color', '--exclude=antigravity']);
 
     expectExitCode(watch, 0);
     final out = watch.stdout as String;
@@ -416,17 +419,25 @@ String _futureReset() => (DateTime.now()
         1000)
     .toString();
 
-Map<String, String> _isolatedEnv(Directory temp) => {
-      'LOCALAPPDATA': '${temp.path}${Platform.pathSeparator}LocalAppData',
-      'APPDATA': '${temp.path}${Platform.pathSeparator}AppData',
-      'USERPROFILE': '${temp.path}${Platform.pathSeparator}UserProfile',
-      'HOME': '${temp.path}${Platform.pathSeparator}Home',
-      'XDG_CONFIG_HOME': '${temp.path}${Platform.pathSeparator}XdgConfig',
-      'XDG_DATA_HOME': '${temp.path}${Platform.pathSeparator}XdgData',
-      'QUOTABOT_DEMO': '0',
-      'NVIDIA_API_KEY': '',
-      'nvapi': '',
-      'OLLAMA_HOST': 'http://127.0.0.1:9',
-      'LMSTUDIO_HOST': 'http://127.0.0.1:9',
-      'LEMONADE_HOST': 'http://127.0.0.1:9',
-    };
+Map<String, String> _isolatedEnv(Directory temp) {
+  final minimalPath = Platform.isWindows
+      ? '${Platform.environment['SystemRoot'] ?? r'C:\Windows'}\\System32'
+      : '/usr/bin:/bin';
+  return {
+    for (final key in Platform.environment.keys)
+      if (key.toUpperCase() == 'PATH') key: minimalPath,
+    'PATH': minimalPath,
+    'LOCALAPPDATA': '${temp.path}${Platform.pathSeparator}LocalAppData',
+    'APPDATA': '${temp.path}${Platform.pathSeparator}AppData',
+    'USERPROFILE': '${temp.path}${Platform.pathSeparator}UserProfile',
+    'HOME': '${temp.path}${Platform.pathSeparator}Home',
+    'XDG_CONFIG_HOME': '${temp.path}${Platform.pathSeparator}XdgConfig',
+    'XDG_DATA_HOME': '${temp.path}${Platform.pathSeparator}XdgData',
+    'QUOTABOT_DEMO': '0',
+    'NVIDIA_API_KEY': '',
+    'nvapi': '',
+    'OLLAMA_HOST': 'http://127.0.0.1:9',
+    'LMSTUDIO_HOST': 'http://127.0.0.1:9',
+    'LEMONADE_HOST': 'http://127.0.0.1:9',
+  };
+}

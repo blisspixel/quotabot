@@ -86,6 +86,8 @@ class _LocalModelDetailsDialogState extends State<LocalModelDetailsDialog> {
   final _searchFocus = FocusNode(debugLabel: 'Find model');
   late final _entries = buildModelRegistry([widget.quota], widget.now);
   String _query = '';
+  bool _compareMode = false;
+  final List<String> _compareIds = <String>[];
 
   void _filter(String value) {
     setState(() => _query = value.trim().toLowerCase());
@@ -96,6 +98,29 @@ class _LocalModelDetailsDialogState extends State<LocalModelDetailsDialog> {
     _search.clear();
     _filter('');
     _searchFocus.requestFocus();
+  }
+
+  void _toggleCompareMode() {
+    setState(() {
+      _compareMode = !_compareMode;
+      if (_compareMode && _compareIds.isEmpty) {
+        _compareIds.addAll(_entries.take(2).map((entry) => entry.model.id));
+      }
+    });
+    if (_compareMode && _scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  void _toggleCompareModel(String id) {
+    setState(() {
+      if (_compareIds.contains(id)) {
+        _compareIds.remove(id);
+      } else {
+        if (_compareIds.length >= 2) {
+          _compareIds.removeAt(0);
+        }
+        _compareIds.add(id);
+      }
+    });
   }
 
   @override
@@ -109,6 +134,14 @@ class _LocalModelDetailsDialogState extends State<LocalModelDetailsDialog> {
   @override
   Widget build(BuildContext context) {
     final chrome = AppChromeTheme.of(context);
+    final inventoryCurrent =
+        isLocalRuntimeReachableAt(widget.quota, widget.now) &&
+        widget.quota.error == null &&
+        widget.quota.driftReason == null;
+    final entryById = {for (final entry in _entries) entry.model.id: entry};
+    final comparedEntries = <ModelEntry>[
+      for (final id in _compareIds) ?entryById[id],
+    ];
     final visible = _query.isEmpty
         ? _entries
         : _entries
@@ -209,22 +242,35 @@ class _LocalModelDetailsDialogState extends State<LocalModelDetailsDialog> {
                         padding: const EdgeInsets.only(right: 8),
                         itemCount: visible.length + 1,
                         itemBuilder: (context, index) => index == 0
-                            ? _inventorySummary(
-                                chrome,
-                                noMatches:
-                                    visible.isEmpty && _entries.isNotEmpty,
-                                headingInList: headingInList,
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _inventorySummary(
+                                    chrome,
+                                    noMatches:
+                                        visible.isEmpty && _entries.isNotEmpty,
+                                    headingInList: headingInList,
+                                  ),
+                                  if (_compareMode && _entries.length >= 2)
+                                    _ModelComparePanel(
+                                      entries: comparedEntries,
+                                      chrome: chrome,
+                                      inventoryCurrent: inventoryCurrent,
+                                    ),
+                                ],
                               )
                             : _ModelDetail(
                                 entry: visible[index - 1],
                                 chrome: chrome,
-                                inventoryCurrent:
-                                    isLocalRuntimeReachableAt(
-                                      widget.quota,
-                                      widget.now,
-                                    ) &&
-                                    widget.quota.error == null &&
-                                    widget.quota.driftReason == null,
+                                inventoryCurrent: inventoryCurrent,
+                                compareMode:
+                                    _compareMode && _entries.length >= 2,
+                                isCompared: _compareIds.contains(
+                                  visible[index - 1].model.id,
+                                ),
+                                onToggleCompare: () => _toggleCompareModel(
+                                  visible[index - 1].model.id,
+                                ),
                               ),
                       ),
                     ),
@@ -232,12 +278,27 @@ class _LocalModelDetailsDialogState extends State<LocalModelDetailsDialog> {
                   const SizedBox(height: 4),
                   Align(
                     alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      style: TextButton.styleFrom(
-                        foregroundColor: chrome.accent,
-                      ),
-                      child: const Text('Close'),
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        if (_entries.length >= 2)
+                          OutlinedButton(
+                            key: const ValueKey('local-model-compare-toggle'),
+                            onPressed: _toggleCompareMode,
+                            child: Text(
+                              _compareMode ? 'Done comparing' : 'Compare',
+                            ),
+                          ),
+                        TextButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          style: TextButton.styleFrom(
+                            foregroundColor: chrome.accent,
+                          ),
+                          child: const Text('Close'),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -370,11 +431,17 @@ class _ModelDetail extends StatelessWidget {
   final ModelEntry entry;
   final AppChromeTheme chrome;
   final bool inventoryCurrent;
+  final bool compareMode;
+  final bool isCompared;
+  final VoidCallback? onToggleCompare;
 
   const _ModelDetail({
     required this.entry,
     required this.chrome,
     required this.inventoryCurrent,
+    this.compareMode = false,
+    this.isCompared = false,
+    this.onToggleCompare,
   });
 
   @override
@@ -383,36 +450,11 @@ class _ModelDetail extends StatelessWidget {
     // Request admission and generation eligibility do not age an otherwise
     // current metadata observation or prove that its runtime is unreachable.
     final lastObserved = !inventoryCurrent;
-    final upstream = model.upstreamRouting;
-    final residency = !model.loadedStateKnown
-        ? 'Load state unknown'
-        : upstream != UpstreamRouting.notReported
-        ? model.loaded
-              ? 'Runtime reports loaded'
-              : 'No runtime residency reported'
-        : model.loaded
-        ? 'Loaded'
-        : 'Cold';
-    final exclusions = <String>[
-      ?requestAdmissionDetail(entry.requestAdmission),
-      if (model.cloudOffloaded)
-        'Cloud-offloaded. Excluded from local and quota budgets.',
-      if (upstream == UpstreamRouting.declared && !model.cloudOffloaded)
-        'Upstream configured. Execution location and cost are unverified. '
-            'Excluded from local and quota budgets.',
-      if (upstream == UpstreamRouting.unresolved)
-        'Upstream configuration is unresolved. Excluded from routing.',
-      if (model.embedding == true)
-        'Embedding model. Excluded from generation routing.',
-      if (model.textGeneration == false && model.embedding != true)
-        'Non-text deployment. Excluded from generation routing.',
-      if (entry.stale)
-        'Stale inventory. Excluded from routing.'
-      else if (entry.driftReason != null)
-        'Untrusted inventory. Excluded from routing.'
-      else if (!inventoryCurrent)
-        'Runtime unavailable. Excluded from routing.',
-    ];
+    final residency = _residencyLabel(model);
+    final exclusions = _modelExclusions(
+      entry,
+      inventoryCurrent: inventoryCurrent,
+    );
     final contextLabel = model.contextTokens == null
         ? 'unknown'
         : '${formatContextTokens(model.contextTokens!)} tokens';
@@ -468,6 +510,24 @@ class _ModelDetail extends StatelessWidget {
             const SizedBox(height: 4),
             _line(exclusion, emphasized: true),
           ],
+          if (compareMode) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              children: [
+                Semantics(
+                  selected: isCompared,
+                  child: FilterChip(
+                    key: ValueKey('compare-model-${model.id}'),
+                    selected: isCompared,
+                    label: Text(isCompared ? 'Comparing' : 'Compare'),
+                    onSelected: onToggleCompare == null
+                        ? null
+                        : (_) => onToggleCompare!(),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -482,6 +542,232 @@ class _ModelDetail extends StatelessWidget {
       color: emphasized ? chrome.foreground : chrome.muted,
     ),
   );
+}
+
+class _ModelComparePanel extends StatelessWidget {
+  final List<ModelEntry> entries;
+  final AppChromeTheme chrome;
+  final bool inventoryCurrent;
+
+  const _ModelComparePanel({
+    required this.entries,
+    required this.chrome,
+    required this.inventoryCurrent,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    return Container(
+      key: const ValueKey('local-model-compare-panel'),
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: chrome.card,
+        border: Border.all(color: chrome.accent),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              'Comparing ${entries.length} of 2',
+              style: TextStyle(
+                fontSize: AppType.caption,
+                fontWeight: FontWeight.w700,
+                color: chrome.foreground,
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          if (entries.isEmpty)
+            Text(
+              'Select up to 2 models below to compare.',
+              style: TextStyle(fontSize: AppType.caption, color: chrome.muted),
+            )
+          else if (entries.length == 1) ...[
+            _CompareModelCard(
+              entry: entries.single,
+              chrome: chrome,
+              inventoryCurrent: inventoryCurrent,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Select 1 more model below to compare side by side.',
+              style: TextStyle(fontSize: AppType.caption, color: chrome.muted),
+            ),
+          ] else
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final sideBySide =
+                    constraints.maxWidth >= 420 && textScale <= 1.35;
+                if (sideBySide) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: _CompareModelCard(
+                          entry: entries[0],
+                          chrome: chrome,
+                          inventoryCurrent: inventoryCurrent,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _CompareModelCard(
+                          entry: entries[1],
+                          chrome: chrome,
+                          inventoryCurrent: inventoryCurrent,
+                        ),
+                      ),
+                    ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _CompareModelCard(
+                      entry: entries[0],
+                      chrome: chrome,
+                      inventoryCurrent: inventoryCurrent,
+                    ),
+                    const SizedBox(height: 8),
+                    _CompareModelCard(
+                      entry: entries[1],
+                      chrome: chrome,
+                      inventoryCurrent: inventoryCurrent,
+                    ),
+                  ],
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CompareModelCard extends StatelessWidget {
+  final ModelEntry entry;
+  final AppChromeTheme chrome;
+  final bool inventoryCurrent;
+
+  const _CompareModelCard({
+    required this.entry,
+    required this.chrome,
+    required this.inventoryCurrent,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final model = entry.model;
+    final lastObserved = !inventoryCurrent;
+    final residency = _residencyLabel(model);
+    final contextLabel = model.contextTokens == null
+        ? 'unknown'
+        : '${formatContextTokens(model.contextTokens!)} tokens';
+    final quant = model.quant?.trim();
+    final sizeParts = <String>[
+      if (model.sizeBytes != null) formatCompactBytes(model.sizeBytes!),
+      if (quant != null && quant.isNotEmpty) quant,
+      if (model.loaded && model.vramBytes != null)
+        'VRAM ${formatCompactBytes(model.vramBytes!)}',
+    ];
+    final sizeLabel = sizeParts.isEmpty ? 'unknown' : sizeParts.join(' - ');
+    final exclusions = _modelExclusions(
+      entry,
+      inventoryCurrent: inventoryCurrent,
+    );
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: chrome.scaffold,
+        border: Border.all(color: chrome.tileBorder),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            model.id,
+            style: TextStyle(
+              fontSize: AppType.caption,
+              fontWeight: FontWeight.w700,
+              color: chrome.foreground,
+            ),
+          ),
+          if (model.displayName != null && model.displayName != model.id)
+            _compareLine(model.displayName!),
+          const SizedBox(height: 4),
+          _compareLine(
+            lastObserved ? '$residency (last observed)' : residency,
+            emphasized: true,
+          ),
+          _compareLine('Context: $contextLabel'),
+          _compareLine('Size: $sizeLabel'),
+          _compareLine(
+            'Tools: ${_capability(model.tools)} - '
+            'Vision: ${_capability(model.vision)} - '
+            'Reasoning: ${_reasoningLabel(model.reasoning)}',
+          ),
+          _compareLine(_fitLabel(entry, lastObserved: lastObserved)),
+          for (final exclusion in exclusions)
+            _compareLine(exclusion, emphasized: true),
+        ],
+      ),
+    );
+  }
+
+  Widget _compareLine(String text, {bool emphasized = false}) => Text(
+    text,
+    style: TextStyle(
+      fontSize: AppType.caption,
+      height: 1.35,
+      fontWeight: emphasized ? FontWeight.w600 : FontWeight.normal,
+      color: emphasized ? chrome.foreground : chrome.muted,
+    ),
+  );
+}
+
+String _residencyLabel(ModelInfo model) {
+  final upstream = model.upstreamRouting;
+  if (!model.loadedStateKnown) return 'Load state unknown';
+  if (upstream != UpstreamRouting.notReported) {
+    return model.loaded
+        ? 'Runtime reports loaded'
+        : 'No runtime residency reported';
+  }
+  return model.loaded ? 'Loaded' : 'Cold';
+}
+
+List<String> _modelExclusions(
+  ModelEntry entry, {
+  required bool inventoryCurrent,
+}) {
+  final model = entry.model;
+  final upstream = model.upstreamRouting;
+  return <String>[
+    ?requestAdmissionDetail(entry.requestAdmission),
+    if (model.cloudOffloaded)
+      'Cloud-offloaded. Excluded from local and quota budgets.',
+    if (upstream == UpstreamRouting.declared && !model.cloudOffloaded)
+      'Upstream configured. Execution location and cost are unverified. '
+          'Excluded from local and quota budgets.',
+    if (upstream == UpstreamRouting.unresolved)
+      'Upstream configuration is unresolved. Excluded from routing.',
+    if (model.embedding == true)
+      'Embedding model. Excluded from generation routing.',
+    if (model.textGeneration == false && model.embedding != true)
+      'Non-text deployment. Excluded from generation routing.',
+    if (entry.stale)
+      'Stale inventory. Excluded from routing.'
+    else if (entry.driftReason != null)
+      'Untrusted inventory. Excluded from routing.'
+    else if (!inventoryCurrent)
+      'Runtime unavailable. Excluded from routing.',
+  ];
 }
 
 String _capability(bool? value) => switch (value) {

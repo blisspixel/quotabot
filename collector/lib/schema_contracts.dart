@@ -18,6 +18,14 @@ const quotabotV1SchemaUri =
 /// no `providers` array, so it carries its own id.
 const quotabotCheckV1SchemaId = 'quotabot.check.v1';
 
+/// Bounded wait outcome (`quotabot wait --json`).
+const quotabotWaitV1SchemaId = 'quotabot.wait.v1';
+
+/// Content-free harness outcome JSONL record and write response schemas.
+const quotabotHarnessOutcomeV1SchemaId = 'quotabot.harness_outcome.v1';
+const quotabotHarnessOutcomeReportV1SchemaId =
+    'quotabot.harness_outcome_report.v1';
+
 /// The `provider_with_most_headroom` pick shape.
 const quotabotHeadroomV1SchemaId = 'quotabot.headroom.v1';
 const quotabotAnalyticsIncidentInventoryV1SchemaId =

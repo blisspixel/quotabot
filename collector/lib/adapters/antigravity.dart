@@ -11,10 +11,12 @@ import '../auth/oauth_http.dart';
 import '../auth/os_secret_store.dart';
 import '../auth/provider_disconnect.dart';
 import '../auth/tokens.dart';
+import '../cache.dart';
 import '../http_client.dart';
 import '../models.dart';
 import '../parsing.dart';
 import '../provider_ids.dart';
+import '../provider_read_gate.dart';
 import '../util.dart';
 
 typedef AntigravityAccountCandidate = ({
@@ -119,6 +121,8 @@ class AntigravityAdapter {
   final bool Function()? _looksInstalledSource;
   final List<String> Function()? _storedGrantAccountsSource;
   final bool Function()? _disconnectReader;
+  final ProviderReadGate _readGate;
+  final bool _hasExplicitReadGate;
 
   AntigravityAdapter({
     AntigravityAccountSource? accountSource,
@@ -137,6 +141,7 @@ class AntigravityAdapter {
     bool Function()? looksInstalled,
     List<String> Function()? storedGrantAccounts,
     bool Function()? disconnectReader,
+    ProviderReadGate? readGate,
   })  : _accountSource = accountSource,
         _tokenResolver = tokenResolver,
         _emailResolver = emailResolver,
@@ -152,7 +157,13 @@ class AntigravityAdapter {
         _hasGeminiCredsSource = hasGeminiCreds,
         _looksInstalledSource = looksInstalled,
         _storedGrantAccountsSource = storedGrantAccounts,
-        _disconnectReader = disconnectReader;
+        _disconnectReader = disconnectReader,
+        _hasExplicitReadGate = readGate != null,
+        _readGate = readGate ??
+            ProviderReadGate(
+              minimumLiveInterval:
+                  ProviderReadGate.configuredMinimumLiveInterval,
+            );
 
   /// Returns the set of emails for currently active Antigravity profiles.
   /// Scans IDE DBs plus the active ~/.gemini account. The "old" account list is
@@ -542,6 +553,108 @@ class AntigravityAdapter {
         : 'Antigravity not installed';
   }
 
+  bool get _usesInjectedTestInputs =>
+      _accountSource != null ||
+      _tokenResolver != null ||
+      _emailResolver != null ||
+      _loadCodeAssistFn != null ||
+      _onboardUserFn != null ||
+      _fetchModelsFn != null ||
+      _fetchQuotaSummaryFn != null ||
+      _fetchAgyUsageFn != null ||
+      _dbPathSource != null ||
+      _activeAccountSource != null ||
+      _hasGeminiCredsSource != null ||
+      _looksInstalledSource != null ||
+      _storedGrantAccountsSource != null ||
+      _disconnectReader != null;
+
+  Future<ProviderQuota> _collectAccountWithGate(
+    AntigravityAccountCandidate source,
+    int asOf, {
+    required bool allowDefaultGrant,
+  }) {
+    if ((!_hasExplicitReadGate && _usesInjectedTestInputs) ||
+        source.account.isEmpty ||
+        source.account == 'none' ||
+        source.account == 'unknown') {
+      return _collectAccount(
+        source,
+        asOf,
+        allowDefaultGrant: allowDefaultGrant,
+      );
+    }
+    final gateIdentity = isOpaqueCredentialIdentity(source.account)
+        ? source.account
+        : opaqueCredentialIdentity(
+            id,
+            'antigravity-account-v1:${source.account}',
+          );
+    final observedAtMicros = DateTime.now().microsecondsSinceEpoch;
+    return _readGate.run<ProviderQuota>(
+      provider: id,
+      credentialIdentity: gateIdentity,
+      purpose: ProviderReadPurpose.usage,
+      loadShared: (capture) =>
+          loadSharedQuotaSnapshot(id, source.account, capture),
+      saveShared: (quota) =>
+          quota.ok && quota.sourceClass == ProviderSourceClass.authoritativeLive
+              ? saveSharedQuotaCapture(
+                  quota,
+                  observedAtMicros: observedAtMicros,
+                )
+              : null,
+      attempt: (operation) => operation.track(
+        _collectAccount(
+          source,
+          asOf,
+          allowDefaultGrant: allowDefaultGrant,
+        ),
+      ),
+      classify: (quota) {
+        if (quota.ok) return const ProviderReadDisposition.completed();
+        final status = quota.httpStatus;
+        if (status != null && (status == 429 || status >= 500)) {
+          return ProviderReadDisposition.httpFailure(
+            status,
+            retryAfterSeconds: quota.retryAfterSeconds,
+          );
+        }
+        if (quota.pipeHealth == providerPipeHealthThrottled) {
+          return const ProviderReadDisposition.failed(
+            ProviderReadFailure.timedOut,
+          );
+        }
+        return const ProviderReadDisposition.completed();
+      },
+      deferred: (deferral) => ProviderQuota.error(
+        id,
+        name,
+        switch (deferral.reason) {
+          ProviderReadDeferralReason.cooldown =>
+            'Antigravity usage read deferred',
+          ProviderReadDeferralReason.busy =>
+            'Antigravity usage read already in progress',
+          ProviderReadDeferralReason.storageUnavailable =>
+            'Antigravity usage read coordination unavailable',
+          ProviderReadDeferralReason.failed =>
+            'unable to read Antigravity usage',
+        },
+        asOf,
+        account: source.account,
+        httpStatus: deferral.httpStatus,
+        retryAfterSeconds: deferral.retryAfterSeconds,
+        pipeHealth: switch (deferral.failure) {
+          ProviderReadFailure.rateLimited ||
+          ProviderReadFailure.timedOut =>
+            providerPipeHealthThrottled,
+          ProviderReadFailure.serviceUnavailable => providerPipeHealthDegraded,
+          _ => null,
+        },
+      ),
+    );
+  }
+
   Future<ProviderQuota> collect() async {
     final results = await collectAccounts();
     return results.first;
@@ -583,7 +696,7 @@ class AntigravityAdapter {
       // Await so a failure after the reads start stays inside this catch.
       return await Future.wait([
         for (var i = 0; i < accounts.length; i++)
-          _collectAccount(
+          _collectAccountWithGate(
             accounts[i],
             asOf,
             allowDefaultGrant: i == 0,

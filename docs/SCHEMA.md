@@ -862,7 +862,7 @@ endpoints.
 `quotabot watch --json` and alert webhooks emit individual alert objects with:
 
 - `schema`: always `quotabot.alert.v1`.
-- `kind`: `low_quota` or `projected_waste`.
+- `kind`: `low_quota`, `projected_waste`, or `capacity_restored`.
 - `provider`, `account`, `source_class`, `window`, `severity`, `free_percent`,
   `as_of`, and `route_is_local`. `source_class` identifies the trusted
   observation that crossed the alert threshold.
@@ -874,6 +874,9 @@ endpoints.
   provider's account card. Absent means the route percent is the account card.
 - For `projected_waste`, optional `projected_waste_percent` and
   `burn_percent_per_hour`.
+- For `capacity_restored`, `severity` is `none` and `free_percent` records the
+  confirmed headroom when capacity recovered at or above threshold; emitted at
+  most once per reset boundary.
 
 Alerts are edge-triggered by provider/account identity when a provider exposes a
 specific account label, so two accounts on the same provider can warn and
@@ -888,6 +891,22 @@ above.
 
 Alert payloads are metadata only. They never contain prompts, generated text, or
 source code. The contract is additive; consumers should ignore unknown fields.
+
+## `quotabot.wait.v1`
+
+`quotabot wait <provider> [--account=EXACT] [--min-free=N] [--deadline=DURATION] [--interval=N] [--json]`
+outputs a bounded wait status object:
+
+- `schema`: always `quotabot.wait.v1`.
+- `status`: `restored` (exit `0`), `deadline_exceeded` (exit `69`), or
+  `unconfirmed` (exit `69`, returned immediately for passive, manual, or
+  per-machine sources that cannot confirm live recovery).
+- `provider`, optional `account`, optional `source_class`, `as_of`, optional
+  `captured_at`, optional `window`, optional `free_percent`,
+  `min_free_percent`, `waited_seconds`, and optional `reason`.
+- Optional `alternative_route` when `status` is not `restored` (`provider`,
+  `account`, `source_class`, optional `free_percent`, optional `open_pool`,
+  `is_local`, and `reason`).
 
 ## `quotabot.activity.v1` (0.11.21)
 
@@ -972,16 +991,41 @@ request-attempt metrics read from `~/.quotabot/litellm-metrics.jsonl`:
 - `top_served_models`: an array of `{model, count}` entries counted from
   successful records only.
 - `provider_pipe_health`: an array of recent provider/account pipe-health rows
-  with `provider`, optional `account`, request counts, `pipe_health`,
+  with `provider`, optional `account`, optional `source` (`litellm`, `harness`,
+  or `mixed`), request counts, `pipe_health`,
   `routing_penalty_percent`, optional `max_retry_after_seconds`, and optional
   `last_problem_at` and `last_at`. The local router can apply this bounded
   metadata as `pipe_discount_percent` in routing outputs.
+- `harness_outcomes`: optional summary object present when
+  `quotabotDir()/harness-outcomes.jsonl` holds content-free harness reports
+  (`source: harness`, `total`, `completed`, `cancelled`, `throttled`,
+  `degraded`, optional `first_at`, optional `last_at`).
 
 The source JSONL records are local metadata only: timestamp, requested model,
 served model, gated provider/account when known, selected spend class,
 success/failure event, HTTP status, Retry-After seconds, callback latency,
 sanitized exception class, token counts, and response cost. They never contain
 prompts, responses, exception messages, or source code.
+
+## `quotabot.harness_outcome.v1` and `quotabot.harness_outcome_report.v1`
+
+Content-free outcome reports accepted by `report_outcome` (MCP),
+`POST /outcomes/report` (authenticated loopback HTTP), and
+`quotabot report-outcome` (CLI) persist JSONL records in
+`quotabotDir()/harness-outcomes.jsonl` with:
+
+- `schema`: always `quotabot.harness_outcome.v1`.
+- `source`: always `harness`.
+- `at`, `provider`, optional `account`, `outcome` (`rate_limit`,
+  `server_error`, `billing_error`, `account_on_hold`, `authentication_failed`,
+  `failed`, `error`, `completed`, `cancelled`), optional `harness`
+  (`claude_code`, `codex`, `opencode`, `antigravity`, `other`), optional
+  `http_status`, and optional `retry_after_seconds`.
+
+Write calls return a `quotabot.harness_outcome_report.v1` acknowledgment with
+`schema`, `as_of`, `recorded`, optional `reason`, echoed fields when recorded,
+`pipe_health`, and `routing_penalty_percent`. Unknown fields, local runtimes,
+and free-text error/transcript payloads are rejected.
 
 ## Provider fixture registry
 

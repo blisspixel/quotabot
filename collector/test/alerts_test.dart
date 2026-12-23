@@ -631,4 +631,175 @@ void main() {
       expect(json['route_source_class'], isNull);
     });
   });
+
+  group('computeCapacityRestoredAlerts', () {
+    test('fires once per reset boundary and rejects false transitions', () {
+      final resetA = _now + 3600;
+      final resetB = _now + 7200;
+
+      // Healthy baseline should not arm or fire.
+      var state = computeCapacityRestoredAlerts(
+        snapshot: [
+          ProviderQuota(
+            provider: 'codex',
+            displayName: 'Codex',
+            account: 'default',
+            asOf: _now,
+            windows: [
+              QuotaWindow(label: '5h', usedPercent: 20, resetsAt: resetA),
+            ],
+          ),
+        ],
+        now: _now,
+      );
+      expect(state.fired, isEmpty);
+      expect(state.armed, isEmpty);
+
+      // Depleted reading arms.
+      state = computeCapacityRestoredAlerts(
+        snapshot: [
+          ProviderQuota(
+            provider: 'codex',
+            displayName: 'Codex',
+            account: 'default',
+            asOf: _now + 10,
+            windows: [
+              QuotaWindow(label: '5h', usedPercent: 98, resetsAt: resetA),
+            ],
+          ),
+        ],
+        now: _now + 10,
+        armed: state.armed,
+        lastRestoredBoundaries: state.lastRestoredBoundaries,
+      );
+      expect(state.fired, isEmpty);
+      expect(state.armed, {'codex'});
+
+      // #903 pending confirmation holds armed state without firing.
+      state = computeCapacityRestoredAlerts(
+        snapshot: [
+          ProviderQuota(
+            provider: 'codex',
+            displayName: 'Codex',
+            account: 'default',
+            asOf: _now + 20,
+            pendingConfirmationReason: '5h early reset pending confirmation',
+            pendingConfirmationObservedAt: _now + 20,
+            windows: [
+              QuotaWindow(label: '5h', usedPercent: 0, resetsAt: resetB),
+            ],
+          ),
+        ],
+        now: _now + 20,
+        armed: state.armed,
+        lastRestoredBoundaries: state.lastRestoredBoundaries,
+      );
+      expect(state.fired, isEmpty);
+      expect(state.armed, {'codex'});
+
+      // Missing binding window (`bw == null`) also holds state without firing.
+      state = computeCapacityRestoredAlerts(
+        snapshot: [
+          ProviderQuota(
+            provider: 'codex',
+            displayName: 'Codex',
+            account: 'default',
+            asOf: _now + 30,
+            windows: const [],
+          ),
+        ],
+        now: _now + 30,
+        armed: state.armed,
+        lastRestoredBoundaries: state.lastRestoredBoundaries,
+      );
+      expect(state.fired, isEmpty);
+      expect(state.armed, {'codex'});
+
+      // Stale read past old reset must not fire solely from elapsed reset time.
+      state = computeCapacityRestoredAlerts(
+        snapshot: [
+          ProviderQuota(
+            provider: 'codex',
+            displayName: 'Codex',
+            account: 'default',
+            asOf: _now + 10,
+            windows: [
+              QuotaWindow(label: '5h', usedPercent: 10, resetsAt: resetA),
+            ],
+          ),
+        ],
+        now: resetA + 5,
+        armed: state.armed,
+        lastRestoredBoundaries: state.lastRestoredBoundaries,
+      );
+      expect(state.fired, isEmpty);
+      expect(state.armed, {'codex'});
+
+      // Confirmed post-reset restore fires once and serializes cleanly.
+      final confirmedNow = resetA + 15;
+      state = computeCapacityRestoredAlerts(
+        snapshot: [
+          ProviderQuota(
+            provider: 'codex',
+            displayName: 'Codex',
+            account: 'default',
+            asOf: confirmedNow,
+            windows: [
+              QuotaWindow(label: '5h', usedPercent: 0, resetsAt: resetB),
+            ],
+          ),
+        ],
+        now: confirmedNow,
+        armed: state.armed,
+        lastRestoredBoundaries: state.lastRestoredBoundaries,
+      );
+      expect(state.fired, hasLength(1));
+      final alert = state.fired.single;
+      expect(alert.kind, QuotaAlertKind.capacityRestored);
+      expect(alert.severity, AlertSeverity.none);
+      expect(alert.freePercent, 100);
+      expect(alert.toJson()['kind'], 'capacity_restored');
+      expect(alert.message, contains('restored at 100% free'));
+      expect(state.armed, isEmpty);
+
+      // Grok #4917 transient 0% -> 80% on same boundary does not duplicate-fire.
+      state = computeCapacityRestoredAlerts(
+        snapshot: [
+          ProviderQuota(
+            provider: 'codex',
+            displayName: 'Codex',
+            account: 'default',
+            asOf: confirmedNow + 30,
+            windows: [
+              QuotaWindow(label: '5h', usedPercent: 100, resetsAt: resetB),
+            ],
+          ),
+        ],
+        now: confirmedNow + 30,
+        armed: state.armed,
+        lastRestoredBoundaries: state.lastRestoredBoundaries,
+      );
+      expect(state.fired, isEmpty);
+      expect(state.armed, {'codex'});
+
+      state = computeCapacityRestoredAlerts(
+        snapshot: [
+          ProviderQuota(
+            provider: 'codex',
+            displayName: 'Codex',
+            account: 'default',
+            asOf: confirmedNow + 60,
+            windows: [
+              QuotaWindow(label: '5h', usedPercent: 20, resetsAt: resetB),
+            ],
+          ),
+        ],
+        now: confirmedNow + 60,
+        armed: state.armed,
+        lastRestoredBoundaries: state.lastRestoredBoundaries,
+      );
+      expect(state.fired, isEmpty);
+      expect(state.armed, isEmpty);
+    });
+  });
 }

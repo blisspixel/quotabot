@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import '../auth/provider_disconnect.dart';
 import '../auth/tokens.dart';
 import '../auth/xai_auth.dart';
+import '../cache.dart';
 import '../credential_pool_store.dart';
 import '../http_client.dart';
 import '../models.dart';
@@ -74,7 +75,11 @@ class GrokAdapter {
         _tokenResolver = tokenResolver,
         _disconnectReader = disconnectReader,
         _http = client,
-        _readGate = readGate ?? ProviderReadGate(),
+        _readGate = readGate ??
+            ProviderReadGate(
+              minimumLiveInterval:
+                  ProviderReadGate.configuredMinimumLiveInterval,
+            ),
         _poolStore = poolStore ?? CredentialPoolStore(id);
 
   static File defaultAuthFile() => File('${home()}/.grok/auth.json');
@@ -275,12 +280,17 @@ class GrokAdapter {
           'Grok login expired - open Grok or run: quotabot login grok', asOf,
           account: account, status: 401));
     }
+    final observedAtMicros = DateTime.now().microsecondsSinceEpoch;
     return _readGate.run<ProviderQuota>(
       provider: id,
       // Exact typed first-party principal evidence independently proves the
       // billing pool, including when two current grants represent that pool.
       credentialIdentity: account,
       purpose: ProviderReadPurpose.usage,
+      loadShared: (capture) => loadSharedQuotaSnapshot(id, account, capture),
+      saveShared: (quota) => quota.ok
+          ? saveSharedQuotaCapture(quota, observedAtMicros: observedAtMicros)
+          : null,
       attempt: (operation) async {
         try {
           final QuotaWindow? window;

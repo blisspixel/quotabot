@@ -1121,8 +1121,9 @@ List<String> _modelInspectSection(
   int now,
   int width,
   AnsiStyle s,
-  Palette p,
-) {
+  Palette p, {
+  bool compareModels = false,
+}) {
   final lines = <String>[];
   if (selected == null || !selected.isLocal) {
     lines.add(_sectionHeader('MODELS', 0, width, s, p));
@@ -1138,12 +1139,15 @@ List<String> _modelInspectSection(
     return lines;
   }
   final entries = buildModelRegistry([selected], now);
-  final shown = entries.take(_maxInspectModels).toList(growable: false);
-  final remainder = entries.length - shown.length;
-  lines.add(_sectionHeader('MODELS', entries.length, width, s, p));
   final inventoryCurrent = isLocalRuntimeReachableAt(selected, now) &&
       selected.error == null &&
       selected.driftReason == null;
+  if (compareModels && entries.length >= 2) {
+    return _modelCompareSection(entries, inventoryCurrent, width, s, p);
+  }
+  final shown = entries.take(_maxInspectModels).toList(growable: false);
+  final remainder = entries.length - shown.length;
+  lines.add(_sectionHeader('MODELS', entries.length, width, s, p));
   final intro = remainder > 0
       ? 'Loaded first, then installed. Showing ${shown.length} of ${entries.length}. Host RAM and GPU stay on the selected row.'
       : 'Loaded first, then installed. Host RAM and GPU stay on the selected row.';
@@ -1151,6 +1155,18 @@ List<String> _modelInspectSection(
     lines.add(_line([
       const _Cell('  '),
       _Cell(line, (style, text) => style.dim(text)),
+    ], width, s));
+  }
+  if (compareModels && entries.length < 2) {
+    lines.add(_line([
+      const _Cell('  '),
+      _Cell(
+        _fitReason(
+          'compare needs at least 2 models; showing standard inventory',
+          width - 2,
+        ),
+        (style, text) => style.dim(text),
+      ),
     ], width, s));
   }
   if (shown.isEmpty) {
@@ -1182,26 +1198,159 @@ List<String> _modelInspectSection(
   return lines;
 }
 
-String _modelInspectSummary(ModelEntry entry, bool inventoryCurrent) {
-  final model = entry.model;
+List<String> _modelCompareSection(
+  List<ModelEntry> entries,
+  bool inventoryCurrent,
+  int width,
+  AnsiStyle s,
+  Palette p,
+) {
+  final lines = <String>[];
+  final count = width >= 120 ? 3 : 2;
+  final compared = entries.take(count).toList(growable: false);
+  lines.add(_sectionHeader('MODELS COMPARE', entries.length, width, s, p));
+  final intro =
+      'Loaded first. Comparing ${compared.length} of ${entries.length}. Host RAM and GPU stay on the selected row.';
+  for (final line in _wrapReason(intro, width - 2)) {
+    lines.add(_line([
+      const _Cell('  '),
+      _Cell(line, (style, text) => style.dim(text)),
+    ], width, s));
+  }
+  if (width < 88) {
+    for (final entry in compared) {
+      final model = entry.model;
+      final state = _modelInspectState(model, inventoryCurrent);
+      final ctx = _modelInspectContext(model);
+      final size = _modelCompareSize(model);
+      final caps = _modelInspectCaps(model);
+      final status = _modelInspectWhy(entry, inventoryCurrent);
+      lines.add(_line([
+        const _Cell('  '),
+        _Cell(
+          _fitReason('${model.id}  $state', width - 2),
+          (style, text) => model.loaded ? style.cyan(text) : style.bold(text),
+        ),
+      ], width, s));
+      lines.add(_line([
+        const _Cell('    '),
+        _Cell(
+          _fitReason('$ctx  $size  caps:$caps  $status', width - 4),
+          (style, text) => style.dim(text),
+        ),
+      ], width, s));
+    }
+    return lines;
+  }
+
+  const labelWidth = 8;
+  const gap = 2;
+  final colWidth =
+      (width - 2 - labelWidth - gap * compared.length) ~/ compared.length;
+  String cellText(String raw) => _fitReason(raw, colWidth).padRight(colWidth);
+
+  void addCompareRow(
+    String label,
+    List<String> values, {
+    bool styleModels = false,
+    bool muted = true,
+  }) {
+    final cells = <_Cell>[
+      const _Cell('  '),
+      _Cell(label.padRight(labelWidth), (style, text) => style.dim(text)),
+    ];
+    for (var i = 0; i < compared.length; i++) {
+      final entry = compared[i];
+      cells.add(const _Cell('  '));
+      cells.add(_Cell(
+        cellText(values[i]),
+        (style, text) {
+          if (styleModels) {
+            return entry.model.loaded ? style.cyan(text) : style.bold(text);
+          }
+          return muted ? style.dim(text) : text;
+        },
+      ));
+    }
+    lines.add(_line(cells, width, s));
+  }
+
+  addCompareRow(
+    'Model',
+    [for (final entry in compared) entry.model.id],
+    styleModels: true,
+    muted: false,
+  );
+  addCompareRow(
+    'State',
+    [
+      for (final entry in compared)
+        _modelInspectState(entry.model, inventoryCurrent),
+    ],
+    muted: false,
+  );
+  addCompareRow(
+    'Context',
+    [for (final entry in compared) _modelInspectContext(entry.model)],
+  );
+  addCompareRow(
+    'Size',
+    [for (final entry in compared) _modelCompareSize(entry.model)],
+  );
+  addCompareRow(
+    'Caps',
+    [for (final entry in compared) _modelInspectCaps(entry.model)],
+  );
+  addCompareRow(
+    'Status',
+    [
+      for (final entry in compared) _modelInspectWhy(entry, inventoryCurrent),
+    ],
+  );
+  return lines;
+}
+
+String _modelInspectState(ModelInfo model, bool inventoryCurrent) {
   final residency = !model.loadedStateKnown
       ? 'load-unknown'
       : model.upstreamRouting != UpstreamRouting.notReported
           ? (model.loaded ? 'reported-loaded' : 'no-residency')
           : (model.loaded ? 'loaded' : 'cold');
-  final observed = inventoryCurrent ? residency : '$residency last-observed';
-  final context = model.contextTokens == null
-      ? 'ctx?'
-      : formatContextTokens(model.contextTokens!);
+  return inventoryCurrent ? residency : '$residency last-observed';
+}
+
+String _modelInspectContext(ModelInfo model) => model.contextTokens == null
+    ? 'ctx?'
+    : formatContextTokens(model.contextTokens!);
+
+String _modelInspectCaps(ModelInfo model) {
   final caps = <String>[
     if (model.tools == true) 'tools',
     if (model.vision == true) 'vision',
     if ((model.reasoning ?? '').trim().isNotEmpty) 'reason',
     if (model.embedding == true) 'embed',
   ];
+  return caps.isEmpty ? '-' : caps.join(' ');
+}
+
+String _modelCompareSize(ModelInfo model) {
+  final quant = model.quant?.trim();
+  final parts = <String>[
+    if (model.sizeBytes != null) formatCompactBytes(model.sizeBytes!),
+    if (quant != null && quant.isNotEmpty) quant,
+    if (model.loaded && model.vramBytes != null)
+      'vram ${formatCompactBytes(model.vramBytes!)}',
+  ];
+  return parts.isEmpty ? '-' : parts.join(' ');
+}
+
+String _modelInspectSummary(ModelEntry entry, bool inventoryCurrent) {
+  final model = entry.model;
+  final observed = _modelInspectState(model, inventoryCurrent);
+  final context = _modelInspectContext(model);
+  final caps = _modelInspectCaps(model);
   final why = _modelInspectWhy(entry, inventoryCurrent);
-  return '${model.id}  $observed  $context  '
-      '${caps.isEmpty ? '-' : caps.join(' ')}  $why';
+  return '${model.id}  $observed  $context  $caps  $why';
 }
 
 String _modelInspectWhy(ModelEntry entry, bool inventoryCurrent) {
@@ -1273,6 +1422,7 @@ List<String> renderTopFrame({
   int hidden = 0,
   String copied = '',
   bool inspectModels = false,
+  bool compareModels = false,
   Set<String> hiddenTargets = const {},
 }) {
   final w = width < 1 ? 1 : width;
@@ -1451,15 +1601,24 @@ List<String> renderTopFrame({
     }
   }
 
-  if (inspectModels) {
-    ProviderQuota? selectedQuota;
-    for (final q in [...cloud, ...local]) {
-      if (isSelected(q)) {
-        selectedQuota = q;
-        break;
-      }
+  ProviderQuota? selectedQuota;
+  for (final q in [...cloud, ...local]) {
+    if (isSelected(q)) {
+      selectedQuota = q;
+      break;
     }
-    lines.addAll(_modelInspectSection(selectedQuota, now, w, s, p));
+  }
+  if (inspectModels) {
+    lines.addAll(
+      _modelInspectSection(
+        selectedQuota,
+        now,
+        w,
+        s,
+        p,
+        compareModels: compareModels,
+      ),
+    );
   }
 
   lines.add(_line([_Cell('─' * w, (s, t) => s.dim(t))], w, s));
@@ -1545,7 +1704,12 @@ List<String> renderTopFrame({
         ], 4),
       _Seg([
         _Cell('c', (s, t) => s.bold(t)),
-        _Cell(' copy  ', (s, t) => s.dim(t)),
+        _Cell(
+          inspectModels && selectedQuota != null && selectedQuota.isLocal
+              ? (compareModels ? ' compare:on  ' : ' compare  ')
+              : ' copy  ',
+          (s, t) => s.dim(t),
+        ),
       ], 5),
       _Seg([
         _Cell('m', (s, t) => s.bold(t)),

@@ -33,7 +33,8 @@ const Set<AlertSeverity> kDefaultAlertOn = {AlertSeverity.red};
 /// What condition raised a quota alert.
 enum QuotaAlertKind {
   lowQuota('low_quota'),
-  projectedWaste('projected_waste');
+  projectedWaste('projected_waste'),
+  capacityRestored('capacity_restored');
 
   final String wireName;
 
@@ -102,8 +103,11 @@ class QuotaAlert {
   /// A one-line human message, e.g.
   /// "Claude 5h at 8% free - route next to Grok (74% free)".
   String get message {
-    final head =
-        '${_displayLabel(displayName, account)} $window at ${freePercent.round()}% free';
+    final label = _displayLabel(displayName, account);
+    if (kind == QuotaAlertKind.capacityRestored) {
+      return '$label $window restored at ${freePercent.round()}% free';
+    }
+    final head = '$label $window at ${freePercent.round()}% free';
     if (kind == QuotaAlertKind.projectedWaste) {
       final waste = projectedWastePercent == null
           ? 'quota'
@@ -268,6 +272,98 @@ class QuotaAlert {
     ));
   }
   return (fired: fired, armed: next);
+}
+
+/// Pure edge-triggered `capacity_restored` alert pass.
+///
+/// Arms only on trusted readings below [minFreePercent], holds prior armed and
+/// boundary state unchanged across `bw == null`, stale, drifted, suspect,
+/// non-authoritative, or early-reset-pending readings, and fires at most once
+/// per reset boundary when [isCapacityRestored] holds.
+({
+  List<QuotaAlert> fired,
+  Set<String> armed,
+  Map<String, int> lastRestoredBoundaries,
+}) computeCapacityRestoredAlerts({
+  required List<ProviderQuota> snapshot,
+  required int now,
+  Set<String> armed = const {},
+  Map<String, int> lastRestoredBoundaries = const {},
+  double minFreePercent = kAlertRedBelow,
+  bool requireAuthoritativeLive = true,
+}) {
+  final threshold = minFreePercent.clamp(0.0, 100.0).toDouble();
+  final fired = <QuotaAlert>[];
+  final nextArmed = <String>{};
+  final nextBoundaries = <String, int>{};
+
+  for (final q in snapshot) {
+    if (q.isLocal || q.isManual) continue;
+    final key = quotaIdentityKeyFor(q);
+    final previousBoundary = lastRestoredBoundaries[key];
+    if (!q.ok ||
+        q.stale ||
+        q.driftReason != null ||
+        q.suspect != null ||
+        q.pendingConfirmationReason != null ||
+        (requireAuthoritativeLive &&
+            q.sourceClass != ProviderSourceClass.authoritativeLive) ||
+        !isTrustedQuotaEvidenceAt(q, now)) {
+      if (armed.contains(key)) nextArmed.add(key);
+      if (previousBoundary != null) nextBoundaries[key] = previousBoundary;
+      continue;
+    }
+    final bw = bindingWindow(q, now);
+    final free = providerHeadroom(q, now);
+    if (bw == null || free == null) {
+      if (armed.contains(key)) nextArmed.add(key);
+      if (previousBoundary != null) nextBoundaries[key] = previousBoundary;
+      continue;
+    }
+    if (free < threshold) {
+      nextArmed.add(key);
+      if (previousBoundary != null) nextBoundaries[key] = previousBoundary;
+      continue;
+    }
+    if (!isCapacityRestored(
+      q,
+      now,
+      minFreePercent: threshold,
+      requireAuthoritativeLive: requireAuthoritativeLive,
+    )) {
+      if (armed.contains(key)) nextArmed.add(key);
+      if (previousBoundary != null) nextBoundaries[key] = previousBoundary;
+      continue;
+    }
+    final boundary = bw.resetsAt;
+    if (armed.contains(key) &&
+        (boundary == null || previousBoundary != boundary)) {
+      final restoredFree = quotaWindowHeadroom(q, bw, now);
+      fired.add(QuotaAlert(
+        kind: QuotaAlertKind.capacityRestored,
+        provider: q.provider,
+        displayName: q.displayName,
+        account: q.account,
+        sourceClass: q.sourceClass,
+        window: bw.label,
+        severity: AlertSeverity.none,
+        freePercent: restoredFree,
+        asOf: q.asOf,
+        routeSourceClass: null,
+      ));
+      if (boundary != null) {
+        nextBoundaries[key] = boundary;
+      }
+    } else if (previousBoundary != null) {
+      nextBoundaries[key] = previousBoundary;
+    }
+  }
+
+  return (
+    fired: fired,
+    armed: nextArmed,
+    lastRestoredBoundaries: nextBoundaries,
+  );
 }
 
 String? _displayNameOf(

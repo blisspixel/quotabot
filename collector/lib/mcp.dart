@@ -593,8 +593,7 @@ final _providerSchema = JsonSchema.object(
 );
 
 final _deadlineMsProperty = JsonSchema.integer(
-  description:
-      'Optional response deadline in ms (100..30000); lets refresh finish in background.',
+  description: 'Deadline ms (100..30000).',
 );
 
 final Map<String, JsonSchema> _deadlineMetaProperties = {
@@ -1086,6 +1085,29 @@ final reserveProviderOutputSchema = JsonSchema.object(
     'reason',
     'active_leases',
     'lease_store_available'
+  ],
+);
+
+final reportOutcomeOutputSchema = JsonSchema.object(
+  description: 'Content-free harness outcome write result.',
+  properties: {
+    'schema': JsonSchema.string(),
+    'as_of': JsonSchema.integer(),
+    'recorded': JsonSchema.boolean(),
+    'reason': JsonSchema.string(),
+    'provider': JsonSchema.string(),
+    'account': JsonSchema.string(),
+    'outcome': JsonSchema.string(),
+    'harness': JsonSchema.string(),
+    'http_status': JsonSchema.integer(),
+    'retry_after_seconds': JsonSchema.integer(),
+    'pipe_health': JsonSchema.string(),
+    'routing_penalty_percent': JsonSchema.number(),
+  },
+  required: [
+    'recorded',
+    'pipe_health',
+    'routing_penalty_percent',
   ],
 );
 
@@ -1957,6 +1979,8 @@ class QuotaResourceSubscriptionHub {
   final Set<String> _subscribed = {};
   final Map<Object, _ModernResourceListener> _listeners = {};
   var _armed = <String>{};
+  var _restoredArmed = <String>{};
+  var _restoredBoundaries = <String, int>{};
   var _lastAlerts = <QuotaAlert>[];
   int? _lastAlertAt;
   var _lastSnapshot = <ProviderQuota>[];
@@ -2055,8 +2079,17 @@ class QuotaResourceSubscriptionHub {
         alertOn: const {AlertSeverity.amber, AlertSeverity.red},
       );
       _armed = alerts.armed;
-      if (alerts.fired.isNotEmpty) {
-        _lastAlerts = alerts.fired;
+      final restored = computeCapacityRestoredAlerts(
+        snapshot: data,
+        now: n,
+        armed: _restoredArmed,
+        lastRestoredBoundaries: _restoredBoundaries,
+      );
+      _restoredArmed = restored.armed;
+      _restoredBoundaries = restored.lastRestoredBoundaries;
+      final combinedAlerts = [...alerts.fired, ...restored.fired];
+      if (combinedAlerts.isNotEmpty) {
+        _lastAlerts = combinedAlerts;
         _lastAlertAt = n;
         if (_wants(quotasAlertsResourceUri)) {
           await _publish(quotasAlertsResourceUri);
@@ -2395,13 +2428,9 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
   final providerWithMostHeadroomTool = server.registerTool(
     'provider_with_most_headroom',
     title: 'Provider with most headroom',
-    description:
-        'Return the connected provider that currently has the most remaining '
-        'quota headroom, for choosing where to route work. The binding '
-        '(most constrained) window governs availability. Returns provider, '
-        'account, headroom_percent, resets_at of the binding window, and a stale '
-        'flag, or {provider: null, reason} when nothing is usable. A longer '
-        'window that is spent blocks use even if shorter windows show headroom.',
+    description: 'Return the connected provider with the most remaining quota '
+        'headroom (binding window governs availability; spent longer windows '
+        'block use).',
     inputSchema: _profileAndAccountInputSchema,
     outputSchema: mostHeadroomOutputSchema,
     annotations: _liveCollection,
@@ -2430,19 +2459,10 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     'suggest_provider',
     title: 'Suggest provider',
     description:
-        'Recommend which provider to route the next request to. Prefers the '
-        'metered subscription with the most remaining headroom (above a comfort '
-        'threshold, after discounting recent burn and active local leases), and '
-        'falls back to a local runtime (e.g. Ollama) when every subscription is '
-        'low. Pass local_first=true to choose a local runtime before spending '
-        'subscription quota when one is available. Pass quota_stretch=true to '
-        'use measured included quota down to a bounded 25% reserve, then prefer '
-        'an on-device runtime. Pass cost_penalties only '
-        'when the caller has an explicit relative cost policy; quotabot never '
-        'infers prices from provider names. Returns the recommended provider, '
-        'a human reason, a using_local_fallback flag, a guaranteed fallback, '
-        'and the full ranked candidate list. Local runtimes never win on '
-        'headroom unless a local-preferring policy is explicitly set.',
+        'Recommend which provider to route the next request to using remaining '
+        'headroom after burn and active leases, falling back to local runtimes '
+        'when subscriptions are low. Supports local_first, quota_stretch, and '
+        'explicit cost_penalties.',
     inputSchema: _routingInputSchema,
     outputSchema: suggestOutputSchema,
     annotations: _liveCollection,
@@ -2906,10 +2926,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
   final releaseProviderTool = server.registerTool(
     'release_provider',
     title: 'Release provider reservation',
-    description:
-        'Release a local routing lease before its expiry. The operation is '
-        'idempotent: releasing an unknown or expired lease returns released '
-        'false with the current active lease summary.',
+    description: 'Idempotently release a local routing lease before expiry.',
     inputSchema: JsonSchema.object(
       properties: {
         'lease_id': JsonSchema.string(
@@ -2944,6 +2961,88 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
       return CallToolResult.fromStructuredContent(
         _releaseJson(release, leaseId, n),
       );
+    },
+  );
+
+  final reportOutcomeTool = server.registerTool(
+    'report_outcome',
+    title: 'Report harness outcome',
+    description: 'Record a content-free harness outcome enum locally.',
+    inputSchema: JsonSchema.object(
+      properties: {
+        'provider': JsonSchema.string(),
+        'outcome': JsonSchema.string(
+          enumValues: HarnessOutcomeKind.values
+              .map((kind) => kind.wireName)
+              .toList(growable: false),
+        ),
+        'account': JsonSchema.string(),
+        'lease_id': JsonSchema.string(),
+        'http_status': JsonSchema.integer(minimum: 100, maximum: 599),
+        'retry_after_seconds': JsonSchema.integer(minimum: 0, maximum: 86400),
+        'harness': JsonSchema.string(
+          enumValues: HarnessSourceKind.values
+              .map((kind) => kind.wireName)
+              .toList(growable: false),
+        ),
+      },
+      required: ['provider', 'outcome'],
+      additionalProperties: false,
+    ),
+    outputSchema: reportOutcomeOutputSchema,
+    annotations: _localMaintenance,
+    callback: (args, extra) async {
+      const allowedFields = {
+        'provider',
+        'outcome',
+        'account',
+        'lease_id',
+        'http_status',
+        'retry_after_seconds',
+        'harness',
+      };
+      String? unknown;
+      for (final key in args.keys) {
+        if (!allowedFields.contains(key)) {
+          unknown = 'unknown field: $key';
+          break;
+        }
+      }
+      final n = now();
+      if (unknown != null) {
+        final payload = HarnessOutcomeWriteResult(
+          recorded: false,
+          reason: unknown,
+          pipeHealth: litellmPipeHealthNoData,
+          routingPenaltyPercent: 0,
+          asOf: n,
+        ).toJson();
+        return CallToolResult(
+          content: [TextContent(text: jsonEncode(payload))],
+          structuredContent: payload,
+          isError: true,
+        );
+      }
+      final result = recordHarnessOutcome(
+        provider: args['provider'],
+        outcome: args['outcome'],
+        account: args['account'],
+        leaseId: args['lease_id'],
+        httpStatus: args['http_status'],
+        retryAfterSeconds: args['retry_after_seconds'],
+        harness: args['harness'],
+        leaseStore: leaseStore,
+        now: n,
+      );
+      final payload = result.toJson();
+      if (!result.recorded) {
+        return CallToolResult(
+          content: [TextContent(text: jsonEncode(payload))],
+          structuredContent: payload,
+          isError: true,
+        );
+      }
+      return CallToolResult.fromStructuredContent(payload);
     },
   );
 
@@ -3078,9 +3177,8 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     'check_provider_availability',
     title: 'Check provider availability',
     description:
-        'Check whether a specific provider has quota available right now. '
-        'Returns whether it is usable, its remaining headroom percent, and when '
-        'the binding window resets. A longer window spent means unavailable.',
+        'Check whether a provider has usable quota right now, its headroom '
+        'percent, and binding reset time.',
     inputSchema: JsonSchema.object(
       properties: {
         'provider': _providerSelectorInputSchema(
@@ -3208,6 +3306,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
       decideNowTool,
       reserveProviderTool,
       releaseProviderTool,
+      reportOutcomeTool,
       listModelsTool,
       suggestModelTool,
       checkProviderAvailabilityTool,

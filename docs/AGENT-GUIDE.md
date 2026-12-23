@@ -99,6 +99,12 @@ Tools:
   target selection honors profile `preference_order` when `profile` is set.
 - `release_provider` - idempotently release a local routing lease when the
   caller finishes or abandons the dispatch.
+- `report_outcome` - record a content-free outcome enum (`rate_limit`,
+  `server_error`, `billing_error`, `account_on_hold`, `authentication_failed`,
+  `failed`, `error`, `completed`, `cancelled`), optional `account` or
+  `lease_id`, optional `http_status`, optional `retry_after_seconds`, and
+  optional `harness` into `quotabotDir()/harness-outcomes.jsonl`. Unknown fields
+  and free-text error/transcript fields are rejected.
 - `provider_with_most_headroom` - the account with the most remaining budget.
 - `check_provider_availability` - whether a named provider is usable now and
   when it resets. A failed live read returns its plain `error`; any accompanying
@@ -172,6 +178,16 @@ Resources and filters:
 
 ### Push alerts and loopback HTTP
 
+- `quotabot watch --json --on-restore` adds `capacity_restored` events once per
+  reset boundary when fresh authoritative live capacity is confirmed.
+- `quotabot wait <provider> [--account=EXACT] [--min-free=N] [--deadline=DURATION] [--json]`
+  blocks on the same adaptive cadence and exits `0` when restored, `64` on usage
+  errors, or `69` when the deadline elapses or the source cannot confirm live
+  recovery (`quotabot.wait.v1`).
+- `quotabot report-outcome --provider=<id> --outcome=<enum> [--account=EXACT] [--lease-id=ID] [--http-status=N] [--retry-after=N] [--harness=NAME] [--json]`
+  appends a content-free outcome record for local pipe-health routing.
+- Loopback HTTP also exposes `POST /outcomes/report` gated by the mutation
+  bearer token (same auth header and CSRF rules as `/leases/reserve`).
 - `quotabot watch --json` streams `quotabot.alert.v1` lines when a provider's
   binding window goes red (add `--waste-threshold=N` for projected waste and
   `--webhook URL` for loopback POSTs, or `--allow-external`).
@@ -223,7 +239,7 @@ if best.provider and best.headroom_percent > comfort_threshold:
 elif a local runtime is available:
     route to the local runtime
 else:
-    wait for the soonest reset (check_provider_availability) or use the default
+    wait for confirmed recovery (`quotabot wait <provider>`) or use the default
 ```
 
 If a provider snapshot carries `drift_reason`, treat it as non-routable
@@ -236,7 +252,24 @@ Full versioned JSON and MCP contracts live in [SCHEMA.md](SCHEMA.md):
 `quotabot.v1`, `quotabot.suggest.v1`, `quotabot.receipt.v1`,
 `quotabot.decision.v1`, `quotabot.reserve.v1`, `quotabot.release.v1`,
 `quotabot.models.v1`, `quotabot.alert.v1`, `quotabot.alerts.v1`,
+`quotabot.wait.v1`, `quotabot.routed_requests.v1`,
+`quotabot.harness_outcome.v1`, `quotabot.harness_outcome_report.v1`,
 `quotabot.activity.v1`, and `quotabot.account_activity.v1`.
+
+### Content-free hook recipes (Claude Code and Codex)
+
+Harnesses that support native `${field}` substitution can forward only the
+closed outcome enum to `report_outcome` without ever exposing prompts, error
+details, or transcript paths:
+
+- **Claude Code (`StopFailure` `mcp_tool` hook):** template `provider: "claude"`,
+  `outcome: "${error}"`, `harness: "claude_code"`. Do not forward
+  `error_details`, `last_assistant_message`, `transcript_path`, or `cwd`.
+- **Codex (`PostModelRequest` hook):** template `provider: "codex"`,
+  `outcome: "${status}"`, `harness: "codex"`. Do not forward `error` text.
+
+OpenCode and Antigravity are not given stdin-parsing hook scripts here so
+quotabot never ingests raw conversation or error payloads.
 
 Examples and integrations:
 

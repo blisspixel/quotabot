@@ -595,6 +595,7 @@ void main() {
           'decide_now',
           'reserve_provider',
           'release_provider',
+          'report_outcome',
         ]),
       );
       final resources = await request({

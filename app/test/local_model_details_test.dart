@@ -1112,4 +1112,231 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('hides compare toggle when fewer than two models are reported', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        LocalModelDetailsDialog(
+          now: _now,
+          quota: _quota(
+            models: const [ModelInfo(id: 'solo-model', local: true)],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('local-model-compare-toggle')),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('compares at most two selected models and swaps cleanly', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        LocalModelDetailsDialog(
+          now: _now,
+          quota: _quota(
+            models: const [
+              ModelInfo(
+                id: 'model-a',
+                local: true,
+                loaded: true,
+                contextTokens: 32768,
+                quant: 'Q4_K_M',
+                sizeBytes: 4 * _gib,
+                tools: true,
+              ),
+              ModelInfo(
+                id: 'model-b',
+                local: true,
+                loaded: false,
+                contextTokens: 16384,
+                quant: 'Q5_K_M',
+                sizeBytes: 6 * _gib,
+              ),
+              ModelInfo(
+                id: 'model-c',
+                local: true,
+                loaded: false,
+                contextTokens: 8192,
+                vision: true,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final toggle = find.byKey(const ValueKey('local-model-compare-toggle'));
+    expect(toggle, findsOneWidget);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+
+    final panel = find.byKey(const ValueKey('local-model-compare-panel'));
+    expect(panel, findsOneWidget);
+    expect(
+      find.descendant(of: panel, matching: find.text('Comparing 2 of 2')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: panel, matching: find.text('model-a')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: panel, matching: find.text('model-b')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: panel, matching: find.text('model-c')),
+      findsNothing,
+    );
+
+    final listScrollable = find
+        .descendant(
+          of: find.byKey(const ValueKey('local-model-details-list')),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    final chipC = find.byKey(const ValueKey('compare-model-model-c'));
+    await tester.scrollUntilVisible(chipC, 120, scrollable: listScrollable);
+    await tester.ensureVisible(chipC);
+    await tester.pumpAndSettle();
+    await tester.tap(chipC);
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(panel, -200, scrollable: listScrollable);
+    await tester.ensureVisible(panel);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(of: panel, matching: find.text('Comparing 2 of 2')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: panel, matching: find.text('model-a')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: panel, matching: find.text('model-b')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: panel, matching: find.text('model-c')),
+      findsOneWidget,
+    );
+
+    final chipB = find.byKey(const ValueKey('compare-model-model-b'));
+    await tester.scrollUntilVisible(chipB, 120, scrollable: listScrollable);
+    await tester.ensureVisible(chipB);
+    await tester.pumpAndSettle();
+    await tester.tap(chipB);
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(panel, -200, scrollable: listScrollable);
+    await tester.ensureVisible(panel);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(of: panel, matching: find.text('Comparing 1 of 2')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: panel,
+        matching: find.text(
+          'Select 1 more model below to compare side by side.',
+        ),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(panel, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('compare layout has no overflow at 2.0x text scale on 360x640', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _wrap(
+        LocalModelDetailsDialog(
+          now: _now,
+          quota: _quota(
+            models: const [
+              ModelInfo(
+                id: 'llama3.3:70b-instruct-q4_K_M',
+                local: true,
+                loaded: true,
+                contextTokens: 131072,
+                quant: 'Q4_K_M',
+                sizeBytes: 42 * _gib,
+                tools: true,
+                vision: false,
+                reasoning: 'reasoning',
+              ),
+              ModelInfo(
+                id: 'qwen2.5-coder:32b-instruct-q5_K_M',
+                local: true,
+                loaded: false,
+                contextTokens: 65536,
+                quant: 'Q5_K_M',
+                sizeBytes: 22 * _gib,
+                tools: true,
+              ),
+            ],
+          ),
+        ),
+        textScale: 2.0,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('local-model-compare-toggle')));
+    await tester.pumpAndSettle();
+
+    final panel = find.byKey(const ValueKey('local-model-compare-panel'));
+    expect(panel, findsOneWidget);
+    expect(
+      find.descendant(
+        of: panel,
+        matching: find.text('llama3.3:70b-instruct-q4_K_M'),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+
+    final listScrollable = find
+        .descendant(
+          of: find.byKey(const ValueKey('local-model-details-list')),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.byKey(
+        const ValueKey('compare-model-qwen2.5-coder:32b-instruct-q5_K_M'),
+      ),
+      120,
+      scrollable: listScrollable,
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 }

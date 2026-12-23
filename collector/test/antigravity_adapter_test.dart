@@ -9,6 +9,7 @@ import 'package:quotabot_collector/auth/google_auth.dart';
 import 'package:quotabot_collector/auth/provider_disconnect.dart';
 import 'package:quotabot_collector/auth/tokens.dart';
 import 'package:quotabot_collector/models.dart';
+import 'package:quotabot_collector/provider_read_gate.dart';
 import 'package:quotabot_collector/util.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
@@ -1462,6 +1463,55 @@ void main() {
         contains('Gemini Models was restored from the model table; '
             'the quota summary omitted it'),
       );
+    });
+
+    test('shares live capture within interval via explicit ProviderReadGate',
+        () async {
+      final temp =
+          Directory.systemTemp.createTempSync('quotabot_antigravity_shared_');
+      setQuotabotDirOverrideForTesting(Directory('${temp.path}/quotabot'));
+      var clock = nowEpoch();
+      var fetches = 0;
+      try {
+        final gate = ProviderReadGate(
+          directory: Directory('${temp.path}/gates'),
+          clock: () => clock,
+          jitter: (_) => 0,
+          hardenDirectory: (_) {},
+          hardenFile: (_) {},
+          minimumLiveInterval: const Duration(seconds: 30),
+        );
+        AntigravityAdapter makeAdapter() => AntigravityAdapter(
+              accountSource: () => [
+                candidate('shared@example.com', ideAccessToken: 'ide-tok'),
+              ],
+              tokenResolver: (_, __) async => null,
+              emailResolver: (_, __, ___) async => null,
+              loadCodeAssist: (_) async => load(project: 'proj'),
+              fetchModels: (_, __) async {
+                fetches++;
+                return models(0.6);
+              },
+              readGate: gate,
+            );
+
+        final first = await makeAdapter().collectAccounts();
+        expect(first.single.ok, isTrue);
+        expect(fetches, 1);
+
+        clock += 5;
+        final second = await makeAdapter().collectAccounts();
+        expect(second.single.ok, isTrue);
+        expect(
+          second.single.toJson()['shared_from_capture_at'],
+          first.single.asOf,
+        );
+        expect(fetches, 1);
+      } finally {
+        await ProviderReadGate.drainActive();
+        setQuotabotDirOverrideForTesting(null);
+        if (temp.existsSync()) temp.deleteSync(recursive: true);
+      }
     });
   });
 }

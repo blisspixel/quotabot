@@ -661,6 +661,48 @@ void main() {
       worker.kill(priority: Isolate.immediate);
     }
   });
+
+  test('prunes orphaned stale .json.lock markers with sibling safeguards',
+      () async {
+    storage.createSync(recursive: true);
+    final oldMtime = DateTime.fromMillisecondsSinceEpoch(
+      (now - 2 * 86400) * 1000,
+      isUtc: true,
+    );
+    final recentMtime = DateTime.fromMillisecondsSinceEpoch(
+      (now - 300) * 1000,
+      isUtc: true,
+    );
+
+    final orphanOld = File('${storage.path}/orphan_old.json.lock')
+      ..writeAsStringSync('', flush: true)
+      ..setLastModifiedSync(oldMtime);
+    final orphanRecent = File('${storage.path}/orphan_recent.json.lock')
+      ..writeAsStringSync('', flush: true)
+      ..setLastModifiedSync(recentMtime);
+    final pairedState = File('${storage.path}/paired_state.json')
+      ..writeAsStringSync('{}', flush: true);
+    final pairedStateLock = File('${pairedState.path}.lock')
+      ..writeAsStringSync('', flush: true)
+      ..setLastModifiedSync(oldMtime);
+    File('${storage.path}/paired_shared.json.shared')
+        .writeAsStringSync('{}', flush: true);
+    final pairedSharedLock = File('${storage.path}/paired_shared.json.lock')
+      ..writeAsStringSync('', flush: true)
+      ..setLastModifiedSync(oldMtime);
+    final pairedClaimLock = File('${storage.path}/paired_claim.json.lock')
+      ..writeAsStringSync('', flush: true)
+      ..setLastModifiedSync(oldMtime);
+    File('${pairedClaimLock.path}.claim').writeAsStringSync('', flush: true);
+
+    await read();
+
+    expect(orphanOld.existsSync(), isFalse);
+    expect(orphanRecent.existsSync(), isTrue);
+    expect(pairedStateLock.existsSync(), isTrue);
+    expect(pairedSharedLock.existsSync(), isTrue);
+    expect(pairedClaimLock.existsSync(), isTrue);
+  });
 }
 
 Future<void> _drainingWorker((SendPort, String, String, int) input) async {
