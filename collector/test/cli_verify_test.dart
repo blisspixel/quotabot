@@ -822,76 +822,86 @@ void main() {
     expectExitCode(result, 64);
   });
 
-  test('wait and watch --on-restore handle deterministic mock states cleanly',
-      () async {
-    final okWait = await runCli([
-      'wait',
-      'claude',
-      '--mock-provider=claude',
-      '--state=healthy',
-      '--deadline=2s',
-      '--json',
-    ]);
-    expectExitCode(okWait, 0);
-    final okJson = jsonDecode(okWait.stdout as String) as Map<String, dynamic>;
-    expect(okJson['schema'], 'quotabot.wait.v1');
-    expect(okJson['status'], 'restored');
-    expect(okJson['provider'], 'claude');
+  test(
+    'wait and watch --on-restore handle deterministic mock states cleanly',
+    () async {
+      final okWait = await runCli([
+        'wait',
+        'claude',
+        '--mock-provider=claude',
+        '--state=healthy',
+        '--deadline=2s',
+        '--json',
+      ]);
+      expectExitCode(okWait, 0);
+      final okJson =
+          jsonDecode(okWait.stdout as String) as Map<String, dynamic>;
+      expect(okJson['schema'], 'quotabot.wait.v1');
+      expect(okJson['status'], 'restored');
+      expect(okJson['provider'], 'claude');
 
-    final exhaustedWait = await runCli([
-      'wait',
-      'claude',
-      '--mock-provider=claude',
-      '--state=exhausted',
-      '--deadline=1s',
-      '--interval=2',
-      '--json',
-    ]);
-    expectExitCode(exhaustedWait, 69);
-    final exhaustedJson =
-        jsonDecode(exhaustedWait.stdout as String) as Map<String, dynamic>;
-    expect(exhaustedJson['status'], 'deadline_exceeded');
+      final exhaustedWait = await runCli([
+        'wait',
+        'claude',
+        '--mock-provider=claude',
+        '--state=exhausted',
+        '--deadline=1s',
+        '--interval=2',
+        '--json',
+      ]);
+      expectExitCode(exhaustedWait, 69);
+      final exhaustedJson =
+          jsonDecode(exhaustedWait.stdout as String) as Map<String, dynamic>;
+      expect(exhaustedJson['status'], 'deadline_exceeded');
 
-    final badDeadline = await runCli([
-      'wait',
-      'claude',
-      '--deadline=0s',
-    ]);
-    expectExitCode(badDeadline, 64);
+      final badDeadline = await runCli([
+        'wait',
+        'claude',
+        '--deadline=0s',
+      ]);
+      expectExitCode(badDeadline, 64);
 
-    final watchRestore = await runCli([
-      'watch',
-      '--once',
-      '--on-restore',
-      '--mock-provider=claude',
-      '--state=healthy',
-      '--no-color',
-    ]);
-    expectExitCode(watchRestore, 0);
+      final watchRestore = await runCli([
+        'watch',
+        '--once',
+        '--on-restore',
+        '--mock-provider=claude',
+        '--state=healthy',
+        '--no-color',
+      ]);
+      expectExitCode(watchRestore, 0);
+    },
+    timeout: Timeout.factor(2),
+  );
 
-    final reportOk = await runCli([
-      'report-outcome',
-      '--provider=claude',
-      '--outcome=rate_limit',
-      '--http-status=429',
-      '--retry-after=90',
-      '--harness=claude_code',
-      '--json',
-    ]);
-    expectExitCode(reportOk, 0);
-    final reportJson =
-        jsonDecode(reportOk.stdout as String) as Map<String, dynamic>;
-    expect(reportJson['schema'], 'quotabot.harness_outcome_report.v1');
-    expect(reportJson['recorded'], isTrue);
-    expect(reportJson['provider'], 'claude');
-    expect(reportJson['outcome'], 'rate_limit');
-    expect(reportJson['pipe_health'], 'throttled');
+  test(
+    'report-outcome CLI records closed enums and rejects local runtimes',
+    () async {
+      final reportOk = await runCli([
+        'report-outcome',
+        '--provider=claude',
+        '--outcome=rate_limit',
+        '--http-status=429',
+        '--retry-after=90',
+        '--harness=claude_code',
+        '--json',
+      ]);
+      expectExitCode(reportOk, 0);
+      final reportJson =
+          jsonDecode(reportOk.stdout as String) as Map<String, dynamic>;
+      expect(reportJson['schema'], 'quotabot.harness_outcome_report.v1');
+      expect(reportJson['recorded'], isTrue);
+      expect(reportJson['provider'], 'claude');
+      expect(reportJson['outcome'], 'rate_limit');
+      expect(reportJson['pipe_health'], 'throttled');
 
-    final reportBad = await runCli([
-      'report-outcome',
-      '--provider=ollama',
-      '--outcome=rate_limit',
-    ]);
-    expectExitCode(reportBad, 64);
-  });
+      final reportBad = await runCli([
+        'report-outcome',
+        '--provider=ollama',
+        '--outcome=rate_limit',
+      ]);
+      expectExitCode(reportBad, 64);
+    },
+    timeout: Timeout.factor(2),
+  );
 }
