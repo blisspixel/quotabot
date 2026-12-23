@@ -23,8 +23,9 @@ import 'package:mcp_dart/mcp_dart.dart';
 
 import 'alerts.dart';
 import 'analysis.dart';
+import 'bounded_snapshot.dart';
 import 'decision.dart';
-import 'drift.dart';
+import 'expiring_single_flight.dart';
 import 'identifiers.dart';
 import 'leases.dart';
 import 'litellm_metrics.dart';
@@ -37,6 +38,16 @@ import 'registry.dart';
 import 'routing_context.dart';
 import 'schema_contracts.dart';
 import 'util.dart';
+
+export 'bounded_snapshot.dart'
+    show
+        BoundedQuotaSnapshot,
+        BoundedSnapshotProvider,
+        CachedQuotaSnapshot,
+        CachedSnapshotProvider,
+        defaultBoundedSnapshotMaxAgeSeconds,
+        emptyCachedSnapshot;
+export 'expiring_single_flight.dart' show SnapshotAnswerSource;
 
 const quotabotMcpName = 'quotabot';
 const quotabotMcpVersion = '0.11.28';
@@ -112,6 +123,9 @@ Map<String, dynamic> suggestResponse(
   Map<String, List<ModelInfo>> catalog = kModelCatalog,
   ModelRequirements? routeRequirements,
   List<String> preferenceOrder = const [],
+  String snapshotSource = 'live',
+  int? snapshotAsOf,
+  bool? snapshotStale,
 }) {
   final response = decide(
     providers,
@@ -130,6 +144,9 @@ Map<String, dynamic> suggestResponse(
       catalog: catalog,
       routeRequirements: routeRequirements,
       preferenceOrder: preferenceOrder,
+      snapshotSource: snapshotSource,
+      snapshotAsOf: snapshotAsOf,
+      snapshotStale: snapshotStale,
     ),
   ).route.toJson();
   response['active_leases'] = leaseDiscounts(activeLeases)
@@ -148,28 +165,6 @@ Map<String, dynamic> suggestResponse(
   }
   return response;
 }
-
-class CachedQuotaSnapshot {
-  final List<ProviderQuota> providers;
-  final int? asOf;
-  final String source;
-
-  const CachedQuotaSnapshot({
-    required this.providers,
-    required this.asOf,
-    required this.source,
-  });
-
-  const CachedQuotaSnapshot.empty()
-      : providers = const [],
-        asOf = null,
-        source = 'empty';
-}
-
-typedef CachedSnapshotProvider = Future<CachedQuotaSnapshot> Function();
-
-Future<CachedQuotaSnapshot> emptyCachedSnapshot() async =>
-    const CachedQuotaSnapshot.empty();
 
 Map<String, dynamic> alertsSnapshot(
   List<QuotaAlert> alerts,
@@ -205,19 +200,15 @@ Map<String, dynamic> decideNowResponse(
       ? null
       : (now - cached.asOf!).clamp(0, 1 << 31).toInt();
   final providers = cached.providers
-      .map((provider) => _cacheOnlyProvider(provider, now, maxAgeSeconds))
+      .map((provider) => cacheOnlyProvider(provider, now, maxAgeSeconds))
       .toList(growable: false);
-  final stale = providers.isEmpty ||
-      cached.asOf == null ||
-      cached.asOf! > now + kQuotaEvidenceClockSkewSeconds ||
-      (age != null && age > maxAgeSeconds) ||
-      providers.any((provider) =>
-          provider.stale ||
-          provider.asOf <= 0 ||
-          hasExpiredQuotaWindowAt(provider, now) ||
-          hasImplausibleFutureQuotaWindowAt(provider, now) ||
-          provider.modelQuotas.any(
-              (quota) => quota.resetsAt != null && quota.resetsAt! <= now));
+  final stale = isSnapshotStaleAt(
+    providers,
+    cached.asOf,
+    age,
+    now,
+    maxAgeSeconds,
+  );
   // Same decide front door as suggest_provider so cache-only routing cannot
   // drift from the live recommendation engine (preference, capability, cost).
   final suggestion = decide(
@@ -281,26 +272,6 @@ Map<String, dynamic> decideNowResponse(
     if (!leaseStoreAvailable && leaseStoreReason != null)
       'lease_store_reason': leaseStoreReason,
   };
-}
-
-ProviderQuota _cacheOnlyProvider(
-  ProviderQuota provider,
-  int now,
-  int maxAgeSeconds,
-) {
-  if (provider.stale) return provider;
-  final reason = provider.asOf <= 0
-      ? 'cached quota has no valid capture time'
-      : provider.asOf > now + kQuotaEvidenceClockSkewSeconds
-          ? 'cached quota capture time is materially in the future'
-          : now - provider.asOf > maxAgeSeconds
-              ? 'cached quota exceeds requested max age'
-              : hasExpiredQuotaWindowAt(provider, now)
-                  ? 'cached quota crossed a reset without a new quota window'
-                  : hasImplausibleFutureQuotaWindowAt(provider, now)
-                      ? 'cached quota reset is implausibly far in the future'
-                      : null;
-  return reason == null ? provider : provider.asStale(reason);
 }
 
 /// Builds a [ModelRequirements] from `list_models` tool arguments: a coarse
@@ -493,6 +464,10 @@ Map<String, dynamic> availabilityResponse(
     if (q.error?.isNotEmpty == true) 'error': q.error,
     if (q.driftReason != null) 'drift_reason': q.driftReason,
     if (q.driftObservedAt != null) 'drift_observed_at': q.driftObservedAt,
+    if (q.pendingConfirmationReason != null)
+      'pending_confirmation_reason': q.pendingConfirmationReason,
+    if (q.pendingConfirmationObservedAt != null)
+      'pending_confirmation_observed_at': q.pendingConfirmationObservedAt,
   };
 }
 
@@ -617,10 +592,39 @@ final _providerSchema = JsonSchema.object(
   required: ['provider', 'account', 'source_class'],
 );
 
+final _deadlineMsProperty = JsonSchema.integer(
+  description:
+      'Optional response deadline in ms (100..30000); lets refresh finish in background.',
+);
+
+final Map<String, JsonSchema> _deadlineMetaProperties = {
+  'answered_from': JsonSchema.string(
+    description: '"live", "partial", or "cache" when deadline_ms is used.',
+    enumValues: const ['live', 'partial', 'cache'],
+  ),
+  'refreshing_providers': JsonSchema.array(
+    items: JsonSchema.string(),
+    description: 'Provider ids still refreshing in the background.',
+  ),
+  'snapshot_as_of': _nullable(JsonSchema.integer(
+    description: 'Capture epoch seconds of the bounded snapshot.',
+  )),
+  'snapshot_age_seconds': _nullable(JsonSchema.integer(
+    description: 'Seconds since snapshot_as_of.',
+  )),
+  'snapshot_stale': JsonSchema.boolean(
+    description: 'Whether the bounded snapshot or any included row is stale.',
+  ),
+  'snapshot_stale_scope': JsonSchema.string(
+    description: 'Scope of snapshot_stale: "snapshot".',
+  ),
+};
+
 /// Output schema for `list_quotas` and the `quotas://current` resource.
 final quotasSnapshotOutputSchema = JsonSchema.object(
   description: 'Normalized quota snapshot across all connected providers.',
   properties: {
+    ..._deadlineMetaProperties,
     'schema':
         JsonSchema.string(description: 'Schema id, always "quotabot.v1".'),
     'generated_at':
@@ -662,6 +666,7 @@ final mostHeadroomOutputSchema = JsonSchema.object(
   description: 'The connected provider with the most remaining headroom now.',
   properties: {
     ..._profileMetaProperties,
+    ..._deadlineMetaProperties,
     'schema': JsonSchema.string(
       description: 'Schema id, always "quotabot.headroom.v1".',
     ),
@@ -951,6 +956,7 @@ final suggestOutputSchema = JsonSchema.object(
       'guaranteed fallback.',
   properties: {
     ..._profileMetaProperties,
+    ..._deadlineMetaProperties,
     'schema': JsonSchema.string(),
     'as_of':
         JsonSchema.integer(description: 'Epoch seconds the decision was made.'),
@@ -1312,6 +1318,7 @@ final Map<String, JsonSchema> _modelFilterInputProperties = {
     description:
         'Optional provider ids to ignore for this one request, after profile filtering.',
   ),
+  'deadline_ms': _deadlineMsProperty,
 };
 
 final _modelFilterInputSchema = JsonSchema.object(
@@ -1343,6 +1350,7 @@ final _profileAndAccountInputSchema = JsonSchema.object(
       description:
           'Optional provider ids to ignore for this one request, after profile filtering.',
     ),
+    'deadline_ms': _deadlineMsProperty,
   },
 );
 
@@ -1359,6 +1367,7 @@ final _routingInputSchema = JsonSchema.object(
       description:
           'Optional provider ids to ignore for this one request, after profile filtering.',
     ),
+    'deadline_ms': _deadlineMsProperty,
     'local_first': JsonSchema.boolean(
       description:
           'Prefer a local runtime before spending subscription quota when one is available.',
@@ -1405,6 +1414,7 @@ final suggestModelOutputSchema = JsonSchema.object(
   description: 'One concrete model recommended for a task profile.',
   properties: {
     ..._profileMetaProperties,
+    ..._deadlineMetaProperties,
     'schema': JsonSchema.string(),
     'generated_at': JsonSchema.integer(),
     'budget_policy': JsonSchema.string(),
@@ -1435,6 +1445,7 @@ final listModelsOutputSchema = JsonSchema.object(
       'budget gate for each entry.',
   properties: {
     ..._profileMetaProperties,
+    ..._deadlineMetaProperties,
     'schema': JsonSchema.string(),
     'generated_at': JsonSchema.integer(),
     'catalog_updated': JsonSchema.string(
@@ -1452,6 +1463,7 @@ final availabilityOutputSchema = JsonSchema.object(
   properties: {
     'request_admission': _requestAdmissionSchema,
     ..._profileMetaProperties,
+    ..._deadlineMetaProperties,
     'schema': JsonSchema.string(
       description: 'Schema id, always "quotabot.check.v1".',
     ),
@@ -1494,6 +1506,7 @@ typedef BurnProvider = Map<String, BurnStat> Function(
 McpServer buildQuotabotMcpServer({
   bool compactDiscovery = false,
   required SnapshotProvider snapshot,
+  BoundedSnapshotProvider? boundedSnapshot,
   required BurnProvider burnByProvider,
   CachedSnapshotProvider cachedSnapshot = emptyCachedSnapshot,
   RouteLeaseStore leaseStore = const NoopRouteLeaseStore(),
@@ -1521,6 +1534,7 @@ McpServer buildQuotabotMcpServer({
     server,
     compactDiscovery: compactDiscovery,
     snapshot: snapshot,
+    boundedSnapshot: boundedSnapshot,
     burnByProvider: burnByProvider,
     cachedSnapshot: cachedSnapshot,
     leaseStore: leaseStore,
@@ -1681,6 +1695,128 @@ int? _filteredCachedSnapshotAsOf(
     if (newest == null || provider.asOf > newest) newest = provider.asOf;
   }
   return newest;
+}
+
+Future<
+    ({
+      _ProfiledSnapshot profiled,
+      Map<String, dynamic> deadlineMeta,
+      BoundedQuotaSnapshot? bounded,
+    })> _resolveToolSnapshot(
+  Map<String, dynamic> args,
+  SnapshotProvider snapshot,
+  BoundedSnapshotProvider boundedSnapshot,
+  ProfileLoader profileLoader,
+  int currentEpoch,
+) async {
+  final rawProfile = args['profile'];
+  final requested = rawProfile is String ? rawProfile.trim() : null;
+  final deadline = parseDeadlineMs(args['deadline_ms']);
+  final parsedAccount = parseExactAccountSelector(args['account']);
+  final exclude = parseProviderExclusions(args['exclude']);
+  final profileName = requested == null || requested.isEmpty ? null : requested;
+  final profile = profileName == null ? null : profileLoader(profileName);
+
+  final preflightError = deadline.error ??
+      parsedAccount.error ??
+      exclude.error ??
+      (profileName != null && profile == null
+          ? 'unknown profile: $profileName'
+          : null);
+  if (preflightError != null) {
+    return (
+      profiled: _ProfiledSnapshot(
+        providers: const [],
+        profile: profile?.name ?? profileName,
+        accountFilter: parsedAccount.value,
+        preferenceOrder: profile?.preferenceOrder ?? const [],
+        routingPolicy:
+            profile?.routingPolicy.canonical ?? ProfileRoutingPolicy.balanced,
+        error: preflightError,
+      ),
+      deadlineMeta: const <String, dynamic>{},
+      bounded: null,
+    );
+  }
+
+  final account = parsedAccount.value;
+  List<ProviderQuota> applyFilters(List<ProviderQuota> raw) {
+    final base = profile == null ? raw : applyProfile(raw, profile);
+    return filterExcludedProviders(
+      _filterAccount(base, account),
+      exclude.providers,
+    );
+  }
+
+  if (deadline.deadlineMs == null) {
+    final raw = await snapshot();
+    return (
+      profiled: _ProfiledSnapshot(
+        providers: applyFilters(raw),
+        profile: profile?.name,
+        accountFilter: account,
+        preferenceOrder: profile?.preferenceOrder ?? const [],
+        routingPolicy:
+            profile?.routingPolicy.canonical ?? ProfileRoutingPolicy.balanced,
+      ),
+      deadlineMeta: const <String, dynamic>{},
+      bounded: null,
+    );
+  }
+
+  final bounded = await boundedSnapshot(
+    Duration(milliseconds: deadline.deadlineMs!),
+    maxAgeSeconds: defaultBoundedSnapshotMaxAgeSeconds,
+  );
+  final filteredProviders = applyFilters(bounded.providers);
+  final allowedProviders = profile == null || profile.providers.isEmpty
+      ? null
+      : profile.providers
+          .map((id) => normalizeProviderId(id) ?? id.trim().toLowerCase())
+          .toSet();
+  final filteredRefreshing = [
+    for (final id in bounded.refreshingProviders)
+      if (!exclude.providers.contains(id) &&
+          (allowedProviders == null || allowedProviders.contains(id)) &&
+          !(profile?.hiddenProviders.contains(id) ?? false))
+        id,
+  ];
+  final sameScope = filteredProviders.length == bounded.providers.length &&
+      filteredRefreshing.length == bounded.refreshingProviders.length;
+  final filteredAsOf = filteredProviders.length == bounded.providers.length
+      ? bounded.snapshotAsOf
+      : oldestPositiveSnapshotAsOf(filteredProviders);
+  final filteredAge = filteredAsOf == null
+      ? null
+      : (currentEpoch - filteredAsOf).clamp(0, 1 << 31).toInt();
+  final filteredStale = sameScope
+      ? bounded.snapshotStale
+      : isSnapshotStaleAt(
+          filteredProviders,
+          filteredAsOf,
+          filteredAge,
+          currentEpoch,
+          defaultBoundedSnapshotMaxAgeSeconds,
+        );
+  return (
+    profiled: _ProfiledSnapshot(
+      providers: filteredProviders,
+      profile: profile?.name,
+      accountFilter: account,
+      preferenceOrder: profile?.preferenceOrder ?? const [],
+      routingPolicy:
+          profile?.routingPolicy.canonical ?? ProfileRoutingPolicy.balanced,
+    ),
+    deadlineMeta: {
+      'answered_from': bounded.answeredFrom.wireName,
+      'refreshing_providers': List<String>.unmodifiable(filteredRefreshing),
+      'snapshot_as_of': filteredAsOf,
+      'snapshot_age_seconds': filteredAge,
+      'snapshot_stale': filteredStale,
+      'snapshot_stale_scope': bounded.snapshotStaleScope,
+    },
+    bounded: bounded,
+  );
 }
 
 Future<_ProfiledSnapshot> _profiledSnapshot(
@@ -2175,6 +2311,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
   McpServer server, {
   bool compactDiscovery = false,
   required SnapshotProvider snapshot,
+  BoundedSnapshotProvider? boundedSnapshot,
   required BurnProvider burnByProvider,
   CachedSnapshotProvider cachedSnapshot = emptyCachedSnapshot,
   RouteLeaseStore leaseStore = const NoopRouteLeaseStore(),
@@ -2185,6 +2322,21 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
   Map<String, List<ModelInfo>> catalog = kModelCatalog,
   ProfileLoader profileLoader = loadProfile,
 }) {
+  ExpiringSingleFlight<List<ProviderQuota>>? fallbackSingleFlight;
+  final effectiveBoundedSnapshot = boundedSnapshot ??
+      (deadline, {maxAgeSeconds = defaultBoundedSnapshotMaxAgeSeconds}) {
+        fallbackSingleFlight ??= ExpiringSingleFlight<List<ProviderQuota>>(
+          load: snapshot,
+          now: now,
+        );
+        return resolveBoundedQuotaSnapshot(
+          singleFlight: fallbackSingleFlight!,
+          cachedSnapshot: cachedSnapshot,
+          now: now,
+          deadline: deadline,
+          maxAgeSeconds: maxAgeSeconds,
+        );
+      };
   late final QuotaResourceSubscriptionHub subscriptionHub;
   subscriptionHub = QuotaResourceSubscriptionHub(
     snapshot: snapshot,
@@ -2219,16 +2371,24 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     outputSchema: quotasSnapshotOutputSchema,
     annotations: _liveCollection,
     callback: (args, extra) async {
-      final profiled = await _profiledSnapshot(args, snapshot, profileLoader);
-      return CallToolResult.fromStructuredContent(
-        quotasSnapshot(
-          profiled.providers,
-          now(),
-          profile: profiled.profile,
-          accountFilter: profiled.accountFilter,
-          error: profiled.error,
-        ),
+      final n = now();
+      final resolved = await _resolveToolSnapshot(
+        args,
+        snapshot,
+        effectiveBoundedSnapshot,
+        profileLoader,
+        n,
       );
+      return CallToolResult.fromStructuredContent({
+        ...resolved.deadlineMeta,
+        ...quotasSnapshot(
+          resolved.profiled.providers,
+          n,
+          profile: resolved.profiled.profile,
+          accountFilter: resolved.profiled.accountFilter,
+          error: resolved.profiled.error,
+        ),
+      });
     },
   );
 
@@ -2246,11 +2406,21 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     outputSchema: mostHeadroomOutputSchema,
     annotations: _liveCollection,
     callback: (args, extra) async {
-      final profiled = await _profiledSnapshot(args, snapshot, profileLoader);
+      final n = now();
+      final resolved = await _resolveToolSnapshot(
+        args,
+        snapshot,
+        effectiveBoundedSnapshot,
+        profileLoader,
+        n,
+      );
       return CallToolResult.fromStructuredContent(
         _withProfileMeta(
-          mostHeadroomResponse(profiled.providers, now()),
-          profiled,
+          {
+            ...resolved.deadlineMeta,
+            ...mostHeadroomResponse(resolved.profiled.providers, n),
+          },
+          resolved.profiled,
         ),
       );
     },
@@ -2302,7 +2472,14 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
           _withProfileMeta(response, profiled),
         );
       }
-      final profiled = await _profiledSnapshot(args, snapshot, profileLoader);
+      final resolved = await _resolveToolSnapshot(
+        args,
+        snapshot,
+        effectiveBoundedSnapshot,
+        profileLoader,
+        n,
+      );
+      final profiled = resolved.profiled;
       if (profiled.error != null) {
         final response = decide(const [], n).route.toJson();
         response['error'] = profiled.error;
@@ -2315,24 +2492,32 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
       final leaseState = leaseStore.activeState(n);
       return CallToolResult.fromStructuredContent(
         _withProfileMeta(
-          suggestResponse(
-            results,
-            n,
-            burnStatsByProvider: burnByProvider(results, n),
-            activeLeases: leaseState.activeLeases,
-            leaseStoreAvailable: leaseState.available,
-            leaseStoreReason: leaseState.reason,
-            preferLocal: args['local_first'] == true,
-            quotaStretch: stretchPolicy.enabled,
-            quotaStretchThreshold: stretchPolicy.threshold,
-            costPenaltyByProvider: costPolicy.penalties,
-            costWeight: costPolicy.weight,
-            pipePenaltyByProvider:
-                loadRoutedRequestSummary().pipePenaltyByProvider(now: n),
-            catalog: catalog,
-            routeRequirements: routeRequirements.requirements,
-            preferenceOrder: profiled.preferenceOrder,
-          ),
+          {
+            ...suggestResponse(
+              results,
+              n,
+              burnStatsByProvider: burnByProvider(results, n),
+              activeLeases: leaseState.activeLeases,
+              leaseStoreAvailable: leaseState.available,
+              leaseStoreReason: leaseState.reason,
+              preferLocal: args['local_first'] == true,
+              quotaStretch: stretchPolicy.enabled,
+              quotaStretchThreshold: stretchPolicy.threshold,
+              costPenaltyByProvider: costPolicy.penalties,
+              costWeight: costPolicy.weight,
+              pipePenaltyByProvider:
+                  loadRoutedRequestSummary().pipePenaltyByProvider(now: n),
+              catalog: catalog,
+              routeRequirements: routeRequirements.requirements,
+              preferenceOrder: profiled.preferenceOrder,
+              snapshotSource: resolved.bounded == null
+                  ? 'live'
+                  : resolved.bounded!.answeredFrom.wireName,
+              snapshotAsOf: resolved.deadlineMeta['snapshot_as_of'] as int?,
+              snapshotStale: resolved.deadlineMeta['snapshot_stale'] as bool?,
+            ),
+            ...resolved.deadlineMeta,
+          },
           profiled,
         ),
       );
@@ -2796,16 +2981,25 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
           ),
         );
       }
-      final profiled = await _profiledSnapshot(args, snapshot, profileLoader);
+      final resolved = await _resolveToolSnapshot(
+        args,
+        snapshot,
+        effectiveBoundedSnapshot,
+        profileLoader,
+        n,
+      );
       return CallToolResult.fromStructuredContent(
         _withProfileMeta(
-          modelRegistryJson(
-            profiled.providers,
-            n,
-            catalog: catalog,
-            requirements: requirements.requirements,
-          ),
-          profiled,
+          {
+            ...resolved.deadlineMeta,
+            ...modelRegistryJson(
+              resolved.profiled.providers,
+              n,
+              catalog: catalog,
+              requirements: requirements.requirements,
+            ),
+          },
+          resolved.profiled,
         ),
       );
     },
@@ -2846,26 +3040,35 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
           ),
         );
       }
-      final profiled = await _profiledSnapshot(args, snapshot, profileLoader);
-      final burnStats = burnByProvider(profiled.providers, n);
+      final resolved = await _resolveToolSnapshot(
+        args,
+        snapshot,
+        effectiveBoundedSnapshot,
+        profileLoader,
+        n,
+      );
+      final burnStats = burnByProvider(resolved.profiled.providers, n);
       final useExpiringQuota = args['use_expiring_quota'] == true;
       return CallToolResult.fromStructuredContent(
         _withProfileMeta(
-          suggestModel(
-            profiled.providers,
-            n,
-            catalog: catalog,
-            requirements: requirements.requirements,
-            useExpiringQuota: useExpiringQuota,
-            expiringQuotaByProvider: useExpiringQuota
-                ? expiringQuotaSignals(
-                    profiled.providers,
-                    n,
-                    burnStatsByProvider: burnStats,
-                  )
-                : const <String, ExpiringQuotaSignal>{},
-          ).toJson(n),
-          profiled,
+          {
+            ...resolved.deadlineMeta,
+            ...suggestModel(
+              resolved.profiled.providers,
+              n,
+              catalog: catalog,
+              requirements: requirements.requirements,
+              useExpiringQuota: useExpiringQuota,
+              expiringQuotaByProvider: useExpiringQuota
+                  ? expiringQuotaSignals(
+                      resolved.profiled.providers,
+                      n,
+                      burnStatsByProvider: burnStats,
+                    )
+                  : const <String, ExpiringQuotaSignal>{},
+            ).toJson(n),
+          },
+          resolved.profiled,
         ),
       );
     },
@@ -2891,12 +3094,14 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
           description:
               'Optional local named profile to filter providers/accounts.',
         ),
+        'deadline_ms': _deadlineMsProperty,
       },
       required: ['provider'],
     ),
     outputSchema: availabilityOutputSchema,
     annotations: _liveCollection,
     callback: (args, extra) async {
+      final n = now();
       final providerSelection = parseExactProviderSelector(args['provider']);
       final accountSelection = parseExactAccountSelector(args['account']);
       if (providerSelection.error != null ||
@@ -2905,22 +3110,46 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
         return CallToolResult.fromStructuredContent(
           availabilityResponse(
             const [],
-            now(),
+            n,
             args['provider'],
             args['account'],
           ),
         );
       }
-      final profiled = await _profiledSnapshot(args, snapshot, profileLoader);
+      final resolved = await _resolveToolSnapshot(
+        args,
+        snapshot,
+        effectiveBoundedSnapshot,
+        profileLoader,
+        n,
+      );
+      if (resolved.profiled.error != null) {
+        return CallToolResult.fromStructuredContent(
+          _withProfileMeta(
+            {
+              'schema': quotabotCheckV1SchemaId,
+              'as_of': n,
+              'provider': providerSelection.value,
+              if (accountSelection.value != null)
+                'account': accountSelection.value,
+              'error': resolved.profiled.error,
+            },
+            resolved.profiled,
+          ),
+        );
+      }
       return CallToolResult.fromStructuredContent(
         _withProfileMeta(
-          availabilityResponse(
-            profiled.providers,
-            now(),
-            providerSelection.value,
-            accountSelection.value,
-          ),
-          profiled,
+          {
+            ...resolved.deadlineMeta,
+            ...availabilityResponse(
+              resolved.profiled.providers,
+              n,
+              providerSelection.value,
+              accountSelection.value,
+            ),
+          },
+          resolved.profiled,
         ),
       );
     },
@@ -3039,6 +3268,8 @@ JsonObject _compactOutput(JsonObject full) {
     'resets_at',
     'next_step',
     'recommended',
+    'answered_from',
+    'refreshing_providers',
     'error',
   };
   return JsonSchema.object(

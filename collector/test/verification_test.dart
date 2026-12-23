@@ -388,6 +388,34 @@ void main() {
       expect(report.passed, isFalse);
     });
 
+    test('pending confirmation reports info without failing verification', () {
+      final pending = healthy().withPendingConfirmation(
+        '5h early reset pending confirmation',
+        now - 20,
+      );
+      final report = buildVerificationReport(
+        [pending],
+        now,
+        os: 'windows',
+        filtered: true,
+      );
+
+      final provider = report.providers.single;
+      expect(provider.passed, isTrue);
+      expect(provider.liveReadSucceeded, isFalse);
+      expect(
+        provider.pendingConfirmationReason,
+        '5h early reset pending confirmation',
+      );
+      expect(provider.pendingConfirmationObservedAt, now - 20);
+      expect(provider.toJson()['pending_confirmation_reason'],
+          '5h early reset pending confirmation');
+      final check = checkById(provider, 'pending_confirmation');
+      expect(check.status, VerifyStatus.info);
+      expect(check.detail, contains('keeping last trusted snapshot'));
+      expect(report.passed, isTrue);
+    });
+
     test('a truthful failure passes read_or_reason', () {
       final report = buildVerificationReport(
         [ProviderQuota.error('grok', 'Grok', 'no ~/.grok/auth.json', now)],

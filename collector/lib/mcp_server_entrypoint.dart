@@ -2,13 +2,13 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:mcp_dart/mcp_dart.dart';
+import 'bounded_snapshot.dart';
 import 'collector.dart';
 import 'expiring_single_flight.dart';
 import 'http_client.dart';
 import 'mcp.dart';
 import 'mcp_http.dart';
 import 'mcp_server_options.dart';
-import 'provider_id_migration.dart';
 import 'refresh_timer.dart';
 import 'src/io/windows_pipe_input.dart';
 import 'util.dart';
@@ -142,39 +142,25 @@ Future<void> _runMain(
     }
   });
 
-  final liveSnapshots = ExpiringSingleFlight<List<ProviderQuota>>(
-    load: snapshotSource,
+  final liveSnapshots = createQuotaSnapshotSingleFlight(
+    snapshotSource,
     now: nowEpoch,
   );
   onLiveSnapshots(liveSnapshots);
   Future<List<ProviderQuota>> snapshot() => liveSnapshots.read();
-
-  int? newestSnapshotAsOf(List<ProviderQuota> providers) {
-    int? newest;
-    for (final provider in providers) {
-      newest =
-          newest == null || provider.asOf > newest ? provider.asOf : newest;
-    }
-    return newest;
-  }
-
-  Future<CachedQuotaSnapshot> cachedDecisionSnapshot() async {
-    final current = liveSnapshots.value;
-    if (current != null) {
-      return CachedQuotaSnapshot(
-        providers: current,
-        asOf: liveSnapshots.cachedAt,
-        source: 'memory',
+  final cachedDecisionSnapshot =
+      diskOrMemoryCachedSnapshotProvider(liveSnapshots);
+  Future<BoundedQuotaSnapshot> boundedSnapshot(
+    Duration deadline, {
+    int maxAgeSeconds = defaultBoundedSnapshotMaxAgeSeconds,
+  }) =>
+      resolveBoundedQuotaSnapshot(
+        singleFlight: liveSnapshots,
+        cachedSnapshot: cachedDecisionSnapshot,
+        now: nowEpoch,
+        deadline: deadline,
+        maxAgeSeconds: maxAgeSeconds,
       );
-    }
-    await coordinateProviderIdCacheMigration();
-    final disk = loadCachedSnapshots();
-    return CachedQuotaSnapshot(
-      providers: disk,
-      asOf: newestSnapshotAsOf(disk),
-      source: disk.isEmpty ? 'empty' : 'disk',
-    );
-  }
 
   const leaseStore = FileRouteLeaseStore();
 
@@ -192,6 +178,7 @@ Future<void> _runMain(
           bearerToken: token,
         ),
         snapshot: snapshot,
+        boundedSnapshot: boundedSnapshot,
         burnByProvider: recentBurnStatsByQuota,
         cachedSnapshot: cachedDecisionSnapshot,
         leaseStore: leaseStore,
@@ -235,6 +222,7 @@ Future<void> _runMain(
   final server = buildQuotabotMcpServer(
     compactDiscovery: !options.fullSchemas,
     snapshot: snapshot,
+    boundedSnapshot: boundedSnapshot,
     burnByProvider: recentBurnStatsByQuota,
     cachedSnapshot: cachedDecisionSnapshot,
     leaseStore: leaseStore,

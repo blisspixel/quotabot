@@ -86,9 +86,10 @@ const _reRatingWindows = <String, Set<String>>{
 
 /// Providers that can legitimately start a new reset generation before the
 /// prior reset boundary. Codex exposes redeemable banked resets, so
-/// an advancing reset plus restored headroom is a real refill. This exemption
-/// applies only to the advanced-generation check in [_pairDrift]; an unexplained
-/// drop inside the same Codex 5 hour generation remains drift.
+/// an advancing reset plus restored headroom can be a real refill. Because this
+/// same shape also occurs on transient endpoint flaps (openusage #903), early
+/// generation advances require confirmation (a second agreeing read or a drop in
+/// reported reset credits) before replacing the trusted baseline.
 const _earlyResetGenerationProviders = {codexProviderId};
 
 /// Whether the vanished [gone] window is the exact observed Codex migration:
@@ -497,20 +498,26 @@ class QuotaEvidenceAdmission {
   final ProviderQuota snapshot;
   final bool shouldPersist;
   final String? driftReason;
+  final String? pendingConfirmationReason;
+  final ProviderQuota? candidateSnapshot;
 
   const QuotaEvidenceAdmission({
     required this.snapshot,
     required this.shouldPersist,
     this.driftReason,
+    this.pendingConfirmationReason,
+    this.candidateSnapshot,
   });
 }
 
-/// Admits a trustworthy fresh baseline, or returns the prior trusted evidence
-/// as a stale drift result. Untrusted fresh inputs are never made cacheable.
+/// Admits a trustworthy fresh baseline, holds suspicious early resets pending
+/// confirmation, or returns the prior trusted evidence as a stale drift result.
+/// Untrusted fresh inputs are never made cacheable.
 QuotaEvidenceAdmission admitQuotaEvidence(
   ProviderQuota fresh,
   ProviderQuota? previous, {
   required int observedAt,
+  int? previousObservedResetCredits,
   String? rejectionReason,
 }) {
   final forcedRejection = rejectionReason != null;
@@ -603,6 +610,21 @@ QuotaEvidenceAdmission admitQuotaEvidence(
   );
   final reason = detected == null ? null : boundedQuotaDriftReason(detected);
   if (reason == null) {
+    final pending = detectPendingQuotaConfirmation(
+      compared,
+      previous,
+      observedAt: observedAt,
+      previousObservedResetCredits: previousObservedResetCredits,
+    );
+    if (pending != null) {
+      final boundedPending = boundedQuotaDriftReason(pending);
+      return QuotaEvidenceAdmission(
+        snapshot: previous.withPendingConfirmation(boundedPending, observedAt),
+        shouldPersist: false,
+        pendingConfirmationReason: boundedPending,
+        candidateSnapshot: compared,
+      );
+    }
     return QuotaEvidenceAdmission(snapshot: compared, shouldPersist: true);
   }
   return QuotaEvidenceAdmission(
@@ -887,6 +909,170 @@ String? detectQuotaDrift(
 
 String _modelQuotaDriftKey(ModelQuota quota) =>
     '${quota.model}\u0000${quota.windowLabel ?? ''}';
+
+bool _isEarlyResetJump({
+  required double? freshUsed,
+  required int? freshReset,
+  required double? prevUsed,
+  required int? prevReset,
+  required int observedAt,
+}) =>
+    freshReset != null &&
+    prevReset != null &&
+    freshReset > prevReset + _resetRegressToleranceSeconds &&
+    observedAt < prevReset - _resetRegressToleranceSeconds &&
+    freshUsed != null &&
+    prevUsed != null &&
+    freshUsed < prevUsed - _headroomGainTolerancePoints;
+
+bool _explainedByResetCreditDrop(
+  ProviderQuota fresh,
+  ProviderQuota previous, {
+  int? previousObservedResetCredits,
+}) {
+  final prevCredits =
+      previousObservedResetCredits ?? previous.observedResetCredits;
+  final freshCredits = fresh.observedResetCredits;
+  return prevCredits != null &&
+      freshCredits != null &&
+      freshCredits < prevCredits;
+}
+
+/// Returns a bounded diagnostic reason when an early reset advance on a
+/// reset-credit provider should be held pending confirmation before replacing
+/// [previous]. Same-generation re-rating drops and post-reset rollovers return
+/// null. A drop in reported reset credits explains the early reset and also
+/// returns null so legitimate banked resets are admitted immediately.
+String? detectPendingQuotaConfirmation(
+  ProviderQuota fresh,
+  ProviderQuota previous, {
+  int? observedAt,
+  int? previousObservedResetCredits,
+}) {
+  if (!_earlyResetGenerationProviders.contains(fresh.provider)) return null;
+  if (!isComparableQuotaEvidence(fresh, previous)) return null;
+  if (_explainedByResetCreditDrop(
+    fresh,
+    previous,
+    previousObservedResetCredits: previousObservedResetCredits,
+  )) {
+    return null;
+  }
+  final observation = observedAt ?? fresh.asOf;
+  final prevWindows = {for (final w in previous.windows) w.label: w};
+  for (final w in fresh.windows) {
+    final p = prevWindows[w.label];
+    if (p == null) continue;
+    if (_isEarlyResetJump(
+      freshUsed: w.percent,
+      freshReset: w.resetsAt,
+      prevUsed: p.percent,
+      prevReset: p.resetsAt,
+      observedAt: observation,
+    )) {
+      return boundedQuotaDriftReason(
+        '${w.label} early reset pending confirmation',
+      );
+    }
+  }
+  final prevModels = {
+    for (final m in previous.modelQuotas) _modelQuotaDriftKey(m): m,
+  };
+  for (final m in fresh.modelQuotas) {
+    final p = prevModels[_modelQuotaDriftKey(m)];
+    if (p == null) continue;
+    if (_isEarlyResetJump(
+      freshUsed: m.usedPercent,
+      freshReset: m.resetsAt,
+      prevUsed: p.usedPercent,
+      prevReset: p.resetsAt,
+      observedAt: observation,
+    )) {
+      return boundedQuotaDriftReason(
+        '${m.model} early reset pending confirmation',
+      );
+    }
+  }
+  return null;
+}
+
+/// True when [fresh] confirms the held early-reset [candidate] against
+/// [baseline]: [fresh] has no drift versus [candidate] and every early-jumping
+/// window or model quota agrees with [candidate]'s reset boundary within
+/// [_resetRegressToleranceSeconds].
+bool matchesPendingResetCandidate(
+  ProviderQuota fresh,
+  ProviderQuota candidate,
+  ProviderQuota baseline, {
+  required int observedAt,
+}) {
+  if (!isComparableQuotaEvidence(fresh, candidate) ||
+      !isTrustedQuotaEvidenceAt(fresh, observedAt)) {
+    return false;
+  }
+  if (detectQuotaDrift(fresh, candidate, observedAt: observedAt) != null) {
+    return false;
+  }
+  final prevWindows = {for (final w in baseline.windows) w.label: w};
+  final candidateWindows = {for (final w in candidate.windows) w.label: w};
+  var matchedEarlyJump = false;
+  for (final w in fresh.windows) {
+    final prev = prevWindows[w.label];
+    if (prev == null) continue;
+    if (!_isEarlyResetJump(
+      freshUsed: w.percent,
+      freshReset: w.resetsAt,
+      prevUsed: prev.percent,
+      prevReset: prev.resetsAt,
+      observedAt: observedAt,
+    )) {
+      continue;
+    }
+    final held = candidateWindows[w.label];
+    if (held == null ||
+        held.resetsAt == null ||
+        w.resetsAt == null ||
+        (w.resetsAt! - held.resetsAt!).abs() > _resetRegressToleranceSeconds ||
+        held.percent == null ||
+        prev.percent == null ||
+        held.percent! >= prev.percent! - _headroomGainTolerancePoints) {
+      return false;
+    }
+    matchedEarlyJump = true;
+  }
+  final prevModels = {
+    for (final m in baseline.modelQuotas) _modelQuotaDriftKey(m): m,
+  };
+  final candidateModels = {
+    for (final m in candidate.modelQuotas) _modelQuotaDriftKey(m): m,
+  };
+  for (final m in fresh.modelQuotas) {
+    final key = _modelQuotaDriftKey(m);
+    final prev = prevModels[key];
+    if (prev == null) continue;
+    if (!_isEarlyResetJump(
+      freshUsed: m.usedPercent,
+      freshReset: m.resetsAt,
+      prevUsed: prev.usedPercent,
+      prevReset: prev.resetsAt,
+      observedAt: observedAt,
+    )) {
+      continue;
+    }
+    final held = candidateModels[key];
+    if (held == null ||
+        held.resetsAt == null ||
+        m.resetsAt == null ||
+        (m.resetsAt! - held.resetsAt!).abs() > _resetRegressToleranceSeconds ||
+        held.usedPercent == null ||
+        prev.usedPercent == null ||
+        held.usedPercent! >= prev.usedPercent! - _headroomGainTolerancePoints) {
+      return false;
+    }
+    matchedEarlyJump = true;
+  }
+  return matchedEarlyJump;
+}
 
 /// The monotonicity checks shared by windows and per-model pools, given a fresh
 /// and previous `(usedPercent, resetsAt)` pair.

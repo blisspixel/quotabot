@@ -1584,10 +1584,35 @@ RoutingScoreBreakdown? routingScoreBreakdown({
 }
 
 /// Probability the binding window is spent before it resets, from a Gaussian
-/// first-passage approximation: `Phi((burn * T - headroom) / sd(T))` with `T`
-/// the hours to reset and `sd(T) = sqrt((burnSe * T)^2 + (processSd)^2 * T)`
+/// first-passage approximation: `Phi((expectedBurn - headroom) / sd(T))` with
+/// `T` the hours to reset and `sd(T) = sqrt((burnSe * T)^2 + (processSd)^2 * T)`
 /// when [processSd] is supplied (reducing to `burnSe * T` when omitted). Null
-/// when burn, its error, or the reset are unknown, or when there is no burn.
+/// when burn, its error, or the reset are unknown, or when there is no
+/// positive expected burn.
+double? strandProbabilityFromExpectedBurn(
+  double headroom,
+  double? expectedBurn,
+  double? burnSe,
+  int? resetsAt,
+  int now, {
+  double? processSd,
+  bool allowZeroBurn = false,
+}) {
+  if (expectedBurn == null || burnSe == null || resetsAt == null) {
+    return null;
+  }
+  if (expectedBurn < 0 || (!allowZeroBurn && expectedBurn == 0)) {
+    return null;
+  }
+  final tHours = (resetsAt - now) / 3600.0;
+  if (tHours <= 0) return null;
+  final sd = _forecastSpread(burnSe, processSd, tHours);
+  if (sd <= 0) return expectedBurn >= headroom ? 1.0 : 0.0;
+  return _normalCdf((expectedBurn - headroom) / sd);
+}
+
+/// Probability the binding window is spent before it resets, from a constant
+/// burn rate [burn]: `Phi((burn * T - headroom) / sd(T))`.
 double? strandProbability(
   double headroom,
   double? burn,
@@ -1596,14 +1621,17 @@ double? strandProbability(
   int now, {
   double? processSd,
 }) {
-  if (burn == null || burn <= 0 || burnSe == null || resetsAt == null) {
-    return null;
-  }
+  if (burn == null || burn <= 0 || resetsAt == null) return null;
   final tHours = (resetsAt - now) / 3600.0;
   if (tHours <= 0) return null;
-  final sd = _forecastSpread(burnSe, processSd, tHours);
-  if (sd <= 0) return burn * tHours >= headroom ? 1.0 : 0.0;
-  return _normalCdf((burn * tHours - headroom) / sd);
+  return strandProbabilityFromExpectedBurn(
+    headroom,
+    burn * tHours,
+    burnSe,
+    resetsAt,
+    now,
+    processSd: processSd,
+  );
 }
 
 /// A strand probability must reach this before it leads a forecast; below it the
@@ -2545,6 +2573,21 @@ int nextRefreshSeconds(List<ProviderQuota> data, int now,
         final age = now - reset;
         if (age >= 15 * 60) continue;
         final delay = age < 120 ? 30 : 120;
+        confirmationInterval = confirmationInterval == null
+            ? delay
+            : math.min(confirmationInterval, delay);
+      }
+    }
+    if (q.sourceClass == ProviderSourceClass.authoritativeLive &&
+        !q.stale &&
+        q.driftReason == null &&
+        q.suspect == null &&
+        q.pendingConfirmationObservedAt != null &&
+        q.pendingConfirmationObservedAt! <=
+            now + kQuotaEvidenceClockSkewSeconds) {
+      final pendingAge = now - q.pendingConfirmationObservedAt!;
+      if (pendingAge >= 0 && pendingAge < 15 * 60) {
+        final delay = pendingAge < 120 ? 30 : 120;
         confirmationInterval = confirmationInterval == null
             ? delay
             : math.min(confirmationInterval, delay);

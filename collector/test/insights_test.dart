@@ -709,4 +709,73 @@ void main() {
       expect(ins.reliability, closeTo(1 / 3, 0.001));
     });
   });
+
+  group('WeekHourConsumptionProfile', () {
+    test('empty cells reduce identically to the fallback slope', () {
+      final profile = WeekHourConsumptionProfile();
+      expect(
+        profile.blendedHourlyRate(0, 12, fallbackSlope: 7.5),
+        7.5,
+      );
+      expect(
+        profile.projectedBurn(1000, 1000 + 5 * 3600 + 1800, fallbackSlope: 7.5),
+        closeTo(7.5 * 5.5, 1e-12),
+      );
+      expect(
+        profile.blendedHourlyRate(0, 12, fallbackSlope: null),
+        isNull,
+      );
+    });
+
+    test('skips refill jumps and large gaps while learning week-hour rates',
+        () {
+      // 1970-01-01 00:00 UTC is Thursday (day 3).
+      final buckets = [
+        HeadroomBucket(start: 0)..add(90),
+        HeadroomBucket(start: 3600)..add(70), // Thu 00:xx drop = 20%/h
+        HeadroomBucket(start: 7200)
+          ..add(100), // refill (+30, under 40? no, try +50)
+      ];
+      // Verify > kResetRefillJumpPercent (+50) is skipped cleanly.
+      final withRefill = [
+        HeadroomBucket(start: 0)..add(90),
+        HeadroomBucket(start: 3600)..add(40), // Thu 00:xx drop = 50%/h
+        HeadroomBucket(start: 7200)..add(100), // +60 refill (> 40), skipped
+        HeadroomBucket(start: 10800)..add(90), // Thu 02:xx drop = 10%/h
+        HeadroomBucket(start: 50000)..add(10), // huge gap (> 6h), skipped
+      ];
+      final profile = WeekHourConsumptionProfile.fromBuckets(withRefill);
+      expect(profile.cellCount(3, 0), 1);
+      expect(profile.rawCellRate(3, 0), closeTo(50.0, 1e-9));
+      expect(profile.cellCount(3, 1), 0); // refill excluded
+      expect(profile.cellCount(3, 2), 1);
+      expect(profile.rawCellRate(3, 2), closeTo(10.0, 1e-9));
+
+      // Empty cell shrinks identically to fallback; populated cell shrinks by n/(n+prior).
+      expect(profile.blendedHourlyRate(3, 1, fallbackSlope: 5.0), 5.0);
+      expect(
+        profile.blendedHourlyRate(3, 0, fallbackSlope: 5.0, priorWeeks: 3.0),
+        closeTo((1 * 50.0 + 3 * 5.0) / 4.0, 1e-9),
+      );
+      expect(buckets.length, 3);
+    });
+
+    test('hasMinimumHistoryWeeks checks span of usable buckets', () {
+      const threeWeeks = 3 * 7 * 86400;
+      expect(
+        hasMinimumHistoryWeeks([
+          HeadroomBucket(start: 1000)..add(90),
+          HeadroomBucket(start: 1000 + threeWeeks - 3600)..add(80),
+        ]),
+        isFalse,
+      );
+      expect(
+        hasMinimumHistoryWeeks([
+          HeadroomBucket(start: 1000)..add(90),
+          HeadroomBucket(start: 1000 + threeWeeks)..add(80),
+        ]),
+        isTrue,
+      );
+    });
+  });
 }

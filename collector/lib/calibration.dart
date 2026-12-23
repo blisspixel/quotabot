@@ -14,6 +14,8 @@
 /// score `1 - ECE`, not the percentage of individual forecasts that were right.
 library;
 
+import 'dart:math' as math;
+
 import 'analysis.dart';
 import 'insights.dart';
 import 'models.dart';
@@ -652,5 +654,366 @@ TunedParameters tuneBurnLookback(
     brierTuned: accepted
         ? validationComparison.candidate
         : validationComparison?.baseline ?? baseValidationBrier,
+  );
+}
+
+enum HorizonBucketKind {
+  under1h('under_1h'),
+  from1hTo6h('1h_to_6h'),
+  from6hTo48h('6h_to_48h'),
+  over48h('over_48h');
+
+  final String wireName;
+  const HorizonBucketKind(this.wireName);
+
+  static HorizonBucketKind classify(double horizonHours) {
+    if (horizonHours <= 1.0) return HorizonBucketKind.under1h;
+    if (horizonHours <= 6.0) return HorizonBucketKind.from1hTo6h;
+    if (horizonHours <= 48.0) return HorizonBucketKind.from6hTo48h;
+    return HorizonBucketKind.over48h;
+  }
+}
+
+class HorizonCalibrationBucket {
+  final HorizonBucketKind kind;
+  final int samples;
+  final int events;
+  final int distinctEpisodes;
+  final int distinctExhaustedEpisodes;
+  final double? baseRate;
+  final double? brier;
+  final double? brierSkill;
+  final double? ece;
+  final double? calibration;
+
+  const HorizonCalibrationBucket({
+    required this.kind,
+    required this.samples,
+    required this.events,
+    required this.distinctEpisodes,
+    required this.distinctExhaustedEpisodes,
+    this.baseRate,
+    this.brier,
+    this.brierSkill,
+    this.ece,
+    this.calibration,
+  });
+
+  /// Long-horizon buckets span many overlapping hours per reset cycle, so
+  /// gating requires distinct exhausted episodes as well as sample count.
+  bool get meetsGate =>
+      samples >= kMinCalibrationHeadlineSamples &&
+      events >= kMinCalibrationHeadlineEvents &&
+      distinctExhaustedEpisodes >= kMinCalibrationHeadlineEvents;
+
+  bool get positiveSkill => brierSkill != null && brierSkill! > 0;
+
+  Map<String, dynamic> toJson() => {
+        'bucket': kind.wireName,
+        'samples': samples,
+        'events': events,
+        'distinct_episodes': distinctEpisodes,
+        'distinct_exhausted_episodes': distinctExhaustedEpisodes,
+        'meets_gate': meetsGate,
+        'positive_skill': positiveSkill,
+        if (baseRate != null) 'base_rate': baseRate,
+        if (brier != null) 'brier_score': brier,
+        if (brierSkill != null) 'brier_skill': brierSkill,
+        if (ece != null) 'expected_calibration_error': ece,
+        if (calibration != null) 'calibration': calibration,
+      };
+}
+
+class HorizonShadowComparisonBucket {
+  final HorizonBucketKind kind;
+  final int pairedSamples;
+  final int distinctEpisodes;
+  final int distinctExhaustedEpisodes;
+  final double? shippedBrier;
+  final double? profileBrier;
+
+  const HorizonShadowComparisonBucket({
+    required this.kind,
+    required this.pairedSamples,
+    required this.distinctEpisodes,
+    required this.distinctExhaustedEpisodes,
+    this.shippedBrier,
+    this.profileBrier,
+  });
+
+  double? get brierImprovement => (shippedBrier == null || profileBrier == null)
+      ? null
+      : shippedBrier! - profileBrier!;
+
+  Map<String, dynamic> toJson() => {
+        'bucket': kind.wireName,
+        'paired_samples': pairedSamples,
+        'distinct_episodes': distinctEpisodes,
+        'distinct_exhausted_episodes': distinctExhaustedEpisodes,
+        if (shippedBrier != null) 'shipped_brier': shippedBrier,
+        if (profileBrier != null) 'profile_brier': profileBrier,
+        if (brierImprovement != null) 'brier_improvement': brierImprovement,
+      };
+}
+
+class Next24hConsumptionBenchmark {
+  final int samples;
+  final double? slopeMae;
+  final double? seasonalNaiveMae;
+
+  const Next24hConsumptionBenchmark({
+    required this.samples,
+    this.slopeMae,
+    this.seasonalNaiveMae,
+  });
+
+  bool get seasonalNaiveBeatsSlope =>
+      slopeMae != null &&
+      seasonalNaiveMae != null &&
+      seasonalNaiveMae! < slopeMae!;
+
+  Map<String, dynamic> toJson() => {
+        'samples': samples,
+        if (slopeMae != null) 'slope_mae': slopeMae,
+        if (seasonalNaiveMae != null) 'seasonal_naive_mae': seasonalNaiveMae,
+        'seasonal_naive_beats_slope': seasonalNaiveBeatsSlope,
+      };
+}
+
+class LongHorizonCalibrationReport {
+  final int totalSamples;
+  final int totalEvents;
+  final int openTailCensored;
+  final int accountsWithThreeWeeks;
+  final int totalAccounts;
+  final List<HorizonCalibrationBucket> horizonBuckets;
+  final List<HorizonShadowComparisonBucket> shadowProfileComparison;
+  final Next24hConsumptionBenchmark next24hBenchmark;
+
+  const LongHorizonCalibrationReport({
+    required this.totalSamples,
+    required this.totalEvents,
+    required this.openTailCensored,
+    required this.accountsWithThreeWeeks,
+    required this.totalAccounts,
+    required this.horizonBuckets,
+    required this.shadowProfileComparison,
+    required this.next24hBenchmark,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'total_samples': totalSamples,
+        'total_events': totalEvents,
+        'open_tail_censored': openTailCensored,
+        'accounts_with_three_weeks': accountsWithThreeWeeks,
+        'total_accounts': totalAccounts,
+        'horizon_buckets': [for (final b in horizonBuckets) b.toJson()],
+        'shadow_profile_comparison': [
+          for (final s in shadowProfileComparison) s.toJson(),
+        ],
+        'next_24h_benchmark': next24hBenchmark.toJson(),
+      };
+}
+
+class _HorizonAccumulator {
+  final List<double> shipped = [];
+  final List<double> profile = [];
+  final List<int> outcomes = [];
+  final Set<String> episodes = {};
+  final Set<String> exhaustedEpisodes = {};
+}
+
+/// Grades predictions at the real reset deadline across horizon buckets with no
+/// 5h cap, tracks distinct reset episodes and open-tail censoring, and runs a
+/// strictly causal rolling-origin comparison of the week-hour consumption
+/// profile and 24h seasonal naive benchmark. Pure.
+LongHorizonCalibrationReport horizonCalibrationAcross(
+  Map<String, List<HeadroomBucket>> byProvider,
+  int now, {
+  int burnLookbackHours = kDefaultBurnLookbackHours,
+  double spentFloor = kSpentHeadroomFloor,
+  int bins = 10,
+  bool includeProcessNoise = kDefaultIncludeProcessNoise,
+  double profilePriorWeeks = kWeekHourConsumptionPriorWeeks,
+  Duration tzOffset = Duration.zero,
+}) {
+  final accumulators = {
+    for (final kind in HorizonBucketKind.values) kind: _HorizonAccumulator(),
+  };
+  var openTailCensored = 0;
+  var accountsWithThreeWeeks = 0;
+  var benchSamples = 0;
+  var slopeErrSum = 0.0;
+  var naiveErrSum = 0.0;
+
+  for (final entry in byProvider.entries) {
+    final series = entry.key;
+    final usable = entry.value.where((b) => b.count > 0).toList()
+      ..sort((a, b) => a.start.compareTo(b.start));
+    if (hasMinimumHistoryWeeks(usable, weeks: 3)) {
+      accountsWithThreeWeeks++;
+    }
+    if (usable.isEmpty) continue;
+
+    final byStart = {for (final b in usable) b.start: b};
+    final refillStarts = <int>[];
+    for (var j = 1; j < usable.length; j++) {
+      if (usable[j].mean - usable[j - 1].mean > kResetRefillJumpPercent) {
+        refillStarts.add(usable[j].start);
+      }
+    }
+    final profile = WeekHourConsumptionProfile(tzOffset: tzOffset);
+    var refillCursor = 0;
+    for (var i = 0; i < usable.length; i++) {
+      if (i > 0) {
+        profile.addTransition(usable[i - 1], usable[i]);
+      }
+      final t = usable[i].start;
+      while (refillCursor < refillStarts.length &&
+          refillStarts[refillCursor] <= t) {
+        refillCursor++;
+      }
+      final nextReset = refillCursor < refillStarts.length
+          ? refillStarts[refillCursor]
+          : null;
+      if (nextReset == null) {
+        openTailCensored++;
+        continue;
+      }
+      if (nextReset > now) continue;
+      final horizonHours = (nextReset - t) / 3600.0;
+      if (horizonHours <= 0) continue;
+      final past = usable.sublist(0, i + 1);
+      final burn = burnRateWithError(past, t, lookbackHours: burnLookbackHours);
+      final pShipped = strandProbability(
+        usable[i].mean,
+        burn.perHour,
+        burn.sePerHour,
+        nextReset,
+        t,
+        processSd: includeProcessNoise ? burn.processSdPerHour : null,
+      );
+      if (pShipped == null) continue;
+      final ahead =
+          usable.where((b) => b.start > t && b.start <= nextReset).toList();
+      if (ahead.isEmpty) continue;
+      final outcome =
+          ahead.any((b) => b.min <= spentFloor || b.exhausted > 0) ? 1 : 0;
+
+      final expectedProfileBurn = profile.projectedBurn(
+        t,
+        nextReset,
+        fallbackSlope: burn.perHour,
+        priorWeeks: profilePriorWeeks,
+      );
+      final pProfile = strandProbabilityFromExpectedBurn(
+            usable[i].mean,
+            expectedProfileBurn,
+            burn.sePerHour,
+            nextReset,
+            t,
+            processSd: includeProcessNoise ? burn.processSdPerHour : null,
+            allowZeroBurn: true,
+          ) ??
+          pShipped;
+
+      final kind = HorizonBucketKind.classify(horizonHours);
+      final acc = accumulators[kind]!;
+      final episodeKey = '$series\u0000$nextReset';
+      acc.shipped.add(pShipped);
+      acc.profile.add(pProfile);
+      acc.outcomes.add(outcome);
+      acc.episodes.add(episodeKey);
+      if (outcome == 1) acc.exhaustedEpisodes.add(episodeKey);
+
+      final horizon24 = t + 24 * 3600;
+      if (nextReset >= horizon24 && burn.perHour != null) {
+        final target = byStart[horizon24];
+        if (target != null) {
+          final naiveRate = seasonalNaiveConsumptionRate(past, t, horizon24);
+          if (naiveRate != null) {
+            final actualDrop = math.max(0.0, usable[i].mean - target.mean);
+            final slopePred = math.max(0.0, burn.perHour!) * 24.0;
+            final naivePred = math.max(0.0, naiveRate) * 24.0;
+            slopeErrSum += (actualDrop - slopePred).abs();
+            naiveErrSum += (actualDrop - naivePred).abs();
+            benchSamples++;
+          }
+        }
+      }
+    }
+  }
+
+  final bucketReports = <HorizonCalibrationBucket>[];
+  final shadowReports = <HorizonShadowComparisonBucket>[];
+  var totalSamples = 0;
+  var totalEvents = 0;
+
+  for (final kind in HorizonBucketKind.values) {
+    final acc = accumulators[kind]!;
+    final n = acc.shipped.length;
+    totalSamples += n;
+    if (n == 0) {
+      bucketReports.add(HorizonCalibrationBucket(
+        kind: kind,
+        samples: 0,
+        events: 0,
+        distinctEpisodes: 0,
+        distinctExhaustedEpisodes: 0,
+      ));
+      shadowReports.add(HorizonShadowComparisonBucket(
+        kind: kind,
+        pairedSamples: 0,
+        distinctEpisodes: 0,
+        distinctExhaustedEpisodes: 0,
+      ));
+      continue;
+    }
+    final scored = _score(
+      _Samples(acc.shipped, acc.outcomes, const [], const [], 0),
+      0,
+      bins,
+    );
+    totalEvents += scored.events;
+    var profileBrierSum = 0.0;
+    for (var i = 0; i < n; i++) {
+      final d = acc.profile[i] - acc.outcomes[i];
+      profileBrierSum += d * d;
+    }
+    bucketReports.add(HorizonCalibrationBucket(
+      kind: kind,
+      samples: n,
+      events: scored.events,
+      distinctEpisodes: acc.episodes.length,
+      distinctExhaustedEpisodes: acc.exhaustedEpisodes.length,
+      baseRate: scored.baseRate,
+      brier: scored.brier,
+      brierSkill: scored.brierSkill,
+      ece: scored.ece,
+      calibration: scored.calibration,
+    ));
+    shadowReports.add(HorizonShadowComparisonBucket(
+      kind: kind,
+      pairedSamples: n,
+      distinctEpisodes: acc.episodes.length,
+      distinctExhaustedEpisodes: acc.exhaustedEpisodes.length,
+      shippedBrier: scored.brier,
+      profileBrier: profileBrierSum / n,
+    ));
+  }
+
+  return LongHorizonCalibrationReport(
+    totalSamples: totalSamples,
+    totalEvents: totalEvents,
+    openTailCensored: openTailCensored,
+    accountsWithThreeWeeks: accountsWithThreeWeeks,
+    totalAccounts: byProvider.length,
+    horizonBuckets: bucketReports,
+    shadowProfileComparison: shadowReports,
+    next24hBenchmark: Next24hConsumptionBenchmark(
+      samples: benchSamples,
+      slopeMae: benchSamples == 0 ? null : slopeErrSum / benchSamples,
+      seasonalNaiveMae: benchSamples == 0 ? null : naiveErrSum / benchSamples,
+    ),
   );
 }

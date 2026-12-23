@@ -6,21 +6,16 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 
 import 'analysis.dart';
-import 'cache.dart';
-import 'decision.dart';
+import 'bounded_snapshot.dart';
+import 'collector.dart';
 import 'identifiers.dart';
-import 'leases.dart';
-import 'litellm_metrics.dart';
 import 'local_http_auth.dart';
 import 'mcp_http.dart' show isLoopbackMcpHost;
-import 'model_catalog.dart';
-import 'models.dart';
-import 'provider_filters.dart';
-import 'registry.dart';
-import 'routing_context.dart';
 import 'util.dart';
 
 typedef LocalQuotaSnapshotProvider = Future<List<ProviderQuota>> Function();
+typedef LocalIncrementalSnapshotProvider = IncrementalQuotaCollection
+    Function();
 typedef LocalRoutedRequestSummaryProvider = RoutedRequestSummary Function();
 
 const _maxLocalMutationBodyBytes = 32 * 1024;
@@ -62,6 +57,8 @@ Future<HttpServer> startLocalQuotabotServer({
   int port = 8721,
   InternetAddress? address,
   required LocalQuotaSnapshotProvider snapshotProvider,
+  LocalIncrementalSnapshotProvider? incrementalSnapshotProvider,
+  CachedSnapshotProvider? cachedSnapshotProvider,
   LocalRoutedRequestSummaryProvider routeSummaryProvider =
       loadRoutedRequestSummary,
   RouteLeaseStore leaseStore = const NoopRouteLeaseStore(),
@@ -116,33 +113,25 @@ Future<HttpServer> startLocalQuotabotServer({
   // Throttle: every endpoint can make authenticated provider calls. Cache the
   // snapshot briefly so a busy local client cannot drive repeated outbound calls
   // and trip provider rate limits.
-  List<ProviderQuota>? cached;
-  var cachedAt = 0;
-  Future<List<ProviderQuota>>? inFlightSnapshot;
-  Future<List<ProviderQuota>> snapshot() async {
-    final current = now();
-    if (cached != null && current - cachedAt < 5) return cached!;
-    final active = inFlightSnapshot;
-    if (active != null) return active;
-
-    // Schedule collection after publishing the in-flight future. This keeps a
-    // reentrant or concurrently dispatched request from starting a duplicate
-    // provider read before the throttle has a result to cache.
-    final requested = Future<List<ProviderQuota>>.microtask(snapshotProvider);
-    inFlightSnapshot = requested;
-    try {
-      final fresh = await requested;
-      cached = fresh;
-      // Cache age begins when collection finishes, not when it starts. A slow
-      // provider read should not make its result stale before it is returned.
-      cachedAt = now();
-      return fresh;
-    } finally {
-      if (identical(inFlightSnapshot, requested)) {
-        inFlightSnapshot = null;
-      }
-    }
-  }
+  final liveSnapshots = createQuotaSnapshotSingleFlight(
+    snapshotProvider,
+    incrementalSource: incrementalSnapshotProvider,
+    now: now,
+  );
+  Future<List<ProviderQuota>> snapshot() => liveSnapshots.read();
+  final cachedSnapshot = cachedSnapshotProvider ??
+      diskOrMemoryCachedSnapshotProvider(liveSnapshots);
+  Future<BoundedQuotaSnapshot> boundedSnapshot(
+    Duration deadline, {
+    int maxAgeSeconds = defaultBoundedSnapshotMaxAgeSeconds,
+  }) =>
+      resolveBoundedQuotaSnapshot(
+        singleFlight: liveSnapshots,
+        cachedSnapshot: cachedSnapshot,
+        now: now,
+        deadline: deadline,
+        maxAgeSeconds: maxAgeSeconds,
+      );
 
   bool constantTimeEquals(String actual, String expected) {
     final left = utf8.encode(actual);
@@ -799,8 +788,52 @@ Future<HttpServer> startLocalQuotabotServer({
     });
   }
 
+  ({int? deadlineMs, String? error}) queryDeadlineMs(Uri uri) {
+    final values = queryValues(uri, 'deadline_ms', 'deadline-ms');
+    if (values == null) return (deadlineMs: null, error: null);
+    final raw = values.last.trim();
+    final parsed = int.tryParse(raw);
+    return parseDeadlineMs(parsed ?? raw);
+  }
+
+  Map<String, dynamic> boundedQueryMetadata(
+    BoundedQuotaSnapshot bounded,
+    List<ProviderQuota> filtered,
+    Set<String> excludedProviders,
+    int current,
+  ) {
+    final filteredRefreshing = [
+      for (final id in bounded.refreshingProviders)
+        if (!excludedProviders.contains(id)) id,
+    ];
+    final sameScope = filtered.length == bounded.providers.length &&
+        filteredRefreshing.length == bounded.refreshingProviders.length;
+    final asOf = filtered.length == bounded.providers.length
+        ? bounded.snapshotAsOf
+        : oldestPositiveSnapshotAsOf(filtered);
+    final ageSeconds =
+        asOf == null ? null : (current - asOf).clamp(0, 1 << 31).toInt();
+    final stale = sameScope
+        ? bounded.snapshotStale
+        : isSnapshotStaleAt(
+            filtered,
+            asOf,
+            ageSeconds,
+            current,
+            defaultBoundedSnapshotMaxAgeSeconds,
+          );
+    return {
+      'answered_from': bounded.answeredFrom.wireName,
+      'refreshing_providers': List<String>.unmodifiable(filteredRefreshing),
+      'snapshot_as_of': asOf,
+      'snapshot_age_seconds': ageSeconds,
+      'snapshot_stale': stale,
+      'snapshot_stale_scope': bounded.snapshotStaleScope,
+    };
+  }
+
   Future<void> handleSnapshot(HttpRequest request) async {
-    const allowedQueryParameters = {'exclude'};
+    const allowedQueryParameters = {'exclude', 'deadline_ms', 'deadline-ms'};
     final unknownParameters = request.uri.queryParametersAll.keys
         .where((name) => !allowedQueryParameters.contains(name))
         .toList()
@@ -815,11 +848,47 @@ Future<HttpServer> startLocalQuotabotServer({
       );
       return;
     }
+    final repeatedParameter = repeatedSingletonQueryParameter(request.uri);
+    if (repeatedParameter != null) {
+      writeJson(
+        request,
+        {'error': repeatedParameter},
+        HttpStatus.badRequest,
+      );
+      return;
+    }
     final exclusions = parseProviderExclusions(
       request.uri.queryParametersAll['exclude'],
     );
     if (!exclusions.ok) {
       writeJson(request, {'error': exclusions.error}, HttpStatus.badRequest);
+      return;
+    }
+    final deadline = queryDeadlineMs(request.uri);
+    if (deadline.error != null) {
+      writeJson(request, {'error': deadline.error}, HttpStatus.badRequest);
+      return;
+    }
+    if (deadline.deadlineMs != null) {
+      final bounded = await boundedSnapshot(
+        Duration(milliseconds: deadline.deadlineMs!),
+      );
+      final current = now();
+      final results = filterExcludedProviders(
+        bounded.providers,
+        exclusions.providers,
+      );
+      writeJson(request, {
+        'schema': 'quotabot.v1',
+        'generated_at': current,
+        ...boundedQueryMetadata(
+          bounded,
+          results,
+          exclusions.providers,
+          current,
+        ),
+        'providers': results.map((r) => r.toJson()).toList(),
+      });
       return;
     }
     final results = filterExcludedProviders(
@@ -891,6 +960,8 @@ Future<HttpServer> startLocalQuotabotServer({
   Future<void> handleSuggest(HttpRequest request) async {
     const allowedQueryParameters = {
       'exclude',
+      'deadline_ms',
+      'deadline-ms',
       'cost_penalty',
       'cost-penalty',
       'cost_weight',
@@ -1016,32 +1087,57 @@ Future<HttpServer> startLocalQuotabotServer({
       );
       return;
     }
-    final snap =
-        filterExcludedProviders(await snapshot(), exclusions.providers);
+    final deadline = queryDeadlineMs(request.uri);
+    if (deadline.error != null) {
+      writeJson(request, {'error': deadline.error}, HttpStatus.badRequest);
+      return;
+    }
+    final BoundedQuotaSnapshot? bounded = deadline.deadlineMs == null
+        ? null
+        : await boundedSnapshot(
+            Duration(milliseconds: deadline.deadlineMs!),
+          );
+    final rawSnap = bounded == null ? await snapshot() : bounded.providers;
+    final snap = filterExcludedProviders(rawSnap, exclusions.providers);
     final current = now();
+    final boundedMeta = bounded == null
+        ? const <String, dynamic>{}
+        : boundedQueryMetadata(
+            bounded,
+            snap,
+            exclusions.providers,
+            current,
+          );
     final activeLeases = leaseStore.active(current);
     writeJson(
       request,
-      decide(
-        snap,
-        current,
-        context: providerRouteDecisionContext(
+      {
+        ...decide(
           snap,
           current,
-          burnStatsByProvider: recentBurnStatsByQuota(snap, current),
-          activeLeases: activeLeases,
-          preferLocal: localFirst.value,
-          quotaStretch: quotaStretch.value,
-          quotaStretchThreshold: stretchThreshold.threshold,
-          costPenaltyByProvider: costPenalties.penalties,
-          costWeight: costWeight.weight,
-          pipePenaltyByProvider: routeSummaryProvider().pipePenaltyByProvider(
-            now: current,
+          context: providerRouteDecisionContext(
+            snap,
+            current,
+            burnStatsByProvider: recentBurnStatsByQuota(snap, current),
+            activeLeases: activeLeases,
+            preferLocal: localFirst.value,
+            quotaStretch: quotaStretch.value,
+            quotaStretchThreshold: stretchThreshold.threshold,
+            costPenaltyByProvider: costPenalties.penalties,
+            costWeight: costWeight.weight,
+            pipePenaltyByProvider: routeSummaryProvider().pipePenaltyByProvider(
+              now: current,
+            ),
+            catalog: catalog,
+            routeRequirements: routeRequirements.requirements,
+            snapshotSource:
+                bounded == null ? 'live' : bounded.answeredFrom.wireName,
+            snapshotAsOf: boundedMeta['snapshot_as_of'] as int?,
+            snapshotStale: boundedMeta['snapshot_stale'] as bool?,
           ),
-          catalog: catalog,
-          routeRequirements: routeRequirements.requirements,
-        ),
-      ).route.toJson(),
+        ).route.toJson(),
+        ...boundedMeta,
+      },
     );
   }
 
@@ -1168,7 +1264,40 @@ Future<HttpServer> startLocalQuotabotServer({
         writeJson(request, {'ok': true, 'generated_at': now()});
       default:
         if (path.startsWith('/providers/')) {
-          if (rejectUnknownQuery(request)) return;
+          final unknownParameters = request.uri.queryParametersAll.keys
+              .where((name) => name != 'deadline_ms' && name != 'deadline-ms')
+              .toList()
+            ..sort();
+          if (unknownParameters.isNotEmpty) {
+            writeJson(
+              request,
+              {
+                'error':
+                    'unknown query parameter: ${unknownParameters.join(', ')}',
+              },
+              HttpStatus.badRequest,
+            );
+            return;
+          }
+          final repeatedParameter =
+              repeatedSingletonQueryParameter(request.uri);
+          if (repeatedParameter != null) {
+            writeJson(
+              request,
+              {'error': repeatedParameter},
+              HttpStatus.badRequest,
+            );
+            return;
+          }
+          final deadline = queryDeadlineMs(request.uri);
+          if (deadline.error != null) {
+            writeJson(
+              request,
+              {'error': deadline.error},
+              HttpStatus.badRequest,
+            );
+            return;
+          }
           final rawName = path.substring('/providers/'.length);
           final parsed = parseExactProviderSelector(rawName);
           if (parsed.error != null || parsed.value == null) {
@@ -1179,18 +1308,42 @@ Future<HttpServer> startLocalQuotabotServer({
             );
             return;
           }
-          final match = bestProviderAccountForCheck(
-            (await snapshot()).where((r) => r.provider == parsed.value),
-            now(),
-          );
+          final BoundedQuotaSnapshot? bounded = deadline.deadlineMs == null
+              ? null
+              : await boundedSnapshot(
+                  Duration(milliseconds: deadline.deadlineMs!),
+                );
+          final providers =
+              bounded == null ? await snapshot() : bounded.providers;
+          final current = now();
+          final matched = providers.where((r) => r.provider == parsed.value);
+          final match = bestProviderAccountForCheck(matched, current);
           if (match == null) {
             writeJson(
               request,
-              {'error': 'unknown provider'},
+              {
+                'error': 'unknown provider',
+                if (bounded != null)
+                  ...boundedQueryMetadata(
+                    bounded,
+                    matched.toList(growable: false),
+                    const {},
+                    current,
+                  ),
+              },
               HttpStatus.notFound,
             );
           } else {
-            writeJson(request, match.toJson());
+            writeJson(request, {
+              ...match.toJson(),
+              if (bounded != null)
+                ...boundedQueryMetadata(
+                  bounded,
+                  matched.toList(growable: false),
+                  const {},
+                  current,
+                ),
+            });
           }
         } else {
           writeJson(request, {'error': 'not found'}, HttpStatus.notFound);

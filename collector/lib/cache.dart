@@ -64,8 +64,13 @@ File _file(String provider) =>
 const _maxJsonBytes = 2 * 1024 * 1024;
 const _maxHistoryBytes = 5 * 1024 * 1024;
 const _maxDriftBytes = 16 * 1024;
+const _maxPendingResetBytes = 256 * 1024;
 const _driftSchema = 'quotabot.provider-drift.v1';
+const _pendingResetSchema = 'quotabot.pending-reset.v1';
+const _pendingResetExpirySeconds = 30 * 60;
+const _pendingResetMinSpacingSeconds = 30;
 const _cacheObservedAtMicrosKey = 'cache_observed_at_micros';
+const _cacheObservedResetCreditsKey = 'cache_observed_reset_credits';
 const _driftObservedAtMicrosKey = 'observed_at_micros';
 const _legacyBucketOwnerSchema = 'quotabot.legacy-bucket-owner.v1';
 const _analyticsMigrationSchema = 'quotabot.analytics-migration.v1';
@@ -381,6 +386,9 @@ File _legacyDriftFile(String provider, String account) => File(
 File _driftFile(String provider, String account) => File(
     '${cacheDir().path}/drift_${_safeProviderStem(provider)}_${_accountStem(account)}.json');
 
+File _pendingResetFile(String provider, String account) => File(
+    '${cacheDir().path}/pending_reset_${_safeProviderStem(provider)}_${_accountStem(account)}.json');
+
 List<File> _driftFiles(String provider, String account) {
   final canonical = _driftFile(provider, account);
   final legacy = _legacyDriftFile(provider, account);
@@ -659,7 +667,10 @@ int _nowMicros() => DateTime.now().microsecondsSinceEpoch;
 /// disk would assert a redeemable reset from stale evidence, which its contract
 /// forbids - so it never enters the cache or history files.
 Map<String, dynamic> _persistedSnapshotJson(ProviderQuota quota) =>
-    quota.toJson()..remove('reset_credits_available');
+    quota.toJson()
+      ..remove('reset_credits_available')
+      ..remove('pending_confirmation_reason')
+      ..remove('pending_confirmation_observed_at');
 
 void _writeTrustedSnapshotUnlocked(ProviderQuota quota, int observedMicros) {
   if (providerIdMigrationTierQuarantined(
@@ -669,15 +680,23 @@ void _writeTrustedSnapshotUnlocked(ProviderQuota quota, int observedMicros) {
   )) {
     return;
   }
+  final observedCredits = quota.observedResetCredits;
   _atomicWrite(
     _accountedFile(quota),
     jsonEncode({
       ..._persistedSnapshotJson(quota),
       _cacheObservedAtMicrosKey: observedMicros,
+      if (observedCredits != null)
+        _cacheObservedResetCreditsKey: observedCredits,
     }),
   );
   saveHistory(quota);
   _clearProviderDriftObservation(
+    quota.provider,
+    quota.account,
+    observedMicros,
+  );
+  _clearPendingResetObservation(
     quota.provider,
     quota.account,
     observedMicros,
@@ -827,14 +846,22 @@ void _writeRecoveredBaselineUnlocked(
   ProviderQuota quota,
   int observedMicros,
 ) {
+  final observedCredits = quota.observedResetCredits;
   _atomicWrite(
     _accountedFile(quota),
     jsonEncode({
       ..._persistedSnapshotJson(quota),
       _cacheObservedAtMicrosKey: observedMicros,
+      if (observedCredits != null)
+        _cacheObservedResetCreditsKey: observedCredits,
     }),
   );
   _clearProviderDriftObservation(
+    quota.provider,
+    quota.account,
+    observedMicros,
+  );
+  _clearPendingResetObservation(
     quota.provider,
     quota.account,
     observedMicros,
@@ -903,10 +930,15 @@ ProviderQuota admitAndCacheQuotaEvidence(
         );
       }
 
+      final baselineCredits = baseline == null
+          ? null
+          : (_cacheFileObservedResetCredits(evidence!.file) ??
+              baseline.observedResetCredits);
       final admission = admitQuotaEvidence(
         fresh,
         baseline,
         observedAt: observedAt,
+        previousObservedResetCredits: baselineCredits,
         rejectionReason: rejectionReason,
       );
       if (admission.shouldPersist) {
@@ -914,6 +946,55 @@ ProviderQuota admitAndCacheQuotaEvidence(
         return _attachProviderDriftObservationUnlocked(
           admission.snapshot,
           now: observedAt,
+        );
+      }
+      if (admission.pendingConfirmationReason != null &&
+          baseline != null &&
+          isTrustedQuotaEvidence(baseline)) {
+        final candidate = admission.candidateSnapshot ?? fresh;
+        final existingPending = _readPendingResetObservation(
+          baseline.provider,
+          baseline.account,
+          now: observedAt,
+          baselineAsOf: baseline.asOf,
+          baselineMicros: currentMicros,
+        );
+        if (existingPending != null &&
+            observedAt - existingPending.observedAt >=
+                _pendingResetMinSpacingSeconds &&
+            matchesPendingResetCandidate(
+              candidate,
+              existingPending.candidate,
+              baseline,
+              observedAt: observedAt,
+            )) {
+          _writeTrustedSnapshotUnlocked(candidate, observedAtMicros);
+          return _attachProviderDriftObservationUnlocked(
+            candidate,
+            now: observedAt,
+          );
+        }
+        final matchingPending = existingPending != null &&
+            matchesPendingResetCandidate(
+              candidate,
+              existingPending.candidate,
+              baseline,
+              observedAt: observedAt,
+            );
+        if (!matchingPending) {
+          _savePendingResetObservationUnlocked(
+            baseline: baseline,
+            candidate: candidate,
+            reason: admission.pendingConfirmationReason!,
+            observedAt: observedAt,
+            observedMicros: observedAtMicros,
+          );
+        }
+        final pendingObservedAt =
+            matchingPending ? existingPending.observedAt : observedAt;
+        return baseline.withPendingConfirmation(
+          admission.pendingConfirmationReason!,
+          pendingObservedAt,
         );
       }
       if (baseline != null &&
@@ -1319,6 +1400,7 @@ List<ProviderQuota> loadCachedSnapshots({
         if (!name.endsWith('.json') ||
             name.startsWith('buckets_') ||
             name.startsWith('drift_') ||
+            name.startsWith('pending_reset_') ||
             name.startsWith('analytics_migration_') ||
             name.startsWith('provider_id_migration_') ||
             name.startsWith('legacy_bucket_owner_')) {
@@ -1484,11 +1566,26 @@ ProviderQuota _attachProviderDriftObservationUnlocked(
       selected = validRecord;
       selectedMicros = observedAtMicros;
     }
-    if (selected == null) return trusted;
-    return trusted.withProviderDrift(
-      boundedQuotaDriftReason(selected['reason'] as String),
-      selected['observed_at'] as int,
+    if (selected != null) {
+      return trusted.withProviderDrift(
+        boundedQuotaDriftReason(selected['reason'] as String),
+        selected['observed_at'] as int,
+      );
+    }
+    final pending = _readPendingResetObservation(
+      trusted.provider,
+      trusted.account,
+      now: now ?? nowEpoch(),
+      baselineAsOf: trusted.asOf,
+      baselineMicros: trustedObservedAtMicros,
     );
+    if (pending != null) {
+      return trusted.withPendingConfirmation(
+        boundedQuotaDriftReason(pending.reason),
+        pending.observedAt,
+      );
+    }
+    return trusted;
   } catch (_) {
     return trusted;
   }
@@ -1590,6 +1687,139 @@ int? _cacheFileObservationMicros(File file) {
   } catch (_) {
     return null;
   }
+}
+
+int? _cacheFileObservedResetCredits(File file) {
+  final raw = readBoundedLocalFile(file, maxBytes: _maxJsonBytes);
+  if (raw == null) return null;
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return null;
+    return boundedIntFromWire(
+      decoded[_cacheObservedResetCreditsKey],
+      min: 0,
+      max: 1000,
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
+typedef _PendingResetRecord = ({
+  String reason,
+  int observedAt,
+  int observedAtMicros,
+  ProviderQuota candidate,
+});
+
+_PendingResetRecord? _readPendingResetObservation(
+  String provider,
+  String account, {
+  required int now,
+  required int baselineAsOf,
+  required int? baselineMicros,
+}) {
+  try {
+    final file = _pendingResetFile(provider, account);
+    final raw = readBoundedLocalFile(file, maxBytes: _maxPendingResetBytes);
+    if (raw == null) return null;
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return null;
+    final record = decoded.cast<String, dynamic>();
+    if (record['schema'] != _pendingResetSchema ||
+        !_persistedProviderMatches(record['provider'], provider) ||
+        record['account'] != account) {
+      return null;
+    }
+    final reason = record['reason'];
+    final observedAt = record['observed_at'];
+    final observedAtMicros = record['observed_at_micros'];
+    final storedBaselineAsOf = record['baseline_as_of'];
+    final candidateMap = record['candidate'];
+    if (reason is! String ||
+        reason.trim().isEmpty ||
+        observedAt is! int ||
+        observedAt < 0 ||
+        observedAt > now + kQuotaEvidenceClockSkewSeconds ||
+        now - observedAt > _pendingResetExpirySeconds ||
+        observedAtMicros is! int ||
+        observedAtMicros < 0 ||
+        (baselineMicros != null && observedAtMicros <= baselineMicros) ||
+        storedBaselineAsOf is! int ||
+        storedBaselineAsOf != baselineAsOf ||
+        candidateMap is! Map) {
+      return null;
+    }
+    final candidate = _persistedQuotaFromJson(
+      candidateMap.cast<String, dynamic>(),
+    );
+    if (candidate.provider != provider ||
+        candidate.account != account ||
+        !isTrustedQuotaEvidenceAtCapture(candidate)) {
+      return null;
+    }
+    return (
+      reason: boundedQuotaDriftReason(reason),
+      observedAt: observedAt,
+      observedAtMicros: observedAtMicros,
+      candidate: candidate,
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
+void _savePendingResetObservationUnlocked({
+  required ProviderQuota baseline,
+  required ProviderQuota candidate,
+  required String reason,
+  required int observedAt,
+  required int observedMicros,
+}) {
+  if (providerIdMigrationTierQuarantined(
+    baseline.provider,
+    baseline.account,
+    'quota',
+  )) {
+    return;
+  }
+  final cacheMicros = _cacheObservationMicros(baseline);
+  if (cacheMicros != null && cacheMicros > observedMicros) return;
+  final file = _pendingResetFile(baseline.provider, baseline.account);
+  _atomicWrite(
+    file,
+    jsonEncode({
+      'schema': _pendingResetSchema,
+      'provider': baseline.provider,
+      'account': baseline.account,
+      'reason': boundedQuotaDriftReason(reason),
+      'observed_at': observedAt,
+      'observed_at_micros': observedMicros,
+      'baseline_as_of': baseline.asOf,
+      'candidate': _persistedSnapshotJson(candidate),
+    }),
+  );
+}
+
+void _clearPendingResetObservation(
+  String provider,
+  String account,
+  int admittedMicros,
+) {
+  try {
+    final file = _pendingResetFile(provider, account);
+    final raw = readBoundedLocalFile(file, maxBytes: _maxPendingResetBytes);
+    if (raw == null) return;
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) {
+      file.deleteSync();
+      return;
+    }
+    final micros = decoded['observed_at_micros'];
+    if (micros is! int || admittedMicros >= micros) {
+      file.deleteSync();
+    }
+  } catch (_) {}
 }
 
 int? _asOfObservationMicros(int asOf) {

@@ -199,6 +199,12 @@ const quotabotV1JsonSchema = <String, Object?>{
           'pattern': r'\S',
         },
         'drift_observed_at': {'type': 'integer', 'minimum': 0},
+        'pending_confirmation_reason': {
+          'type': 'string',
+          'minLength': 1,
+          'pattern': r'\S',
+        },
+        'pending_confirmation_observed_at': {'type': 'integer', 'minimum': 0},
         'per_machine': {'type': 'boolean'},
         'reset_credits_available': {'type': 'integer', 'minimum': 0},
         'windows': {
@@ -663,6 +669,14 @@ void _validateProvider(
     errors.add('$path.drift_reason must not be blank');
   }
   _checkNonNegativeInt(provider, 'drift_observed_at', path, errors,
+      required: false);
+  _checkOptionalString(provider, 'pending_confirmation_reason', path, errors);
+  final pendingReason = provider['pending_confirmation_reason'];
+  if (pendingReason is String && pendingReason.trim().isEmpty) {
+    errors.add('$path.pending_confirmation_reason must not be blank');
+  }
+  _checkNonNegativeInt(
+      provider, 'pending_confirmation_observed_at', path, errors,
       required: false);
   _checkBool(provider, 'per_machine', path, errors, required: false);
   _checkNonNegativeInt(

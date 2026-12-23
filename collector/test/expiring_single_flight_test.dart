@@ -152,4 +152,173 @@ void main() {
     expect(settled, isTrue);
     await expectLater(read, throwsStateError);
   });
+
+  group('readBounded', () {
+    test('returns live result cleanly before deadline', () async {
+      final cache = ExpiringSingleFlight<int>(
+        load: () async => 21,
+        now: () => 100,
+      );
+      final res = await cache.readBounded(
+        deadline: const Duration(milliseconds: 500),
+        emptyFallback: 0,
+      );
+      expect(res.timedOut, isFalse);
+      expect(res.answeredFrom, SnapshotAnswerSource.live);
+      expect(res.value, 21);
+      expect(res.refreshingProviders, isEmpty);
+      expect(res.snapshotAsOf, 100);
+    });
+
+    test('returns fresh TTL cache immediately without reloading', () async {
+      var now = 100;
+      var loads = 0;
+      final cache = ExpiringSingleFlight<int>(
+        load: () async => ++loads,
+        now: () => now,
+      );
+      expect(await cache.read(), 1);
+      now = 104;
+      final res = await cache.readBounded(
+        deadline: const Duration(milliseconds: 100),
+        emptyFallback: 0,
+      );
+      expect(res.timedOut, isFalse);
+      expect(res.answeredFrom, SnapshotAnswerSource.cache);
+      expect(res.value, 1);
+      expect(loads, 1);
+    });
+
+    test(
+        'returns partial or cache on timeout, coalesces 100 callers, and updates cache when background completes',
+        () async {
+      var now = 100;
+      var loads = 0;
+      final gate = Completer<List<String>>();
+      var settledSoFar = <String>[];
+      var pending = <String>['slow', 'fast'];
+      final cache = ExpiringSingleFlight<List<String>>(
+        load: () async => throw StateError('unused'),
+        loadIncremental: () {
+          loads++;
+          settledSoFar = ['fast'];
+          pending = ['slow'];
+          return ExpiringIncrementalLoad<List<String>>(
+            future: gate.future,
+            progress: () => BoundedSnapshotProgress<List<String>>(
+              partial: settledSoFar,
+              refreshing: pending,
+            ),
+          );
+        },
+        now: () => now,
+      );
+
+      final first = await cache.readBounded(
+        deadline: const Duration(milliseconds: 100),
+        emptyFallback: const [],
+      );
+      expect(first.timedOut, isTrue);
+      expect(first.answeredFrom, SnapshotAnswerSource.partial);
+      expect(first.value, ['fast']);
+      expect(first.refreshingProviders, ['slow']);
+      expect(loads, 1);
+
+      // 100 back-to-back bounded calls join the same background load without
+      // triggering any additional metadata calls.
+      final burst = await Future.wait([
+        for (var i = 0; i < 99; i++)
+          cache.readBounded(
+            deadline: const Duration(milliseconds: 100),
+            emptyFallback: const [],
+          ),
+      ]);
+      expect(loads, 1);
+      expect(
+        burst.every((r) =>
+            r.timedOut && r.answeredFrom == SnapshotAnswerSource.partial),
+        isTrue,
+      );
+
+      gate.complete(const ['fast', 'slow']);
+      await cache.settle();
+      expect(cache.value, ['fast', 'slow']);
+
+      final after = await cache.readBounded(
+        deadline: const Duration(milliseconds: 100),
+        emptyFallback: const [],
+      );
+      expect(after.timedOut, isFalse);
+      expect(after.answeredFrom, SnapshotAnswerSource.cache);
+      expect(after.value, ['fast', 'slow']);
+      expect(loads, 1);
+    });
+
+    test(
+        'late failure after bounded timeout clears slot cleanly without unhandled async error',
+        () async {
+      final gate = Completer<int>();
+      var loads = 0;
+      final cache = ExpiringSingleFlight<int>(
+        load: () {
+          loads++;
+          return loads == 1 ? gate.future : Future.value(99);
+        },
+        now: () => 200,
+      );
+
+      final first = await cache.readBounded(
+        deadline: const Duration(milliseconds: 100),
+        emptyFallback: -1,
+      );
+      expect(first.timedOut, isTrue);
+      expect(first.answeredFrom, SnapshotAnswerSource.cache);
+      expect(first.value, -1);
+
+      gate.completeError(StateError('background failure'));
+      await cache.settle();
+      expect(cache.value, isNull);
+
+      final recovered = await cache.readBounded(
+        deadline: const Duration(milliseconds: 500),
+        emptyFallback: -1,
+      );
+      expect(recovered.value, 99);
+      expect(loads, 2);
+    });
+
+    test('stopAdmitting + settle drains timed-out in-flight load cleanly',
+        () async {
+      final gate = Completer<int>();
+      final cache = ExpiringSingleFlight<int>(
+        load: () => gate.future,
+        now: () => 300,
+      );
+      final res = await cache.readBounded(
+        deadline: const Duration(milliseconds: 100),
+        emptyFallback: 0,
+      );
+      expect(res.timedOut, isTrue);
+      cache.stopAdmitting();
+      var settled = false;
+      final waiting = cache.settle().then((_) => settled = true);
+      await Future<void>.delayed(Duration.zero);
+      expect(settled, isFalse);
+      gate.complete(7);
+      await waiting;
+      expect(settled, isTrue);
+      expect(cache.value, 7);
+    });
+
+    test('rejects non-positive deadline', () {
+      final cache = ExpiringSingleFlight<int>(
+        load: () async => 1,
+        now: () => 100,
+      );
+      expect(
+        () => cache.readBounded(deadline: Duration.zero, emptyFallback: 0),
+        throwsArgumentError,
+      );
+    });
+  });
 }

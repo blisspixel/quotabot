@@ -813,13 +813,15 @@ class AntigravityAdapter {
       }
       var quotaSource = null as String?;
       var omittedPoolNote = null as String?;
-      // The live summary drops a named pool once it is spent; the model table
-      // still lists that pool's models at zero. Prefer first-party
-      // `agy usage --json`, which keeps the spent group, and otherwise add the
-      // pool back from the model table so its reset stays visible.
+      // The live summary drops or omits a named pool; the model table still
+      // lists active drawn or spent models. Prefer first-party `agy usage
+      // --json`, which keeps both groups (including spent and untouched pools),
+      // and otherwise restore the omitted pool from the model table.
       final withOmittedPool =
           antigravitySummaryWithOmittedPool(summary, models, asOf);
-      if (withOmittedPool != null) {
+      final missingNamedPool =
+          withOmittedPool == null && antigravitySummaryMissingPool(summary);
+      if (withOmittedPool != null || missingNamedPool) {
         Map<String, dynamic>? agySummary;
         List<QuotaWindow>? agyWindows;
         if (allowDefaultGrant || source.useCliToken) {
@@ -827,7 +829,8 @@ class AntigravityAdapter {
           agyWindows = antigravityQuotaSummaryWindows(agySummary, now: asOf);
         }
         // A partial CLI response must not displace either live pool.
-        final expected = antigravityQuotaSummaryModelQuotas(withOmittedPool);
+        final baselineSummary = withOmittedPool ?? summary!;
+        final expected = antigravityQuotaSummaryModelQuotas(baselineSummary);
         final reported = antigravityQuotaSummaryModelQuotas(agySummary);
         if (agySummary != null &&
             agyWindows != null &&
@@ -840,12 +843,16 @@ class AntigravityAdapter {
           effectiveSummary = agySummary;
           effectiveSummaryWindows = agyWindows;
           quotaSource = 'agy_usage_cli';
-        } else {
+        } else if (withOmittedPool != null) {
           effectiveSummary = withOmittedPool;
           effectiveSummaryWindows =
               antigravityQuotaSummaryWindows(withOmittedPool, now: asOf);
-          omittedPoolNote = '${expected.last.model} is spent per the model '
-              'table; the quota summary omitted it';
+          final restoredPool = expected.last;
+          omittedPoolNote = restoredPool.usedPercent == 100
+              ? '${restoredPool.model} is spent per the model '
+                  'table; the quota summary omitted it'
+              : '${restoredPool.model} was restored from the model '
+                  'table; the quota summary omitted it';
         }
       }
       // When the Cloud Code summary returned no active metered windows (for

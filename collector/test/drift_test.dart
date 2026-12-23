@@ -664,20 +664,194 @@ void main() {
       expect(admission.snapshot.stale, isFalse);
     });
 
-    test('a redeemed Codex reset may advance the 5h generation early', () {
+    test(
+        'an early Codex 5h reset waits for confirmation unless reset credits dropped',
+        () {
       final previous = evidence(used: 92, asOf: 100, reset: 5000);
       final redeemed = evidence(used: 15, asOf: 200, reset: 11000);
 
-      final admission = admitQuotaEvidence(
+      final pending = admitQuotaEvidence(
         redeemed,
         previous,
         observedAt: 210,
       );
 
       expect(210, lessThan(5000), reason: 'the prior reset has not passed');
-      expect(admission.shouldPersist, isTrue);
-      expect(admission.driftReason, isNull);
-      expect(admission.snapshot, same(redeemed));
+      expect(pending.shouldPersist, isFalse);
+      expect(pending.driftReason, isNull);
+      expect(
+        pending.pendingConfirmationReason,
+        contains('early reset pending confirmation'),
+      );
+      expect(pending.snapshot.stale, isFalse);
+      expect(pending.snapshot.windows.single.usedPercent, 92);
+      expect(pending.candidateSnapshot, same(redeemed));
+
+      final withCreditBaseline = ProviderQuota(
+        provider: codexProviderId,
+        displayName: 'Codex',
+        account: 'a',
+        plan: 'pro',
+        asOf: 100,
+        windows: [win('5h', 92, 5000)],
+        resetCreditsAvailable: 1,
+        resetCreditsReported: true,
+      );
+      final redeemedWithCreditDrop = ProviderQuota(
+        provider: codexProviderId,
+        displayName: 'Codex',
+        account: 'a',
+        plan: 'pro',
+        asOf: 200,
+        windows: [win('5h', 15, 11000)],
+        resetCreditsAvailable: 0,
+        resetCreditsReported: true,
+      );
+
+      final admitted = admitQuotaEvidence(
+        redeemedWithCreditDrop,
+        withCreditBaseline,
+        observedAt: 210,
+      );
+      expect(admitted.shouldPersist, isTrue);
+      expect(admitted.driftReason, isNull);
+      expect(admitted.pendingConfirmationReason, isNull);
+      expect(admitted.snapshot, same(redeemedWithCreditDrop));
+    });
+
+    test('openusage #903 Codex flap holds baseline live and never locks out',
+        () {
+      final baseline = ProviderQuota(
+        provider: codexProviderId,
+        displayName: 'Codex',
+        account: 'acct',
+        asOf: 1000,
+        windows: [
+          win('5h', 60, 15000),
+          win('weekly', 46, 502240),
+        ],
+      );
+      final flapped = ProviderQuota(
+        provider: codexProviderId,
+        displayName: 'Codex',
+        account: 'acct',
+        asOf: 1060,
+        windows: [
+          win('5h', 2, 19060),
+          win('weekly', 0, 596955),
+        ],
+      );
+      final nextReal = ProviderQuota(
+        provider: codexProviderId,
+        displayName: 'Codex',
+        account: 'acct',
+        asOf: 1120,
+        windows: [
+          win('5h', 60, 15000),
+          win('weekly', 46, 502240),
+        ],
+      );
+
+      final flapAdmission = admitQuotaEvidence(
+        flapped,
+        baseline,
+        observedAt: 1060,
+      );
+      expect(flapAdmission.shouldPersist, isFalse);
+      expect(flapAdmission.driftReason, isNull);
+      expect(flapAdmission.pendingConfirmationReason, isNotNull);
+      expect(flapAdmission.snapshot.stale, isFalse);
+      expect(
+        flapAdmission.snapshot.windows
+            .firstWhere((w) => w.label == 'weekly')
+            .usedPercent,
+        46,
+      );
+
+      final followUp = admitQuotaEvidence(
+        nextReal,
+        flapAdmission.snapshot,
+        observedAt: 1120,
+      );
+      expect(followUp.shouldPersist, isTrue);
+      expect(followUp.driftReason, isNull);
+      expect(followUp.pendingConfirmationReason, isNull);
+    });
+
+    test(
+        'weekly-only Codex early reset jump enters pending confirmation without blocking same-generation re-rating',
+        () {
+      final baseline = ProviderQuota(
+        provider: codexProviderId,
+        displayName: 'Codex',
+        account: 'acct',
+        asOf: 1000,
+        windows: [win('weekly', 46, 502240)],
+      );
+      final earlyJump = ProviderQuota(
+        provider: codexProviderId,
+        displayName: 'Codex',
+        account: 'acct',
+        asOf: 1060,
+        windows: [win('weekly', 0, 596955)],
+      );
+      final reRated = ProviderQuota(
+        provider: codexProviderId,
+        displayName: 'Codex',
+        account: 'acct',
+        asOf: 1060,
+        windows: [win('weekly', 30, 502240)],
+      );
+
+      final held = admitQuotaEvidence(
+        earlyJump,
+        baseline,
+        observedAt: 1060,
+      );
+      expect(held.shouldPersist, isFalse);
+      expect(held.driftReason, isNull);
+      expect(held.pendingConfirmationReason, contains('weekly'));
+
+      final confirming = ProviderQuota(
+        provider: codexProviderId,
+        displayName: 'Codex',
+        account: 'acct',
+        asOf: 1120,
+        windows: [win('weekly', 2, 596990)],
+      );
+      final mismatch = ProviderQuota(
+        provider: codexProviderId,
+        displayName: 'Codex',
+        account: 'acct',
+        asOf: 1120,
+        windows: [win('weekly', 2, 700000)],
+      );
+      expect(
+        matchesPendingResetCandidate(
+          confirming,
+          earlyJump,
+          baseline,
+          observedAt: 1120,
+        ),
+        isTrue,
+      );
+      expect(
+        matchesPendingResetCandidate(
+          mismatch,
+          earlyJump,
+          baseline,
+          observedAt: 1120,
+        ),
+        isFalse,
+      );
+
+      final acceptedReRate = admitQuotaEvidence(
+        reRated,
+        baseline,
+        observedAt: 1060,
+      );
+      expect(acceptedReRate.shouldPersist, isTrue);
+      expect(acceptedReRate.pendingConfirmationReason, isNull);
     });
 
     test('the early reset-generation exemption is Codex-only', () {
