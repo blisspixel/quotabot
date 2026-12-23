@@ -266,17 +266,21 @@ class CliArchiveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             archive = _windows_archive(Path(directory))
 
-            with patch("tools.verify_cli_archive.MAX_ARCHIVE_ENTRIES", 1):
-                with self.assertRaisesRegex(CliArchiveError, "too many entries"):
-                    verify_cli_archive(archive)
+            with (
+                patch("tools.verify_cli_archive.MAX_ARCHIVE_ENTRIES", 1),
+                self.assertRaisesRegex(CliArchiveError, "too many entries"),
+            ):
+                verify_cli_archive(archive)
 
     def test_rejects_expanded_size_over_limit(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             archive = _windows_archive(Path(directory))
 
-            with patch("tools.verify_cli_archive.MAX_UNCOMPRESSED_BYTES", 4):
-                with self.assertRaisesRegex(CliArchiveError, "size limit"):
-                    verify_cli_archive(archive)
+            with (
+                patch("tools.verify_cli_archive.MAX_UNCOMPRESSED_BYTES", 4),
+                self.assertRaisesRegex(CliArchiveError, "size limit"),
+            ):
+                verify_cli_archive(archive)
 
 
 if __name__ == "__main__":

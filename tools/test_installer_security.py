@@ -52,6 +52,7 @@ foreach ($release in @('0.11.15', '0.11.15-rc.1')) {
                     str(fixture),
                     str(ROOT / "install.ps1"),
                 ],
+                check=False,
                 capture_output=True,
                 text=True,
                 timeout=20,
@@ -132,6 +133,7 @@ foreach ($release in @('0.11.15', '0.11.15-rc.1')) {
             )
             result = subprocess.run(
                 [bash, str(ROOT / "install.sh")],
+                check=False,
                 env=environment,
                 capture_output=True,
                 text=True,
@@ -679,6 +681,7 @@ if ($actual -cne 'hello from quotabot') { throw "Unexpected extract contents: $a
                     str(archive),
                     str(extracted),
                 ],
+                check=False,
                 capture_output=True,
                 text=True,
                 timeout=20,

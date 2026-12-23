@@ -8,7 +8,6 @@ import shutil
 import sys
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[2]
 HARNESS_IDS = ("opencode-1", "opencode-2", "openclaw", "hermes")
 OPENCODE_IDS = frozenset({"opencode-1", "opencode-2"})
@@ -28,7 +27,9 @@ def _fold_command(server: dict[str, object]) -> None:
     command = server["command"]
     arguments = server.pop("args")
     if not isinstance(command, str) or not isinstance(arguments, list):
-        raise ValueError("A native launch requires a command and arguments")
+        raise ValueError(  # noqa: TRY004 - preserves ValueError caller contract
+            "A native launch requires a command and arguments"
+        )
     server["command"] = [command, *arguments]
 
 

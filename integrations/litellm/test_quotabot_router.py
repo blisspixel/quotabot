@@ -15,13 +15,14 @@ import warnings
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Event, Lock, Thread
+from typing import ClassVar
 
 from local_metadata import (
     _OwnedHTTPSConnection,
     local_metadata_request,
-    local_server_proof as _local_server_proof,
     run_metadata_operation,
 )
+from local_metadata import local_server_proof as _local_server_proof
 
 with unittest.mock.patch.dict(os.environ, {"LITELLM_LOCAL_MODEL_COST_MAP": "True"}):
     from quotabot_router import (
@@ -30,13 +31,15 @@ with unittest.mock.patch.dict(os.environ, {"LITELLM_LOCAL_MODEL_COST_MAP": "True
         Policy,
         QuotabotRouter,
         UnsafeRouteError,
-        _LeaseChoice,
         _best_ranked_candidate,
         _candidate_for_reserved_target,
         _is_loopback_url,
+        _LeaseChoice,
         _load_local_http_token,
         _metric_info_for_candidate,
         _reservation_candidates,
+        _restrict_owner_only_directory,
+        _restrict_owner_only_file,
     )
 
 
@@ -316,9 +319,11 @@ class RouterTests(unittest.TestCase):
         self.reserve_patch.stop()
         data = {}
         router._availability = availability  # type: ignore[method-assign]
-        with unittest.mock.patch.object(router, "_post_mutation") as mutation:
-            with self.assertRaises(UnsafeRouteError):
-                asyncio.run(router._route("frontier", data, None))
+        with (
+            unittest.mock.patch.object(router, "_post_mutation") as mutation,
+            self.assertRaises(UnsafeRouteError),
+        ):
+            asyncio.run(router._route("frontier", data, None))
         mutation.assert_not_called()
         self.assertNotIn("metadata", data)
 
@@ -643,7 +648,7 @@ models:
                 ]
             }
         )
-        router._fetch_suggest = lambda: []  # type: ignore[method-assign,return-value]
+        router._fetch_suggest = list  # type: ignore[method-assign,return-value]
 
         with self.assertRaisesRegex(UnsafeRouteError, "no safe"):
             asyncio.run(
@@ -1213,9 +1218,11 @@ agents:
         with self.assertRaisesRegex(ValueError, "lease_weight_percent"):
             Policy(lease_weight_percent=99)
         for invalid in (float("nan"), float("inf"), float("-inf")):
-            with self.subTest(lease_weight_percent=invalid):
-                with self.assertRaisesRegex(ValueError, "lease_weight_percent"):
-                    Policy(lease_weight_percent=invalid)
+            with (
+                self.subTest(lease_weight_percent=invalid),
+                self.assertRaisesRegex(ValueError, "lease_weight_percent"),
+            ):
+                Policy(lease_weight_percent=invalid)
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "policy.yaml"
@@ -1331,7 +1338,7 @@ models:
     def test_failure_metrics_include_pipe_health_without_messages(self):
         class Response:
             status_code = 429
-            headers = {"Retry-After": "120"}
+            headers: ClassVar[dict[str, str]] = {"Retry-After": "120"}
 
         class RateLimitError(Exception):
             status_code = 429
@@ -1425,8 +1432,10 @@ models:
                 self.assertEqual(
                     captured.output,
                     [
-                        "WARNING:quotabot_router:quotabot metrics write failed; "
-                        "routing callback continued"
+                        (
+                            "WARNING:quotabot_router:quotabot metrics write failed; "
+                            "routing callback continued"
+                        )
                     ],
                 )
                 self.assertNotIn("private metrics path", captured.output[0])
@@ -1467,8 +1476,10 @@ models:
                 self.assertEqual(
                     captured.output,
                     [
-                        "WARNING:quotabot_router:quotabot lease release failed; "
-                        "lease will expire by TTL"
+                        (
+                            "WARNING:quotabot_router:quotabot lease release failed; "
+                            "lease will expire by TTL"
+                        )
                     ],
                 )
                 self.assertNotIn("private lease detail", captured.output[0])
@@ -1477,9 +1488,11 @@ models:
 class LeaseHttpTests(unittest.TestCase):
     def test_explicit_blank_account_cannot_become_a_wildcard(self):
         for account in ("", " ", "\t"):
-            with self.subTest(account=account):
-                with self.assertRaisesRegex(ValueError, "nonempty account label"):
-                    Candidate("claude-work", provider="claude", account=account)
+            with (
+                self.subTest(account=account),
+                self.assertRaisesRegex(ValueError, "nonempty account label"),
+            ):
+                Candidate("claude-work", provider="claude", account=account)
 
     def test_implicit_deployment_requires_one_known_account(self):
         candidate = Candidate(
@@ -1542,7 +1555,13 @@ class LeaseHttpTests(unittest.TestCase):
                 router = QuotabotRouter()
                 releases = []
 
-                def mutation(path, payload, supplied_token):
+                def mutation(
+                    path,
+                    payload,
+                    supplied_token,
+                    releases=releases,
+                    returned_account=returned_account,
+                ):
                     self.assertEqual(supplied_token, token)
                     if path == "/leases/release":
                         releases.append(payload["lease_id"])
@@ -2045,11 +2064,15 @@ class LocalMetadataTests(unittest.TestCase):
                 clock = {"now": 100.0}
                 clock_lock = Lock()
 
-                def monotonic():
+                def monotonic(clock_lock=clock_lock, clock=clock):
                     with clock_lock:
                         return clock["now"]
 
-                def advance_clock():
+                def advance_clock(
+                    clock_lock=clock_lock,
+                    clock=clock,
+                    phase_cost=phase_cost,
+                ):
                     with clock_lock:
                         clock["now"] += phase_cost
 
@@ -2146,13 +2169,13 @@ class LocalMetadataTests(unittest.TestCase):
                 functools.partial(local_metadata_request, timeout=0.3),
             ),
             unittest.mock.patch.object(router, "_post_mutation") as mutate,
+            self.assertRaises(UnsafeRouteError),
         ):
-            with self.assertRaises(UnsafeRouteError):
-                asyncio.run(
-                    router.async_pre_call_hook(
-                        None, None, {"model": "frontier"}, "completion"
-                    )
+            asyncio.run(
+                router.async_pre_call_hook(
+                    None, None, {"model": "frontier"}, "completion"
                 )
+            )
         mutate.assert_not_called()
         self.assertTrue(state["closed"].wait(1.5))
 
@@ -2507,7 +2530,7 @@ class LocalMetadataTests(unittest.TestCase):
                     time.sleep(0.35)
                     return self.token
 
-                async def request():
+                async def request(reserve=reserve, router=router):
                     if reserve:
                         return await router._reserve_remote(
                             [
@@ -2585,6 +2608,36 @@ class LocalMetadataTests(unittest.TestCase):
             asyncio.run(router._release_route_lease({"quotabot_lease_id": "invalid"}))
         load_token.assert_not_called()
         mutation.assert_not_called()
+
+    def test_windows_acl_helpers_set_subprocess_timeouts(self):
+        with tempfile.TemporaryDirectory() as raw:
+            file_path = Path(raw) / "metrics.jsonl"
+            dir_path = Path(raw) / "dir"
+            calls = []
+
+            def fake_run(*args, **kwargs):
+                calls.append(kwargs)
+
+            with (
+                unittest.mock.patch("quotabot_router.os.name", "nt"),
+                unittest.mock.patch(
+                    "quotabot_router._windows_acl_principal",
+                    return_value="*S-1-5-21-1-2-3",
+                ),
+                unittest.mock.patch(
+                    "quotabot_router._windows_system_executable",
+                    return_value="icacls.exe",
+                ),
+                unittest.mock.patch(
+                    "quotabot_router.subprocess.run", side_effect=fake_run
+                ),
+            ):
+                _restrict_owner_only_file(file_path)
+                _restrict_owner_only_directory(dir_path)
+
+            self.assertEqual(len(calls), 4)
+            for kwargs in calls:
+                self.assertGreater(kwargs.get("timeout", 0), 0)
 
 
 if __name__ == "__main__":

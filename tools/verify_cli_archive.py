@@ -12,7 +12,6 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-
 ASSET_PATTERN = re.compile(
     r"^quotabot-(windows|darwin|linux)-(x64|arm64)\.(zip|tar\.gz)$"
 )

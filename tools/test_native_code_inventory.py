@@ -9,9 +9,9 @@ import shutil
 import struct
 import tempfile
 import unittest
-import unittest.mock as mock
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from tools import native_code_inventory
 from tools.native_code_inventory import NativeInventoryError, inventory_native_code
@@ -450,14 +450,16 @@ class NativeCodeInventoryTests(unittest.TestCase):
                     resolved_launcher.symlink_to(outside.resolve(strict=True))
                 return real_open(path, flags, mode)
 
-            with mock.patch.object(
-                native_code_inventory.os, "open", replace_before_open
-            ):
-                with self.assertRaisesRegex(
+            with (
+                mock.patch.object(
+                    native_code_inventory.os, "open", replace_before_open
+                ),
+                self.assertRaisesRegex(
                     NativeInventoryError,
                     "candidate file cannot be opened for inventory",
-                ):
-                    _inventory(root)
+                ),
+            ):
+                _inventory(root)
 
     def test_growth_during_read_is_detected_after_the_bounded_size(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -476,14 +478,14 @@ class NativeCodeInventoryTests(unittest.TestCase):
                         handle.write(b"x")
                 return chunk
 
-            with mock.patch.object(
-                native_code_inventory.os, "read", append_during_read
-            ):
-                with self.assertRaisesRegex(
+            with (
+                mock.patch.object(native_code_inventory.os, "read", append_during_read),
+                self.assertRaisesRegex(
                     NativeInventoryError,
                     "candidate file changed while read",
-                ):
-                    _inventory(root)
+                ),
+            ):
+                _inventory(root)
 
     def test_entry_file_byte_and_native_limits_fail_closed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -498,24 +500,28 @@ class NativeCodeInventoryTests(unittest.TestCase):
                 ("MAX_NATIVE_CODE", 1, "too many native code files"),
             )
             for name, value, message in limits:
-                with self.subTest(limit=name):
-                    with mock.patch.object(native_code_inventory, name, value):
-                        with self.assertRaisesRegex(NativeInventoryError, message):
-                            _inventory(root)
+                with (
+                    self.subTest(limit=name),
+                    mock.patch.object(native_code_inventory, name, value),
+                    self.assertRaisesRegex(NativeInventoryError, message),
+                ):
+                    _inventory(root)
 
     def test_tree_read_errors_fail_closed_without_disclosing_the_root(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with mock.patch.object(
-                native_code_inventory.os,
-                "scandir",
-                side_effect=PermissionError(str(root)),
-            ):
-                with self.assertRaisesRegex(
+            with (
+                mock.patch.object(
+                    native_code_inventory.os,
+                    "scandir",
+                    side_effect=PermissionError(str(root)),
+                ),
+                self.assertRaisesRegex(
                     NativeInventoryError,
                     "candidate tree cannot be read",
-                ) as caught:
-                    _inventory(root)
+                ) as caught,
+            ):
+                _inventory(root)
             self.assertNotIn(str(root), str(caught.exception))
 
     def test_json_cli_is_deterministic_and_path_private(self) -> None:
@@ -549,12 +555,14 @@ class NativeCodeInventoryTests(unittest.TestCase):
             root = Path(directory)
             manifest = root / "manifest.json"
             manifest.write_bytes(b"x" * 32)
-            with mock.patch.object(native_code_inventory, "MAX_MANIFEST_BYTES", 16):
-                with self.assertRaisesRegex(
+            with (
+                mock.patch.object(native_code_inventory, "MAX_MANIFEST_BYTES", 16),
+                self.assertRaisesRegex(
                     NativeInventoryError,
                     "expected inventory manifest is invalid",
-                ):
-                    native_code_inventory.load_inventory_manifest(manifest)
+                ),
+            ):
+                native_code_inventory.load_inventory_manifest(manifest)
 
             if os.name != "nt":
                 target = root / "target.json"

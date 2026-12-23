@@ -122,6 +122,13 @@ class KiroAdapter {
   }
 
   _KiroState _readState(String dbPath) {
+    if (FileSystemEntity.typeSync(dbPath, followLinks: false) !=
+        FileSystemEntityType.file) {
+      throw FileSystemException(
+        'Kiro state database must be a regular file',
+        dbPath,
+      );
+    }
     final db = sqlite3.open(dbPath, mode: OpenMode.readOnly);
     try {
       final rows = db.select(

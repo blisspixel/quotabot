@@ -231,7 +231,10 @@ Item {
   }
 
   Timer {
-    interval: Math.max(30, Number(root.setting("refreshIntervalSec", 900))) * 1000
+    interval: {
+      const parsed = Number(root.setting("refreshIntervalSec", 900))
+      return (Number.isFinite(parsed) ? Math.max(30, parsed) : 900) * 1000
+    }
     running: true
     repeat: true
     triggeredOnStart: false

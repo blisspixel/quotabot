@@ -4,6 +4,38 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+## 0.12.0 - 2026-12-23
+
+- Answer deadline-bounded advice calls (`collect`, `suggest`, `models`, and MCP)
+  from fresh healthy cache while background revalidation refreshes slow adapters.
+- Require confirmation before accepting an unexpectedly early Codex reset over a
+  trusted baseline, and keep Antigravity pool resets visible across `agy usage`
+  and live model tables without triggering false drift.
+- Add uncapped real-reset `horizon_grading` (`under_1h`, `1h_to_6h`, `6h_to_48h`,
+  `over_48h`) with distinct exhausted-episode gating, causal shadow
+  `WeekHourConsumptionProfile`, 24-hour seasonal-naive benchmark in
+  `quotabot calibration --json`, and benchmark note in
+  `docs/research/2026-12-22-long-horizon-calibration.md`.
+- Add `quotabot wait <provider>` (`quotabot.wait.v1`), `quotabot watch --on-restore`,
+  `isCapacityRestored` / `capacity_restored` alert detection, and stale runtime
+  lock pruning.
+- Add content-free outcome reporting via `quotabot report-outcome`, MCP
+  `report_outcome`, loopback HTTP `POST /outcome`, OpenCode denial hooks, and
+  bounded `harness-outcomes.jsonl` storage.
+- Add bounded local-model comparison views in `quotabot top` (`c`) and desktop
+  model inspection dialogs.
+- Harden local HTTP/MCP header validation against duplicate `Host`,
+  `Authorization`, and `mcp-session-id` headers, add pre-collection validation
+  and post-snapshot clock capture in MCP tools, bound shared `agy usage` CLI
+  timeouts, reject symlinks on Grok and local SQLite reads, forward POSIX
+  permission hooks in `util.dart`, add `NaN` interval and inode-safe lock
+  checks in the Omarchy plugin, and enforce `timeout=5` on LiteLLM Windows
+  `icacls.exe` calls.
+- Upgrade pinned dependencies and schemas: MCP TypeScript SDK `1.32.3`,
+  TypeScript `7.1.2`, Node types `26.6.12`, tsx `4.23.16`, Agent Plugins schemas
+  `1.1.0`, LiteLLM `1.115.0` (replacing `orjson` with `meteorjson`), MCP Python
+  SDK `2.4.1`, `ruff` `0.17.8`, `mypy` `2.5.0`, and refreshed Dart/Flutter locks.
+
 ## 0.11.28 - 2026-12-19
 
 - Antigravity keeps Gemini's reset visible after you switch to Opus. When

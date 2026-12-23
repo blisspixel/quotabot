@@ -11,7 +11,6 @@ from tools.macos_codesign_output import (
     embedded_entitlements,
 )
 
-
 IDENTITY = "Developer ID Application: Example Publisher (ABCDEFGHIJ)"
 TEAM_ID = "ABCDEFGHIJ"
 CDHASH = "a" * 40
@@ -55,14 +54,16 @@ class MacOSCodeSignOutputTests(unittest.TestCase):
             "Timestamp=Aug 30, 2026 at 12:00:00 PM",
             "CodeDirectory v=20500 flags=0x10000(runtime)",
         ):
-            with self.subTest(missing=missing):
-                with self.assertRaises(MacOSCodeSignOutputError):
-                    code_directory_details(
-                        _details().replace(missing, ""),
-                        identity=IDENTITY,
-                        team_id=TEAM_ID,
-                        expected_identifier="io.quotabot.cli",
-                    )
+            with (
+                self.subTest(missing=missing),
+                self.assertRaises(MacOSCodeSignOutputError),
+            ):
+                code_directory_details(
+                    _details().replace(missing, ""),
+                    identity=IDENTITY,
+                    team_id=TEAM_ID,
+                    expected_identifier="io.quotabot.cli",
+                )
 
     def test_ad_hoc_mode_skips_identity_and_timestamp_only_when_requested(self) -> None:
         ad_hoc = "\n".join(

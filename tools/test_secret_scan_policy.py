@@ -7,7 +7,6 @@ import tomllib
 import unittest
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_CLIENTS = (
     ("collector/lib/auth/google_auth.dart", "_publicClientSecret"),

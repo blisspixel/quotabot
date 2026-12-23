@@ -11,7 +11,6 @@ from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
-
 DEPENDABOT_LOGIN = "dependabot[bot]"
 ADVISORY_LABEL = "advisory-only"
 ADVISORY_MARKER = "<!-- quotabot-dependency-advisory -->"

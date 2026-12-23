@@ -21,7 +21,6 @@ from tools import (
 from tools.macos_codesign_output import code_directory_details, embedded_entitlements
 from tools.sign_macos_candidate import CLI_IDENTIFIER
 
-
 ROOT = Path(__file__).resolve().parents[1]
 CDHASH = re.compile(r"^[0-9a-f]{40}$")
 

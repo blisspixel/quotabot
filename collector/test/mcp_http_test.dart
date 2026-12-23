@@ -785,4 +785,48 @@ void main() {
       ErrorCode.unsupportedProtocolVersion.value,
     );
   });
+
+  test('rejects duplicate Authorization and mcp-session-id headers cleanly',
+      () async {
+    final harness = await _start();
+    addTearDown(harness.stop);
+    final authority = '127.0.0.1:${harness.uri.port}';
+
+    final dupAuth = await _incompleteRawResponse(
+      harness,
+      'GET ${harness.uri.path} HTTP/1.1\r\n'
+      'Host: $authority\r\n'
+      'Authorization: Bearer $_token\r\n'
+      'Authorization: Bearer $_token\r\n'
+      'Connection: close\r\n\r\n',
+    ).timeout(const Duration(seconds: 2));
+    expect(dupAuth, contains(' 401 '));
+
+    final dupSessionGet = await _incompleteRawResponse(
+      harness,
+      'GET ${harness.uri.path} HTTP/1.1\r\n'
+      'Host: $authority\r\n'
+      'Authorization: Bearer $_token\r\n'
+      'Mcp-Session-Id: session-one\r\n'
+      'Mcp-Session-Id: session-two\r\n'
+      'Connection: close\r\n\r\n',
+    ).timeout(const Duration(seconds: 2));
+    expect(dupSessionGet, contains(' 400 '));
+    expect(dupSessionGet, contains('Invalid session ID'));
+
+    final dupSessionPost = await _incompleteRawResponse(
+      harness,
+      'POST ${harness.uri.path} HTTP/1.1\r\n'
+      'Host: $authority\r\n'
+      'Authorization: Bearer $_token\r\n'
+      'Accept: application/json, text/event-stream\r\n'
+      'Content-Type: application/json\r\n'
+      'Content-Length: 2\r\n'
+      'Mcp-Session-Id: session-one\r\n'
+      'Mcp-Session-Id: session-two\r\n'
+      'Connection: close\r\n\r\n{}',
+    ).timeout(const Duration(seconds: 2));
+    expect(dupSessionPost, contains(' 400 '));
+    expect(dupSessionPost, contains('Invalid session ID'));
+  });
 }

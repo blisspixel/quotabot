@@ -15,13 +15,12 @@ from pathlib import Path, PurePosixPath
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools.native_code_inventory import (  # noqa: E402
+from tools.native_code_inventory import (
     MAX_NATIVE_CODE,
     NativeInventoryError,
     inventory_native_code,
     load_inventory_manifest,
 )
-
 
 SCHEMA = "quotabot.macos-signing-plan.v1"
 ERROR_SCHEMA = "quotabot.macos-signing-plan-error.v1"

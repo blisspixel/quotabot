@@ -16,13 +16,13 @@ from pathlib import Path, PurePosixPath
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools.create_macos_signing_plan import (  # noqa: E402
+from tools.create_macos_signing_plan import (
     MacOSSigningPlanError,
     canonical_macos_signing_plan_sha256,
     load_macos_signing_plan,
     signing_plan_from_inventory,
 )
-from tools.native_code_inventory import (  # noqa: E402
+from tools.native_code_inventory import (
     MAX_CANDIDATE_BYTES,
     MAX_CANDIDATE_ENTRIES,
     MAX_CANDIDATE_FILES,
@@ -32,7 +32,6 @@ from tools.native_code_inventory import (  # noqa: E402
     canonical_sha256,
     load_inventory_manifest,
 )
-
 
 SCHEMA = "quotabot.macos-signing-delta.v1"
 ERROR_SCHEMA = "quotabot.macos-signing-delta-error.v1"

@@ -12,7 +12,6 @@ import threading
 import unittest
 from pathlib import Path
 
-
 EXECUTABLE = os.environ.get("QUOTABOT_PLUGIN_TEST_EXECUTABLE")
 
 

@@ -71,11 +71,12 @@ reads and writes helps scope any report:
   routes beyond quotabot's trust boundary. Plain HTTP reads pseudonymize
   email-shaped account labels unless the caller presents the owner-only bearer
   token. Both HTTP transports bound total request-body time. Plain HTTP also
-  closes body-bearing requests rejected before parsing without waiting to drain
-  them. The bundled LiteLLM router proves the exact loopback peer on the same
+  rejects duplicate `Host` headers and closes body-bearing requests rejected
+  before parsing without waiting to drain them. The bundled LiteLLM router proves the exact loopback peer on the same
   connection before disclosing that bearer. MCP bounds bearer inputs, active
-  requests, and sessions, rejects invalid credentials before reading a body,
-  and promptly closes early rejections with incomplete bodies. The Python MCP
+  requests, and sessions, rejects duplicate `Authorization` or `mcp-session-id`
+  headers and invalid credentials before reading a body, and promptly closes
+  early rejections with incomplete bodies. The Python MCP
   example bypasses ambient HTTP proxy settings for its bearer-bearing loopback
   transport.
 - Alert webhooks are loopback-only by default, bypass ambient HTTP proxies on

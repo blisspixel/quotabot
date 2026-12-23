@@ -1,11 +1,11 @@
 # quotabot Agent Plugin
 
-This directory is a portable Agent Plugins 1.0.0 package. It supplies a quota
+This directory is a portable Agent Plugins 1.1.0 package. It supplies a quota
 advisory skill and a stdio connection to the existing quotabot MCP server. It
 does not select a model, configure inference providers, or install dependencies
 when loaded.
 
-Reviewed 2026-09-13 against the published
+Reviewed 2026-12-23 against the published
 [Agent Plugins specification](https://agent-plugins.org/specification).
 The package version is independent of the quotabot application version.
 
@@ -92,7 +92,7 @@ subprocess may access; path configuration is not authentication.
 
 Use the [native harness configurations](https://github.com/blisspixel/quotabot/tree/main/integrations/harnesses) when client-specific
 credential handling or authenticated loopback HTTP is needed. Agent Plugins
-1.0.0 does not expand arbitrary environment references in headers and provides
+1.1.0 does not expand arbitrary environment references in headers and provides
 no portable credential-reference field, so this package ships no HTTP entry.
 
 ## Load the package directory
@@ -118,14 +118,13 @@ no Agent Plugins loading claim for pi, OpenCode, or managed NemoClaw; their
 separate [harness recipes](https://github.com/blisspixel/quotabot/tree/main/integrations/harnesses) still apply.
 
 The quotabot server accepts MCP `2026-07-28` beside legacy initialization
-through `2025-11-25`. This package's launch checks still negotiate each
-published legacy revision from `2024-11-05` through `2025-11-25`. Agent
-Plugins 1.0.0 has no portable protocol-version override, so no unsupported
-field is added to `mcp.json`. Those launch checks do not establish
-`2026-07-28` support, and installed clients were not retested.
+through `2025-11-25`. This package's native launch checks cover `2026-07-28`
+`server/discover` and each published legacy revision from `2024-11-05`
+through `2025-11-25`. Agent Plugins 1.1.0 has no portable protocol-version
+override, so no unsupported field is added to `mcp.json`.
 
-The current Agent Plugins specification remains 1.0.0, and both vendored
-schemas matched the canonical published bytes on 2026-09-13. Package format,
+The current Agent Plugins specification is 1.1.0, and the vendored schemas
+match the canonical published bytes checked on 2026-12-23. Package format,
 MCP protocol revision, and installed-client loading are separate compatibility
 checks.
 
@@ -183,7 +182,8 @@ Remove-Item Env:QUOTABOT_PLUGIN_TEST_EXECUTABLE
 ```
 
 The smoke prepares the real package with empty profile and plugin-data
-directories, resolves its bare command to the supplied executable, and performs
+directories, resolves its bare command to the supplied executable, exercises
+`2026-07-28` `server/discover` and `tools/list`, and performs
 legacy MCP initialization, tool discovery, and EOF shutdown for `2024-11-05`,
 `2025-03-26`, `2025-06-18`, and `2025-11-25`. It checks
 protocol-only stdout and leaves no profile metadata. The child inherits only

@@ -93,8 +93,7 @@ def render(src: Path, dst: Path, font, bold_font) -> None:
     img = Image.new("RGB", (cols * cw + 2 * pad, len(lines) * ch + 2 * pad), BG)
     draw = ImageDraw.Draw(img)
     for row, line in enumerate(lines):
-        col = 0
-        for char, fg, bold, dim in parse_line(line):
+        for col, (char, fg, bold, dim) in enumerate(parse_line(line)):
             color = fg or FG
             if dim:
                 color = tuple(int(c * DIM_FACTOR) for c in color)
@@ -108,7 +107,6 @@ def render(src: Path, dst: Path, font, bold_font) -> None:
                 stroke_width=1 if bold else 0,
                 stroke_fill=color if bold else None,
             )
-            col += 1
     img.save(dst)
     print(f"wrote {dst} ({img.width}x{img.height})")
 

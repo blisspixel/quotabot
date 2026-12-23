@@ -1,14 +1,14 @@
 import json
 import os
-from pathlib import Path, PurePosixPath
 import signal
 import subprocess
 import sys
 import tempfile
 import threading
-from types import SimpleNamespace
 import unittest
 import unittest.mock
+from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
 
 from tools.desktop_readiness_smoke import (
     REPORT_SCHEMA,
@@ -24,13 +24,13 @@ from tools.desktop_readiness_smoke import (
     isolated_config_environment,
     launch_command,
     macos_app_process_ids,
-    main as readiness_main,
     stop_process,
     valid_windows_tray_rect,
-    validate_report_destination,
     validate_payload,
+    validate_report_destination,
     write_report,
 )
+from tools.desktop_readiness_smoke import main as readiness_main
 
 
 class DesktopReadinessTests(unittest.TestCase):
@@ -269,11 +269,11 @@ class DesktopReadinessTests(unittest.TestCase):
                 str(report_path),
             ]
 
-            with unittest.mock.patch.object(sys, "argv", argv):
-                with self.assertRaisesRegex(
-                    RuntimeError, "Desktop executable not found"
-                ):
-                    readiness_main()
+            with (
+                unittest.mock.patch.object(sys, "argv", argv),
+                self.assertRaisesRegex(RuntimeError, "Desktop executable not found"),
+            ):
+                readiness_main()
 
             report = json.loads(report_path.read_text(encoding="utf-8"))
             self.assertEqual(report["status"], "failed")

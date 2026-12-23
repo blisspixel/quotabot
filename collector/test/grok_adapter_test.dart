@@ -902,6 +902,26 @@ void main() {
     });
   });
 
+  test('host auth reader ignores symlinked auth files without opening them',
+      () async {
+    final real = File('${temp.path}/real-host-auth.json')
+      ..writeAsStringSync(jsonEncode({XaiAuth.hostScope: _host()}));
+    try {
+      Link(authFile.path).createSync(real.path);
+    } on FileSystemException catch (error) {
+      if (!Platform.isWindows || error.osError?.errorCode != 1314) rethrow;
+      return;
+    }
+    var calls = 0;
+    final result = await adapter(MockClient((_) async {
+      calls++;
+      return _json(_billing());
+    })).collect();
+    expect(result.ok, isFalse);
+    expect(result.error, contains('regular file'));
+    expect(calls, 0);
+  });
+
   group('shared capture coalescing', () {
     test(
         'reuses live billing capture within interval until window reset passes',

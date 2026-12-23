@@ -11,13 +11,12 @@ from types import SimpleNamespace
 
 from quotabot_mcp_common import (
     as_pretty_json,
+    require_loopback_mcp_url,
     require_mcp_bearer_token,
     require_routing_tools,
-    require_loopback_mcp_url,
     routing_summary,
     structured_content,
 )
-
 
 ROOT = Path(__file__).resolve().parent
 LOOPBACK_URL_CASES = json.loads(
@@ -35,8 +34,8 @@ class McpClientSnippetTest(unittest.TestCase):
         tsconfig = (ROOT / "tsconfig.json").read_text(encoding="utf-8")
 
         self.assertIn('"typecheck": "tsc --noEmit"', package_json)
-        self.assertIn('"@modelcontextprotocol/sdk": "1.32.1"', package_json)
-        self.assertIn('"typescript": "7.0.2"', package_json)
+        self.assertIn('"@modelcontextprotocol/sdk": "1.32.3"', package_json)
+        self.assertIn('"typescript": "7.1.2"', package_json)
         self.assertIn('"strict": true', tsconfig)
 
     def test_snippets_use_current_sdk_transports(self) -> None:
@@ -99,9 +98,11 @@ class McpClientSnippetTest(unittest.TestCase):
 class McpClientCommonTest(unittest.TestCase):
     def test_python_http_bearer_token_is_required_and_bounded(self) -> None:
         for invalid in (None, "", "short", " " * 40):
-            with self.subTest(value=invalid):
-                with self.assertRaisesRegex(ValueError, "at least 32"):
-                    require_mcp_bearer_token(invalid)
+            with (
+                self.subTest(value=invalid),
+                self.assertRaisesRegex(ValueError, "at least 32"),
+            ):
+                require_mcp_bearer_token(invalid)
 
         token = "a" * 32
         self.assertEqual(require_mcp_bearer_token(f"  {token}  "), token)

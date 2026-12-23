@@ -20,7 +20,6 @@ from render_config import (
     render_config,
 )
 
-
 PACK = Path(__file__).resolve().parent
 
 
@@ -240,9 +239,11 @@ class HarnessConfigurationTests(unittest.TestCase):
             {"quotabot": str(self.directory / "absent")},
         )
         for arguments in cases:
-            with self.subTest(arguments=arguments):
-                with self.assertRaises(ValueError):
-                    render_config("hermes", "stdio", **arguments)
+            with (
+                self.subTest(arguments=arguments),
+                self.assertRaises(ValueError),
+            ):
+                render_config("hermes", "stdio", **arguments)
         (self.collector / "pubspec.yaml").unlink()
         with self.assertRaisesRegex(ValueError, "Collector package"):
             render_config(
@@ -255,23 +256,27 @@ class HarnessConfigurationTests(unittest.TestCase):
         self.assertEqual(
             server_for("openclaw", config)["command"], str(self.dart.resolve())
         )
-        with patch("render_config.shutil.which", return_value=None):
-            with self.assertRaisesRegex(ValueError, "Dart was not found"):
-                render_config("openclaw", "stdio", collector=self.collector)
+        with (
+            patch("render_config.shutil.which", return_value=None),
+            self.assertRaisesRegex(ValueError, "Dart was not found"),
+        ):
+            render_config("openclaw", "stdio", collector=self.collector)
 
     def test_shell_wrappers_and_ambiguous_modes_are_rejected(self) -> None:
         for suffix in (".bat", ".cmd", ".ps1"):
             wrapper = self.directory / ("dart" + suffix)
             wrapper.write_text("must not execute", encoding="utf-8")
             for option in ("dart", "executable", "quotabot"):
-                with self.subTest(suffix=suffix, option=option):
-                    with self.assertRaisesRegex(ValueError, "shell wrapper"):
-                        render_config(
-                            "hermes",
-                            "stdio",
-                            collector=self.collector,
-                            **{option: str(wrapper)},
-                        )
+                with (
+                    self.subTest(suffix=suffix, option=option),
+                    self.assertRaisesRegex(ValueError, "shell wrapper"),
+                ):
+                    render_config(
+                        "hermes",
+                        "stdio",
+                        collector=self.collector,
+                        **{option: str(wrapper)},
+                    )
         for transport, options in (
             ("http", {"dart": str(self.dart)}),
             ("http", {"executable": str(self.dart)}),
@@ -280,9 +285,11 @@ class HarnessConfigurationTests(unittest.TestCase):
             ("stdio", {"dart": str(self.dart), "quotabot": str(self.dart)}),
             ("stdio", {"executable": str(self.dart), "quotabot": str(self.dart)}),
         ):
-            with self.subTest(transport=transport, options=options):
-                with self.assertRaises(ValueError):
-                    render_config("hermes", transport, **options)
+            with (
+                self.subTest(transport=transport, options=options),
+                self.assertRaises(ValueError),
+            ):
+                render_config("hermes", transport, **options)
 
     def test_unknown_harness_and_transport_fail_closed(self) -> None:
         for harness, transport in (
@@ -290,21 +297,27 @@ class HarnessConfigurationTests(unittest.TestCase):
             ("opencode-3", "http"),
             ("hermes", "sse"),
         ):
-            with self.subTest(harness=harness, transport=transport):
-                with self.assertRaises(ValueError):
-                    render_config(harness, transport)
+            with (
+                self.subTest(harness=harness, transport=transport),
+                self.assertRaises(ValueError),
+            ):
+                render_config(harness, transport)
 
     def test_file_paths_reject_control_characters(self) -> None:
-        with patch.object(Path, "is_file", return_value=True):
-            with self.assertRaisesRegex(ValueError, "control characters"):
-                existing_file(self.directory / "bad\npath", "Test file")
+        with (
+            patch.object(Path, "is_file", return_value=True),
+            self.assertRaisesRegex(ValueError, "control characters"),
+        ):
+            existing_file(self.directory / "bad\npath", "Test file")
 
     def test_file_paths_cannot_inject_harness_substitutions(self) -> None:
         for value in ("${QUOTABOT_MCP_TOKEN}", "{env:EXAMPLE}", "{file:EXAMPLE}"):
-            with self.subTest(value=value):
-                with patch.object(Path, "is_file", return_value=True):
-                    with self.assertRaisesRegex(ValueError, "substitution syntax"):
-                        existing_file(self.directory / value, "Test file")
+            with (
+                self.subTest(value=value),
+                patch.object(Path, "is_file", return_value=True),
+                self.assertRaisesRegex(ValueError, "substitution syntax"),
+            ):
+                existing_file(self.directory / value, "Test file")
 
     def test_non_ascii_executable_paths_remain_json_data(self) -> None:
         executable = self.directory / "caf\u00e9.exe"
@@ -348,9 +361,11 @@ class HarnessConfigurationTests(unittest.TestCase):
 
     def test_main_invalid_mode_returns_an_argument_error(self) -> None:
         error = io.StringIO()
-        with contextlib.redirect_stderr(error):
-            with self.assertRaises(SystemExit) as caught:
-                main(["hermes", "--transport", "http", "--dart", str(self.dart)])
+        with (
+            contextlib.redirect_stderr(error),
+            self.assertRaises(SystemExit) as caught,
+        ):
+            main(["hermes", "--transport", "http", "--dart", str(self.dart)])
         self.assertEqual(caught.exception.code, 2)
         self.assertIn("HTTP configuration does not launch", error.getvalue())
 

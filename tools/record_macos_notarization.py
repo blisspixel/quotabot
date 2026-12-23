@@ -12,26 +12,25 @@ import stat
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools.native_code_inventory import (  # noqa: E402
+from tools.native_code_inventory import (
     NativeInventoryError,
     inventory_native_code,
     load_inventory_manifest,
 )
-from tools.sign_macos_candidate import (  # noqa: E402
+from tools.sign_macos_candidate import (
     MacOSSigningError,
     load_macos_signing_receipt,
 )
-from tools.validate_macos_signing_delta import (  # noqa: E402
+from tools.validate_macos_signing_delta import (
     MacOSSigningDeltaError,
     validated_macos_inventory,
 )
-
 
 SCHEMA = "quotabot.macos-notarization.v1"
 ERROR_SCHEMA = "quotabot.macos-notarization-error.v1"

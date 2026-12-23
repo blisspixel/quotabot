@@ -17,7 +17,6 @@ from tools import (
 )
 from tools.sign_macos_candidate import MacOSSigningError
 
-
 IDENTITY = "Developer ID Application: Example Publisher (ABCDEFGHIJ)"
 TEAM_ID = "ABCDEFGHIJ"
 CDHASH = "a" * 40

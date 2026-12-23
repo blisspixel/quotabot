@@ -14,7 +14,6 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-
 SCHEMA = "quotabot.signing-inventory.v1"
 MAX_CANDIDATE_ENTRIES = 20_000
 MAX_CANDIDATE_FILES = 20_000
@@ -253,9 +252,9 @@ def _same_identity(expected: os.stat_result, observed: os.stat_result) -> bool:
         return False
     if expected.st_dev and observed.st_dev and expected.st_dev != observed.st_dev:
         return False
-    if expected.st_ino and observed.st_ino and expected.st_ino != observed.st_ino:
-        return False
-    return True
+    return not (
+        expected.st_ino and observed.st_ino and expected.st_ino != observed.st_ino
+    )
 
 
 def _hash_and_capture(

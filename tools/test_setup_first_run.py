@@ -8,7 +8,6 @@ from pathlib import Path
 
 from tools.setup_first_run import render_first_run
 
-
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "setup_first_run.py"
 POWERSHELL_SCRIPT = ROOT / "tools" / "setup_first_run.ps1"

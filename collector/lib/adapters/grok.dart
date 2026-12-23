@@ -396,7 +396,16 @@ class GrokAdapter {
 
   static _HostRead _readHost(File authFile) {
     try {
-      if (!authFile.existsSync()) return const _HostRead();
+      final entityType =
+          FileSystemEntity.typeSync(authFile.path, followLinks: false);
+      if (entityType == FileSystemEntityType.notFound) {
+        return const _HostRead();
+      }
+      if (entityType != FileSystemEntityType.file) {
+        return const _HostRead(
+          error: 'Grok auth metadata must be a regular file',
+        );
+      }
       final handle = authFile.openSync();
       late final List<int> bytes;
       try {

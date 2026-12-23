@@ -10,9 +10,7 @@ import unittest
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
-
 from prepare_mcp import PATH_FIELDS, ROOT, prepare_mcp
-
 
 EXECUTABLE = os.environ.get("QUOTABOT_PLUGIN_TEST_EXECUTABLE")
 REPLY_LIMIT = 262144
@@ -22,6 +20,7 @@ LEGACY_PROTOCOL_VERSIONS = (
     "2025-06-18",
     "2025-11-25",
 )
+MODERN_PROTOCOL_VERSION = "2026-07-28"
 
 
 @unittest.skipUnless(
@@ -43,8 +42,18 @@ class PreparedPluginBundleTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(protocol_version=protocol_version):
                 await self._assert_prepared_bundle(protocol_version)
 
+    async def test_prepared_package_discovers_modern_2026_07_28_and_exits_on_eof(
+        self,
+    ) -> None:
+        await self._assert_prepared_bundle(MODERN_PROTOCOL_VERSION, modern=True)
+
     async def _assert_prepared_bundle(
-        self, protocol_version: str, *, overflow: bool = False, terminated: bool = False
+        self,
+        protocol_version: str,
+        *,
+        overflow: bool = False,
+        terminated: bool = False,
+        modern: bool = False,
     ) -> None:
         assert EXECUTABLE is not None
         executable = Path(EXECUTABLE).resolve()
@@ -124,28 +133,64 @@ class PreparedPluginBundleTests(unittest.IsolatedAsyncioTestCase):
                 return payload["result"]
 
             try:
+                if modern:
+                    meta = {
+                        "io.modelcontextprotocol/protocolVersion": protocol_version,
+                        "io.modelcontextprotocol/clientInfo": {
+                            "name": "quotabot-plugin-smoke",
+                            "version": "1.0.0",
+                        },
+                        "io.modelcontextprotocol/clientCapabilities": {},
+                    }
+                    await send(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 1,
+                            "method": "server/discover",
+                            "params": {"_meta": meta},
+                        }
+                    )
+                    discovered = await response(1)
+                    self.assertIn(protocol_version, discovered["supportedVersions"])
+                    self.assertEqual(
+                        discovered["_meta"]["io.modelcontextprotocol/serverInfo"][
+                            "name"
+                        ],
+                        "quotabot",
+                    )
+                    self.assertIn("tools", discovered["capabilities"])
+                    list_params: dict[str, object] = {"_meta": meta}
+                else:
+                    await send(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 1,
+                            "method": "initialize",
+                            "params": {
+                                "protocolVersion": protocol_version,
+                                "capabilities": {},
+                                "clientInfo": {
+                                    "name": "quotabot-plugin-smoke",
+                                    "version": "1.0.0",
+                                },
+                            },
+                        }
+                    )
+                    initialized = await response(1)
+                    self.assertEqual(initialized["protocolVersion"], protocol_version)
+                    self.assertEqual(initialized["serverInfo"]["name"], "quotabot")
+                    self.assertIn("tools", initialized["capabilities"])
+                    await send(
+                        {"jsonrpc": "2.0", "method": "notifications/initialized"}
+                    )
+                    list_params = {}
                 await send(
                     {
                         "jsonrpc": "2.0",
-                        "id": 1,
-                        "method": "initialize",
-                        "params": {
-                            "protocolVersion": protocol_version,
-                            "capabilities": {},
-                            "clientInfo": {
-                                "name": "quotabot-plugin-smoke",
-                                "version": "1.0.0",
-                            },
-                        },
+                        "id": 2,
+                        "method": "tools/list",
+                        "params": list_params,
                     }
-                )
-                initialized = await response(1)
-                self.assertEqual(initialized["protocolVersion"], protocol_version)
-                self.assertEqual(initialized["serverInfo"]["name"], "quotabot")
-                self.assertIn("tools", initialized["capabilities"])
-                await send({"jsonrpc": "2.0", "method": "notifications/initialized"})
-                await send(
-                    {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
                 )
                 names = {tool["name"] for tool in (await response(2))["tools"]}
                 self.assertTrue(
@@ -159,7 +204,7 @@ class PreparedPluginBundleTests(unittest.IsolatedAsyncioTestCase):
                     }.issubset(names)
                 )
                 if overflow:
-                    process.stdin.write("é".encode("utf-8") * (REPLY_LIMIT // 2 + 1))
+                    process.stdin.write("é".encode() * (REPLY_LIMIT // 2 + 1))
                     if terminated:
                         process.stdin.write(b"\n")
                     try:
@@ -181,7 +226,7 @@ class PreparedPluginBundleTests(unittest.IsolatedAsyncioTestCase):
                 stderr = await asyncio.wait_for(error_output, timeout=5)
                 self.assertLessEqual(len(stderr), 32768)
                 if overflow:
-                    self.assertNotIn("é".encode("utf-8"), stderr)
+                    self.assertNotIn("é".encode(), stderr)
                     self.assertIn(
                         stderr.strip(),
                         (b"", b"quotabot MCP: metadata or transport error"),

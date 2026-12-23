@@ -12,6 +12,7 @@ import argparse
 import importlib.util
 import json
 import os
+import stat
 import subprocess
 import sys
 import time
@@ -388,10 +389,24 @@ def _parse_output(
 
 def _alias_key(state_dir: Path) -> bytes:
     path = state_dir / ALIAS_NAME
-    if path.is_symlink():
-        raise OSError("alias key must not be a symlink")
-    if path.exists():
-        data = path.read_bytes()
+    try:
+        link_stat = os.lstat(path)
+    except FileNotFoundError:
+        link_stat = None
+    if link_stat is not None:
+        if not stat.S_ISREG(link_stat.st_mode):
+            raise OSError("alias key must be a regular file")
+        if link_stat.st_size != 32:
+            raise OSError("alias key has an unexpected length")
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        fd = os.open(path, flags)
+        try:
+            opened_stat = os.fstat(fd)
+            if not stat.S_ISREG(opened_stat.st_mode):
+                raise OSError("alias key must be a regular file")
+            data = os.read(fd, 33)
+        finally:
+            os.close(fd)
         if len(data) != 32:
             raise OSError("alias key has an unexpected length")
         return data
@@ -457,13 +472,16 @@ def _dump(record: Mapping[str, object]) -> str:
 
 
 def _acquire_lock(path: Path, *, stale_after: float) -> int | None:
-    if path.is_symlink():
+    try:
+        link_stat = path.lstat()
+    except FileNotFoundError:
+        link_stat = None
+    except OSError:
         return None
-    if path.exists():
-        try:
-            age = time.time() - path.stat().st_mtime
-        except OSError:
+    if link_stat is not None:
+        if stat.S_ISLNK(link_stat.st_mode):
             return None
+        age = time.time() - link_stat.st_mtime
         if age <= stale_after:
             return None
         try:
@@ -477,14 +495,35 @@ def _acquire_lock(path: Path, *, stale_after: float) -> int | None:
 
 
 def _release_lock(descriptor: int, path: Path) -> None:
+    owner_identity: tuple[int, int] | None = None
+    try:
+        owner_stat = os.fstat(descriptor)
+        owner_identity = (owner_stat.st_dev, owner_stat.st_ino)
+    except OSError:
+        owner_identity = None
     try:
         os.close(descriptor)
     except OSError:
         pass
     for _ in range(10):
         try:
-            if path.name == LOCK_NAME and path.is_file() and not path.is_symlink():
-                path.unlink()
+            if path.name != LOCK_NAME:
+                return
+            current = path.lstat()
+            if not stat.S_ISREG(current.st_mode):
+                return
+            if (
+                owner_identity is not None
+                and (
+                    current.st_dev,
+                    current.st_ino,
+                )
+                != owner_identity
+            ):
+                return
+            path.unlink()
+            return
+        except FileNotFoundError:
             return
         except OSError:
             time.sleep(0.02)
@@ -513,9 +552,7 @@ def _owned_plugin(path: Path) -> bool:
 
 def _remove_tree(path: Path) -> None:
     for child in sorted(path.rglob("*"), reverse=True):
-        if child.is_symlink():
-            child.unlink()
-        elif child.is_file():
+        if child.is_symlink() or child.is_file():
             child.unlink()
         elif child.is_dir():
             child.rmdir()

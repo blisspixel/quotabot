@@ -4,11 +4,9 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import signal
 import stat
@@ -16,8 +14,9 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
-
 
 SCHEMA = "quotabot.desktop-readiness.v1"
 REPORT_SCHEMA = "quotabot.desktop-readiness-report.v3"
@@ -264,7 +263,7 @@ def build_readiness_report(
 ) -> dict[str, Any]:
     return {
         "schema": REPORT_SCHEMA,
-        "generated_at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+        "generated_at": datetime.now(UTC).isoformat(timespec="milliseconds"),
         "status": "passed",
         "stage": "complete",
         "failure_reason": None,
@@ -300,7 +299,7 @@ def build_readiness_failure_report(
     identity = bundle_identity or {}
     return {
         "schema": REPORT_SCHEMA,
-        "generated_at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+        "generated_at": datetime.now(UTC).isoformat(timespec="milliseconds"),
         "status": "failed",
         "stage": stage,
         "failure_reason": f"{stage}_failed",
@@ -350,7 +349,9 @@ def write_report(path: Path, payload: dict[str, Any]) -> None:
 
 def validate_payload(payload: Any, expected_platform: str) -> bool:
     if not isinstance(payload, dict):
-        raise RuntimeError("Desktop readiness payload must be a JSON object")
+        raise RuntimeError(  # noqa: TRY004 - preserves RuntimeError validation
+            "Desktop readiness payload must be a JSON object"
+        )
     if set(payload) != {"schema", "window_ready", "tray_ready", "platform"}:
         raise RuntimeError("Desktop readiness payload fields are invalid")
     if payload["schema"] != SCHEMA or payload["platform"] != expected_platform:
@@ -739,7 +740,7 @@ def main() -> int:
         if args.report is not None and report_destination_safe:
             try:
                 write_report(args.report, failed_report)
-            except Exception:
+            except (OSError, ValueError):
                 print(
                     "Desktop readiness failed and its evidence report "
                     "could not be written.",

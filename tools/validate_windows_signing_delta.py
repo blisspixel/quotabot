@@ -19,8 +19,8 @@ from pathlib import Path, PurePosixPath
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools.create_windows_signing_catalog import MAX_CATALOG_BYTES  # noqa: E402
-from tools.native_code_inventory import (  # noqa: E402
+from tools.create_windows_signing_catalog import MAX_CATALOG_BYTES
+from tools.native_code_inventory import (
     MAX_CANDIDATE_BYTES,
     MAX_CANDIDATE_ENTRIES,
     MAX_CANDIDATE_FILES,
@@ -31,7 +31,6 @@ from tools.native_code_inventory import (  # noqa: E402
     inventory_native_code,
     load_inventory_manifest,
 )
-
 
 SCHEMA = "quotabot.windows-signing-delta.v1"
 ERROR_SCHEMA = "quotabot.windows-signing-delta-error.v1"

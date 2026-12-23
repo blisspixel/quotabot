@@ -11,19 +11,19 @@
     "test": "python -m unittest test_mcp_client_snippets.py"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.1"
+    "@modelcontextprotocol/sdk": "1.32.3"
   },
   "overrides": {
-    "@hono/node-server": "2.1.8",
+    "@hono/node-server": "2.1.13",
     "body-parser": "2.4.0",
-    "fast-uri": "3.1.9",
-    "hono": "4.13.18",
-    "ip-address": "10.7.5",
+    "fast-uri": "4.2.4",
+    "hono": "5.0.5",
+    "ip-address": "10.7.8",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/node": "26.1.1",
-    "tsx": "4.23.1",
-    "typescript": "7.0.2"
+    "@types/node": "26.6.12",
+    "tsx": "4.23.16",
+    "typescript": "7.1.2"
   }
 }

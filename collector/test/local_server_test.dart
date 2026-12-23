@@ -2505,4 +2505,35 @@ void main() {
       if (temp.existsSync()) temp.deleteSync(recursive: true);
     }
   });
+
+  test('rejects duplicate Host headers with 403 before reading snapshot',
+      () async {
+    var snapshots = 0;
+    final server = await startLocalQuotabotServer(
+      port: 0,
+      snapshotProvider: () async {
+        snapshots++;
+        return [_q('claude', 10)];
+      },
+      now: () => _now,
+    );
+    try {
+      final socket = await Socket.connect('127.0.0.1', server.port);
+      addTearDown(socket.destroy);
+      socket.write(
+        'GET / HTTP/1.1\r\n'
+        'Host: 127.0.0.1:${server.port}\r\n'
+        'Host: evil.example\r\n'
+        'Connection: close\r\n\r\n',
+      );
+      await socket.flush();
+      final response =
+          await utf8.decodeStream(socket).timeout(const Duration(seconds: 2));
+      expect(response, contains('403'));
+      expect(response, contains('forbidden host'));
+      expect(snapshots, 0);
+    } finally {
+      await server.close(force: true);
+    }
+  });
 }
