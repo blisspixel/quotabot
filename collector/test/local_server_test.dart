@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:quotabot_collector/bounded_snapshot.dart';
+import 'package:quotabot_collector/collector.dart'
+    show CollectionSnapshotProgress, IncrementalQuotaCollection;
 import 'package:quotabot_collector/identifiers.dart';
 import 'package:quotabot_collector/leases.dart';
 import 'package:quotabot_collector/litellm_metrics.dart';
@@ -2357,6 +2360,80 @@ void main() {
       expect(json.toString(), isNot(contains('secret detail')));
       expect(logs, contains('local server GET / failed: StateError'));
       expect(logs.join('\n'), isNot(contains('secret detail')));
+    } finally {
+      await server.close(force: true);
+    }
+  });
+
+  test('local GET endpoints honor deadline_ms and reject invalid values',
+      () async {
+    final hung = Completer<List<ProviderQuota>>();
+    var loads = 0;
+    final staleCodex = ProviderQuota(
+      provider: 'codex',
+      displayName: 'Codex',
+      account: 'a',
+      asOf: _now - 600,
+      windows: [
+        QuotaWindow(label: '5h', usedPercent: 10, resetsAt: _now + 3600)
+      ],
+    );
+    final freshClaude = _q('claude', 15);
+    final server = await startLocalQuotabotServer(
+      port: 0,
+      snapshotProvider: () => hung.future,
+      incrementalSnapshotProvider: () {
+        loads++;
+        return IncrementalQuotaCollection(
+          future: hung.future,
+          currentProgress: () => CollectionSnapshotProgress(
+            partialProviders: [freshClaude],
+            refreshingProviders: const ['codex'],
+          ),
+        );
+      },
+      cachedSnapshotProvider: () async => CachedQuotaSnapshot(
+        providers: [staleCodex],
+        asOf: _now - 600,
+        source: 'disk',
+      ),
+      now: () => _now,
+    );
+    try {
+      final invalid = await _getJson(
+        Uri.parse('http://127.0.0.1:${server.port}/suggest?deadline_ms=50'),
+        expectedStatus: 400,
+      );
+      expect(invalid['error'], contains('100 and 30000'));
+      expect(loads, 0);
+
+      final sw = Stopwatch()..start();
+      final suggest = await _getJson(
+        Uri.parse('http://127.0.0.1:${server.port}/suggest?deadline_ms=100'),
+      );
+      sw.stop();
+      expect(sw.elapsedMilliseconds, lessThan(1500));
+      expect(suggest['answered_from'], 'partial');
+      expect(suggest['refreshing_providers'], ['codex']);
+      expect(suggest['snapshot_stale'], isTrue);
+      expect((suggest['recommended'] as Map)['provider'], 'claude');
+
+      final snap = await _getJson(
+        Uri.parse('http://127.0.0.1:${server.port}/?deadline_ms=100'),
+      );
+      expect(snap['answered_from'], 'partial');
+      expect(snap['refreshing_providers'], ['codex']);
+
+      final provider = await _getJson(
+        Uri.parse(
+          'http://127.0.0.1:${server.port}/providers/codex?deadline_ms=100',
+        ),
+      );
+      expect(provider['answered_from'], 'partial');
+      expect(provider['stale'], isTrue);
+      expect(loads, 1);
+
+      hung.complete([freshClaude, _q('codex', 25)]);
     } finally {
       await server.close(force: true);
     }

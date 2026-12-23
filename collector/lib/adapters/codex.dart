@@ -502,6 +502,7 @@ class CodexAdapter {
     if (usage == null) return null;
     final rawPlan = body['plan_type']?.toString().trim();
     final plan = rawPlan == null || rawPlan.isEmpty ? null : rawPlan;
+    final rawCredits = codexResetCredits(body);
     return ProviderQuota(
       provider: id,
       displayName: name,
@@ -511,7 +512,8 @@ class CodexAdapter {
       windows: usage.windows,
       modelQuotas: usage.modelQuotas,
       requestAdmission: usage.requestAdmission,
-      resetCreditsAvailable: codexResetCredits(body) ?? 0,
+      resetCreditsAvailable: rawCredits ?? 0,
+      resetCreditsReported: rawCredits != null,
     );
   }
 

@@ -585,6 +585,7 @@ QuotabotStreamableHttpServer buildQuotabotStreamableHttpServer({
   bool compactDiscovery = false,
   required QuotabotMcpHttpConfig config,
   required SnapshotProvider snapshot,
+  BoundedSnapshotProvider? boundedSnapshot,
   required BurnProvider burnByProvider,
   CachedSnapshotProvider cachedSnapshot = emptyCachedSnapshot,
   RouteLeaseStore leaseStore = const NoopRouteLeaseStore(),
@@ -652,6 +653,7 @@ QuotabotStreamableHttpServer buildQuotabotStreamableHttpServer({
     serverFactory: (_) => buildQuotabotMcpServer(
       compactDiscovery: compactDiscovery,
       snapshot: snapshot,
+      boundedSnapshot: boundedSnapshot,
       burnByProvider: burnByProvider,
       cachedSnapshot: cachedSnapshot,
       leaseStore: leaseStore,

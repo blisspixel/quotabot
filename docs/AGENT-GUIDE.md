@@ -84,7 +84,16 @@ Tools:
   models.
 - `decide_now` - the same routing decision from the latest cached snapshot, with
   explicit `as_of`, age, and staleness so per-request routers do not force live
-  collection. Accepts the same `local_first` and `quota_stretch` policies.
+  collection. Accepts the same `local_first` and `quota_stretch` policies. Callers
+  that only use `decide_now` but still want background refreshes can instead pass
+  `deadline_ms` (100 through 30000, e.g. `1500` or `2000` below 30 second client
+  timeouts) to `suggest_provider` and the other advisory live tools
+  (`list_quotas`, `provider_with_most_headroom`, `list_models`, `suggest_model`,
+  `check_provider_availability`). Bounded reads return `answered_from`
+  (`"live"`, `"partial"`, or `"cache"`), `refreshing_providers`, and the same
+  `snapshot_as_of` / `snapshot_stale` fields as `decide_now` while the refresh
+  finishes into the single-flight cache. `reserve_provider` remains strictly
+  full live.
 - `reserve_provider` - create a short local quota lease for a cloud provider
   before dispatching parallel work, reducing later effective headroom. Auto
   target selection honors profile `preference_order` when `profile` is set.
@@ -167,11 +176,13 @@ Resources and filters:
   binding window goes red (add `--waste-threshold=N` for projected waste and
   `--webhook URL` for loopback POSTs, or `--allow-external`).
 - `GET http://127.0.0.1:8721/suggest` and `GET /` (run
-  `dart run bin/local_server.dart` from `collector/`). Supports `?exclude=codex,grok`, and on
-  `/suggest` supports `?local_first=true`, `?quota_stretch=true`, and
-  `&quota_stretch_threshold_percent=N`. Authenticated `POST /leases/reserve` and
-  `POST /leases/release` use an owner-only mutation token, 32 KiB body cap, and
-  15-second read deadline.
+  `dart run bin/local_server.dart` from `collector/`). Supports `?exclude=codex,grok`
+  and optional `?deadline_ms=1500` (100..30000) across `/`, `/suggest`, and
+  `/providers/<id>`, and on `/suggest` supports `?local_first=true`,
+  `?quota_stretch=true`, and `&quota_stretch_threshold_percent=N`. Authenticated
+  `POST /leases/reserve` and `POST /leases/release` use an owner-only mutation
+  token, 32 KiB body cap, and 15-second read deadline (`POST /leases/reserve`
+  always stays full live).
 
 ## The routing contract
 

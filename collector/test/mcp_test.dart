@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:mcp_dart/mcp_dart.dart';
+import 'package:quotabot_collector/bounded_snapshot.dart';
+import 'package:quotabot_collector/expiring_single_flight.dart';
 import 'package:quotabot_collector/identifiers.dart';
 import 'package:quotabot_collector/leases.dart';
 import 'package:quotabot_collector/mcp.dart';
@@ -3113,6 +3115,182 @@ void main() {
       ) as Map<String, dynamic>;
       expect(alertJson['schema'], 'quotabot.alerts.v1');
       expect(alertJson['alerts'], isEmpty);
+    });
+
+    test(
+        'deadline_ms returns bounded partial/cached advice while hung refresh finishes and preserves decide_now parity',
+        () async {
+      var now = _now;
+      var loads = 0;
+      final hung = Completer<List<ProviderQuota>>();
+      final cachedProviders = [
+        ProviderQuota(
+          provider: 'claude',
+          displayName: 'Claude',
+          account: 'a',
+          asOf: _now - 60,
+          windows: [
+            QuotaWindow(
+                label: 'weekly', usedPercent: 25, resetsAt: _now + 3600),
+          ],
+        ),
+        ProviderQuota(
+          provider: 'codex',
+          displayName: 'Codex',
+          account: 'a',
+          asOf: _now - 400, // older than 300s max_age
+          windows: [
+            QuotaWindow(label: '5h', usedPercent: 5, resetsAt: _now + 3600),
+          ],
+        ),
+      ];
+      final cachedSnapshot = CachedQuotaSnapshot(
+        providers: cachedProviders,
+        asOf: _now - 60,
+        source: 'disk',
+      );
+      final fastLiveClaude = ProviderQuota(
+        provider: 'claude',
+        displayName: 'Claude',
+        account: 'a',
+        asOf: _now,
+        windows: [
+          QuotaWindow(label: 'weekly', usedPercent: 20, resetsAt: _now + 3600),
+        ],
+      );
+
+      final singleFlight = ExpiringSingleFlight<List<ProviderQuota>>(
+        load: () => hung.future,
+        loadIncremental: () {
+          loads++;
+          return ExpiringIncrementalLoad<List<ProviderQuota>>(
+            future: hung.future,
+            progress: () => BoundedSnapshotProgress<List<ProviderQuota>>(
+              partial: const [],
+              refreshing: const ['claude', 'codex'],
+            ),
+          );
+        },
+        now: () => now,
+      );
+      final server = buildQuotabotMcpServer(
+        snapshot: () => singleFlight.read(),
+        boundedSnapshot: (deadline, {maxAgeSeconds = 300}) =>
+            resolveBoundedQuotaSnapshot(
+          singleFlight: singleFlight,
+          cachedSnapshot: () async => cachedSnapshot,
+          now: () => now,
+          deadline: deadline,
+          maxAgeSeconds: maxAgeSeconds,
+        ),
+        cachedSnapshot: () async => cachedSnapshot,
+        burnByProvider: (_, __) => const {},
+        enableSubscriptionTimers: false,
+        now: () => now,
+      );
+      final a = _PairedTransport();
+      final b = _PairedTransport();
+      a.peer = b;
+      b.peer = a;
+      final testClient = McpClient(
+        const Implementation(name: 'deadline-test', version: '1.0'),
+      );
+      await server.connect(b);
+      await testClient.connect(a);
+      addTearDown(() async {
+        await testClient.close();
+        await server.close();
+      });
+
+      final tools = (await testClient.listTools()).tools;
+      final byName = {for (final tool in tools) tool.name: tool};
+      for (final name in [
+        'list_quotas',
+        'provider_with_most_headroom',
+        'suggest_provider',
+        'list_models',
+        'suggest_model',
+        'check_provider_availability',
+      ]) {
+        final inProps = byName[name]!.inputSchema.toJson()['properties'] as Map;
+        final outProps =
+            byName[name]!.outputSchema!.toJson()['properties'] as Map;
+        expect(inProps, contains('deadline_ms'), reason: name);
+        expect(
+          outProps.keys,
+          containsAll([
+            'answered_from',
+            'refreshing_providers',
+            'snapshot_as_of',
+            'snapshot_age_seconds',
+            'snapshot_stale',
+            'snapshot_stale_scope',
+          ]),
+          reason: name,
+        );
+      }
+      for (final name in [
+        'decide_now',
+        'reserve_provider',
+        'release_provider'
+      ]) {
+        final inProps = byName[name]!.inputSchema.toJson()['properties'] as Map;
+        expect(inProps, isNot(contains('deadline_ms')), reason: name);
+      }
+
+      // Out-of-range deadline fails before invoking collection.
+      final invalid = await testClient.callTool(
+        const CallToolRequest(
+          name: 'suggest_provider',
+          arguments: {'deadline_ms': 50},
+        ),
+      );
+      expect(invalid.structuredContent?['error'], contains('100 and 30000'));
+      expect(loads, 0);
+
+      // When 0 adapters settled before deadline, answer matches decide_now.
+      final sw = Stopwatch()..start();
+      final bounded = await testClient.callTool(
+        const CallToolRequest(
+          name: 'suggest_provider',
+          arguments: {'deadline_ms': 120},
+        ),
+      );
+      sw.stop();
+      final decNow = await testClient.callTool(
+        const CallToolRequest(name: 'decide_now'),
+      );
+      expect(sw.elapsedMilliseconds, lessThan(1500));
+      expect(bounded.structuredContent?['answered_from'], 'cache');
+      expect(
+        bounded.structuredContent?['refreshing_providers'],
+        ['claude', 'codex'],
+      );
+      expect(bounded.structuredContent?['snapshot_stale'], isTrue);
+      expect(
+        (bounded.structuredContent?['recommended'] as Map?)?['provider'],
+        (decNow.structuredContent?['recommended'] as Map?)?['provider'],
+      );
+      expect(
+        bounded.structuredContent?['snapshot_stale'],
+        decNow.structuredContent?['snapshot_stale'],
+      );
+      expect(loads, 1);
+
+      // Complete hung request and verify subsequent burst reads share 1 load.
+      hung.complete([fastLiveClaude]);
+      await singleFlight.settle();
+      for (var i = 0; i < 10; i++) {
+        final r = await testClient.callTool(
+          const CallToolRequest(
+            name: 'check_provider_availability',
+            arguments: {'provider': 'claude', 'deadline_ms': 120},
+          ),
+        );
+        expect(r.structuredContent?['answered_from'], 'cache');
+        expect(r.structuredContent?['available'], isTrue);
+      }
+      expect(loads, 1);
     });
   });
 }

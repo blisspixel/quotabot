@@ -4131,4 +4131,241 @@ void main() {
       expect(fallbacks.single.driftReason, contains('usage fell'));
     });
   });
+
+  group('Codex early reset pending confirmation', () {
+    ProviderQuota codex({
+      required int asOf,
+      required double used5h,
+      required int reset5h,
+      required double usedWeekly,
+      required int resetWeekly,
+      int resetCreditsAvailable = 0,
+      bool resetCreditsReported = false,
+    }) =>
+        ProviderQuota(
+          provider: codexProviderId,
+          displayName: 'Codex',
+          account: 'acct',
+          plan: 'pro',
+          asOf: asOf,
+          windows: [
+            QuotaWindow(label: '5h', usedPercent: used5h, resetsAt: reset5h),
+            QuotaWindow(
+              label: 'weekly',
+              usedPercent: usedWeekly,
+              resetsAt: resetWeekly,
+            ),
+          ],
+          resetCreditsAvailable: resetCreditsAvailable,
+          resetCreditsReported: resetCreditsReported,
+        );
+
+    test('openusage #903 flap stays routable and clears on next true read', () {
+      final baseTime = nowEpoch() - 3000;
+      final baseline = codex(
+        asOf: baseTime,
+        used5h: 60,
+        reset5h: baseTime + 15000,
+        usedWeekly: 46,
+        resetWeekly: baseTime + 502240,
+      );
+      saveSnapshot(baseline, observedAtMicros: baseTime * 1000000 + 100);
+
+      final flapped = codex(
+        asOf: baseTime + 60,
+        used5h: 2,
+        reset5h: baseTime + 19060,
+        usedWeekly: 0,
+        resetWeekly: baseTime + 596955,
+      );
+      final held = admitAndCacheQuotaEvidence(
+        flapped,
+        observedAt: baseTime + 60,
+        observedAtMicros: (baseTime + 60) * 1000000 + 200,
+      );
+      expect(held.stale, isFalse);
+      expect(held.driftReason, isNull);
+      expect(
+        held.pendingConfirmationReason,
+        contains('early reset pending confirmation'),
+      );
+      expect(held.pendingConfirmationObservedAt, baseTime + 60);
+      expect(
+        held.windows.firstWhere((w) => w.label == 'weekly').usedPercent,
+        46,
+      );
+
+      final cached = loadCachedSnapshots(now: baseTime + 70)
+          .singleWhere((q) => q.provider == codexProviderId);
+      expect(cached.stale, isFalse);
+      expect(cached.driftReason, isNull);
+      expect(cached.pendingConfirmationReason, held.pendingConfirmationReason);
+
+      final trueRead = codex(
+        asOf: baseTime + 120,
+        used5h: 60,
+        reset5h: baseTime + 15000,
+        usedWeekly: 46,
+        resetWeekly: baseTime + 502240,
+      );
+      final restored = admitAndCacheQuotaEvidence(
+        trueRead,
+        observedAt: baseTime + 120,
+        observedAtMicros: (baseTime + 120) * 1000000 + 300,
+      );
+      expect(restored.stale, isFalse);
+      expect(restored.driftReason, isNull);
+      expect(restored.pendingConfirmationReason, isNull);
+      expect(restored.asOf, baseTime + 120);
+      final pendingFiles = cacheDir()
+          .listSync()
+          .where((e) => e.uri.pathSegments.last.startsWith('pending_reset_'))
+          .toList();
+      expect(pendingFiles, isEmpty);
+    });
+
+    test('agrees after 30s spacing to promote confirmed early reset', () {
+      final baseTime = nowEpoch() - 3000;
+      final baseline = codex(
+        asOf: baseTime,
+        used5h: 92,
+        reset5h: baseTime + 15000,
+        usedWeekly: 46,
+        resetWeekly: baseTime + 502240,
+      );
+      saveSnapshot(baseline, observedAtMicros: baseTime * 1000000 + 100);
+
+      final early1 = codex(
+        asOf: baseTime + 60,
+        used5h: 2,
+        reset5h: baseTime + 25000,
+        usedWeekly: 1,
+        resetWeekly: baseTime + 600000,
+      );
+      final held1 = admitAndCacheQuotaEvidence(
+        early1,
+        observedAt: baseTime + 60,
+        observedAtMicros: (baseTime + 60) * 1000000 + 200,
+      );
+      expect(held1.pendingConfirmationObservedAt, baseTime + 60);
+
+      // Too close (< 30s spacing): keeps holding without advancing the start time.
+      final earlyTooSoon = codex(
+        asOf: baseTime + 75,
+        used5h: 2,
+        reset5h: baseTime + 25010,
+        usedWeekly: 1,
+        resetWeekly: baseTime + 600010,
+      );
+      final held2 = admitAndCacheQuotaEvidence(
+        earlyTooSoon,
+        observedAt: baseTime + 75,
+        observedAtMicros: (baseTime + 75) * 1000000 + 300,
+      );
+      expect(held2.pendingConfirmationReason, isNotNull);
+      expect(held2.pendingConfirmationObservedAt, baseTime + 60);
+      expect(loadSnapshot(codexProviderId)!.asOf, baseTime);
+
+      // Confirming read >= 30s after first observation promotes candidate.
+      final confirming = codex(
+        asOf: baseTime + 95,
+        used5h: 5,
+        reset5h: baseTime + 25020,
+        usedWeekly: 2,
+        resetWeekly: baseTime + 600020,
+      );
+      final promoted = admitAndCacheQuotaEvidence(
+        confirming,
+        observedAt: baseTime + 95,
+        observedAtMicros: (baseTime + 95) * 1000000 + 400,
+      );
+      expect(promoted.pendingConfirmationReason, isNull);
+      expect(promoted.driftReason, isNull);
+      expect(promoted.asOf, baseTime + 95);
+      expect(
+          promoted.windows.firstWhere((w) => w.label == '5h').usedPercent, 5);
+      expect(loadSnapshot(codexProviderId)!.asOf, baseTime + 95);
+    });
+
+    test(
+        'reset-credit drop across persisted cache admits early reset immediately',
+        () {
+      final baseTime = nowEpoch() - 3000;
+      final baseline = codex(
+        asOf: baseTime,
+        used5h: 95,
+        reset5h: baseTime + 15000,
+        usedWeekly: 46,
+        resetWeekly: baseTime + 502240,
+        resetCreditsAvailable: 1,
+        resetCreditsReported: true,
+      );
+      saveSnapshot(baseline, observedAtMicros: baseTime * 1000000 + 100);
+      // Cached snapshot still strips public reset_credits_available.
+      expect(loadSnapshot(codexProviderId)!.resetCreditsAvailable, 0);
+
+      final redeemed = codex(
+        asOf: baseTime + 60,
+        used5h: 0,
+        reset5h: baseTime + 18060,
+        usedWeekly: 46,
+        resetWeekly: baseTime + 502240,
+        resetCreditsAvailable: 0,
+        resetCreditsReported: true,
+      );
+      final admitted = admitAndCacheQuotaEvidence(
+        redeemed,
+        observedAt: baseTime + 60,
+        observedAtMicros: (baseTime + 60) * 1000000 + 200,
+      );
+      expect(admitted.pendingConfirmationReason, isNull);
+      expect(admitted.driftReason, isNull);
+      expect(admitted.asOf, baseTime + 60);
+      expect(loadSnapshot(codexProviderId)!.asOf, baseTime + 60);
+    });
+
+    test('pending confirmation expires after 30 minutes', () {
+      final baseTime = nowEpoch() - 3000;
+      final baseline = codex(
+        asOf: baseTime,
+        used5h: 80,
+        reset5h: baseTime + 15000,
+        usedWeekly: 40,
+        resetWeekly: baseTime + 502240,
+      );
+      saveSnapshot(baseline, observedAtMicros: baseTime * 1000000 + 100);
+
+      final early1 = codex(
+        asOf: baseTime + 60,
+        used5h: 2,
+        reset5h: baseTime + 25000,
+        usedWeekly: 1,
+        resetWeekly: baseTime + 600000,
+      );
+      admitAndCacheQuotaEvidence(
+        early1,
+        observedAt: baseTime + 60,
+        observedAtMicros: (baseTime + 60) * 1000000 + 200,
+      );
+
+      final later = loadCachedSnapshots(now: baseTime + 60 + 1801)
+          .singleWhere((q) => q.provider == codexProviderId);
+      expect(later.pendingConfirmationReason, isNull);
+
+      final freshAfterExpiry = codex(
+        asOf: baseTime + 60 + 1801,
+        used5h: 3,
+        reset5h: baseTime + 25000,
+        usedWeekly: 1,
+        resetWeekly: baseTime + 600000,
+      );
+      final heldAgain = admitAndCacheQuotaEvidence(
+        freshAfterExpiry,
+        observedAt: baseTime + 60 + 1801,
+        observedAtMicros: (baseTime + 60 + 1801) * 1000000 + 300,
+      );
+      expect(heldAgain.pendingConfirmationReason, isNotNull);
+      expect(heldAgain.pendingConfirmationObservedAt, baseTime + 60 + 1801);
+    });
+  });
 }

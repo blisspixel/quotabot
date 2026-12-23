@@ -333,14 +333,32 @@ bool _hasPositiveReset(Object? raw) {
   return reset != null && reset > 0;
 }
 
-/// Adds the spent pool that `retrieveUserQuotaSummary` omitted.
+/// True when a valid named-pool summary omits either `Gemini Models` or
+/// `Claude and GPT models`. Used so the adapter can consult `agy usage --json`
+/// even if the omitted pool's model rows happen to be untouched (`1.0`).
+bool antigravitySummaryMissingPool(Map<String, dynamic>? summary) {
+  final buckets = _antigravityQuotaSummaryBuckets(summary);
+  if (summary == null || buckets == null || buckets.isEmpty) return false;
+  if (buckets.any((bucket) => bucket.model != null)) return false;
+  final groups = (summary['groups'] as List)
+      .cast<Map<Object?, Object?>>()
+      .map((group) => group['displayName'].toString().trim().toLowerCase())
+      .toSet();
+  final hasGemini = groups.any((name) => name.startsWith('gemini'));
+  final hasClaude =
+      groups.any((name) => name.contains('claude') || name.contains('gpt'));
+  return !hasGemini || !hasClaude;
+}
+
+/// Adds a spent or actively drawn named pool that `retrieveUserQuotaSummary`
+/// omitted.
 ///
-/// The live summary drops a named group once its weekly bucket is spent, while
-/// `fetchAvailableModels` still lists that group's models with a reset and a
-/// zero (proto3-omitted) remaining fraction. Without this, the account card
-/// shows only the open pool and hides when the spent pool returns. Returns
-/// null when the summary is not the named-pool shape, already includes the
-/// pool, or the model table shows no spent in-horizon row.
+/// The live summary can omit a named group while `fetchAvailableModels` still
+/// lists that group's models with an in-horizon reset and consumption (either a
+/// proto3-omitted zero fraction or a partial fraction below 1.0). Unknown
+/// non-pool helper models still require zero remaining fraction. Returns null
+/// when the summary is not the named-pool shape, already includes the pool, or
+/// the model table shows no qualifying in-horizon row.
 Map<String, dynamic>? antigravitySummaryWithOmittedPool(
   Map<String, dynamic>? summary,
   Map<String, dynamic>? models,
@@ -360,9 +378,9 @@ Map<String, dynamic>? antigravitySummaryWithOmittedPool(
   final rows = _antigravityLiveQuotaRows(models);
   if (rows == null) return null;
   int? reset;
+  double? bestFraction;
   String? pool;
   for (final row in rows) {
-    if (row.remainingFraction > 0) continue;
     if (row.resetsAt <= now ||
         row.resetsAt - now > _antigravityMaxWindowHorizon) {
       continue;
@@ -371,6 +389,11 @@ Map<String, dynamic>? antigravitySummaryWithOmittedPool(
     final gemini = model.startsWith('gemini');
     final claude = model.startsWith('claude') || model.startsWith('gpt');
     if ((gemini && hasGemini) || (claude && hasClaude)) continue;
+    if (gemini || claude) {
+      if (row.remainingFraction >= 1) continue;
+    } else if (row.remainingFraction > 0) {
+      continue;
+    }
     final name = gemini
         ? 'Gemini Models'
         : claude
@@ -379,9 +402,19 @@ Map<String, dynamic>? antigravitySummaryWithOmittedPool(
     if (groups.contains(name.toLowerCase())) continue;
     if (pool != null && pool != name) return null;
     pool = name;
-    if (reset == null || row.resetsAt > reset) reset = row.resetsAt;
+    final currentBest = bestFraction;
+    if (currentBest == null || row.remainingFraction < currentBest) {
+      bestFraction = row.remainingFraction;
+      reset = row.resetsAt;
+    } else if ((row.remainingFraction - currentBest).abs() < 1e-9) {
+      if (currentBest <= 0) {
+        if (reset == null || row.resetsAt > reset) reset = row.resetsAt;
+      } else {
+        if (reset == null || row.resetsAt < reset) reset = row.resetsAt;
+      }
+    }
   }
-  if (reset == null) return null;
+  if (reset == null || bestFraction == null) return null;
   final label = reset - now > 5 * 3600 + 600 ? 'weekly' : '5h';
   return {
     ...summary,
@@ -393,7 +426,7 @@ Map<String, dynamic>? antigravitySummaryWithOmittedPool(
           {
             'bucketId': 'omitted-$label',
             'window': label,
-            'remainingFraction': 0,
+            'remainingFraction': bestFraction,
             'resetTime': reset,
           },
         ],

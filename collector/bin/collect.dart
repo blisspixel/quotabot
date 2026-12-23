@@ -4583,6 +4583,16 @@ void _printDoctor(
         '${style.yellow('! suspect: ${q.suspect}')}',
       );
     }
+    if (q.pendingConfirmationReason != null) {
+      final detected = q.pendingConfirmationObservedAt == null
+          ? ''
+          : ' ${compactAge((now - q.pendingConfirmationObservedAt!).clamp(0, 1 << 31).toInt(), suffix: ' ago')}';
+      _humanLine(
+        '  $indent ${_stateColumn('')} '
+        '${style.yellow('! pending confirmation$detected: '
+            '${q.pendingConfirmationReason}; keeping last trusted snapshot')}',
+      );
+    }
     final spentNote = spentWindowRefreshNote(q, now);
     final hint = doctorRecoveryHint(q, state);
     // A spent window already names the spend and its reset. A rate limit or
@@ -5220,7 +5230,8 @@ Iterable<VerifyCheck> _visibleVerifyChecks(ProviderVerification p) =>
     p.checks.where((c) =>
         c.status != VerifyStatus.pass ||
         ({'error', 'no_data'}.contains(p.state) && c.id == 'read_or_reason') ||
-        (p.state == 'cached' && c.id == 'stale_honesty'));
+        (p.state == 'cached' && c.id == 'stale_honesty') ||
+        c.id == 'pending_confirmation');
 
 String _verificationProvenance(
   ProviderVerification verification,
@@ -5293,19 +5304,21 @@ Future<void> _runCalibration(
   final byProvider = _calibrationBucketsFor(results);
   final overall = calibrationAcross(byProvider, now);
   final tuning = tuneBurnLookback(byProvider, now);
+  final horizonGrading = horizonCalibrationAcross(byProvider, now);
   if (wantsJson) {
     print(_jsonPretty({
       'schema': 'quotabot.calibration.v1',
       'generated_at': now,
       'overall': overall.toJson(),
       'tuning': tuning.toJson(),
+      'horizon_grading': horizonGrading.toJson(),
       'by_provider': {
         for (final e in byProvider.entries)
           e.key: calibrationFromHistory(e.value, now).toJson(),
       },
     }));
   } else {
-    _printCalibration(overall, byProvider, now, tuning);
+    _printCalibration(overall, byProvider, now, tuning, horizonGrading);
   }
 }
 
@@ -5316,6 +5329,7 @@ void _printCalibration(
   Map<String, List<HeadroomBucket>> byProvider,
   int now,
   TunedParameters tuning,
+  LongHorizonCalibrationReport horizonGrading,
 ) {
   print(
     'quotabot calibration  (forecast reliability from recorded history, '
@@ -5411,6 +5425,25 @@ void _printCalibration(
         '  self-tuning: retained the ${kDefaultBurnLookbackHours}h default; '
         'no fitted candidate demonstrated improvement under the temporal '
         'holdout gate (${tuning.validationSamples} later forecasts).',
+      ));
+    }
+  }
+  if (horizonGrading.totalSamples > 0) {
+    print('');
+    print(style.dim(
+      '  reset-horizon skill (${horizonGrading.totalSamples} forecasts across '
+      'real reset bounds, ${horizonGrading.openTailCensored} open-tail censored):',
+    ));
+    for (final bucket in horizonGrading.horizonBuckets) {
+      if (bucket.samples == 0) continue;
+      final skill = bucket.brierSkill == null
+          ? 'n/a'
+          : bucket.brierSkill!.toStringAsFixed(3);
+      final gate = bucket.meetsGate ? 'gated' : 'provisional';
+      print(style.dim(
+        '    ${bucket.kind.wireName.padRight(9)} n=${bucket.samples} '
+        'ep=${bucket.distinctEpisodes} (${bucket.distinctExhaustedEpisodes} '
+        'exhausted) skill=$skill [$gate]',
       ));
     }
   }

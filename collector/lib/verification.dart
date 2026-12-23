@@ -90,6 +90,8 @@ class ProviderVerification {
   final bool liveReadSucceeded;
   final String? driftReason;
   final int? driftObservedAt;
+  final String? pendingConfirmationReason;
+  final int? pendingConfirmationObservedAt;
   final List<Map<String, dynamic>> windows;
   final List<VerifyCheck> checks;
 
@@ -111,6 +113,8 @@ class ProviderVerification {
     this.liveReadSucceeded = false,
     this.driftReason,
     this.driftObservedAt,
+    this.pendingConfirmationReason,
+    this.pendingConfirmationObservedAt,
     this.windows = const [],
     this.crossCheck,
   });
@@ -131,6 +135,10 @@ class ProviderVerification {
         'live_read_succeeded': liveReadSucceeded,
         if (driftReason != null) 'drift_reason': driftReason,
         if (driftObservedAt != null) 'drift_observed_at': driftObservedAt,
+        if (pendingConfirmationReason != null)
+          'pending_confirmation_reason': pendingConfirmationReason,
+        if (pendingConfirmationObservedAt != null)
+          'pending_confirmation_observed_at': pendingConfirmationObservedAt,
         if (windows.isNotEmpty) 'windows': windows,
         'passed': passed,
         'checks': checks.map((c) => c.toJson()).toList(),
@@ -322,6 +330,7 @@ ProviderVerification _verifyProvider(
     _identityCheck(q),
     _sourceClassCheck(q, registration),
     _providerDriftCheck(q, now),
+    if (q.pendingConfirmationReason != null) _pendingConfirmationCheck(q, now),
     _readOrReasonCheck(q),
     _percentBoundsCheck(q),
     _asOfCheck(q, now),
@@ -354,6 +363,7 @@ ProviderVerification _verifyProvider(
       q.ok &&
       !q.stale &&
       q.driftReason == null &&
+      q.pendingConfirmationReason == null &&
       q.suspect == null &&
       _errorIsCompatibleWithSuccessfulLiveRead(q, now) &&
       !q.isManual &&
@@ -372,6 +382,8 @@ ProviderVerification _verifyProvider(
     liveReadSucceeded: liveReadSucceeded,
     driftReason: q.driftReason,
     driftObservedAt: q.driftObservedAt,
+    pendingConfirmationReason: q.pendingConfirmationReason,
+    pendingConfirmationObservedAt: q.pendingConfirmationObservedAt,
     windows: [
       for (final w in q.windows)
         {
@@ -460,6 +472,21 @@ VerifyCheck _providerDriftCheck(ProviderQuota q, int now) {
     'provider_drift',
     VerifyStatus.fail,
     'rejected fresh provider evidence: $reason; $timing; $evidence',
+  );
+}
+
+VerifyCheck _pendingConfirmationCheck(ProviderQuota q, int now) {
+  final reason = q.pendingConfirmationReason!.trim();
+  final observedAt = q.pendingConfirmationObservedAt;
+  final timing = observedAt == null
+      ? 'observation time unavailable'
+      : observedAt > now + kVerifyClockSkewSeconds
+          ? 'observation time is implausibly in the future'
+          : 'observed ${now - observedAt < 0 ? 0 : now - observedAt}s ago';
+  return VerifyCheck(
+    'pending_confirmation',
+    VerifyStatus.info,
+    'held candidate: $reason; $timing; keeping last trusted snapshot',
   );
 }
 

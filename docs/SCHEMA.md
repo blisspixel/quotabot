@@ -331,6 +331,17 @@ snapshot coordinates plus the matching `stale_scope`, so the receipt and the
 envelope cannot disagree about provenance. It never forces a live provider
 collect.
 
+Advisory live MCP tools (`list_quotas`, `provider_with_most_headroom`,
+`suggest_provider`, `list_models`, `suggest_model`, `check_provider_availability`)
+and loopback HTTP read endpoints (`/`, `/suggest`, `/providers/<id>`) also accept
+optional `deadline_ms` (`100..30000`, default off). When supplied and collection
+exceeds the deadline while finishing in the background, responses return
+settled and last-trusted cached evidence (normalized under the same 300s
+max-age rule as `decide_now`) with additive fields `answered_from` (`"live"`,
+`"partial"`, or `"cache"`), `refreshing_providers`, `snapshot_as_of`,
+`snapshot_age_seconds`, `snapshot_stale`, and `snapshot_stale_scope`.
+`reserve_provider` and `POST /leases/reserve` always stay full live.
+
 MCP `reserve_provider` and the authenticated loopback HTTP
 `POST /leases/reserve` emit `quotabot.reserve.v1`. Both include `as_of`,
 `reserved`, `reused`, `reason`, a nullable `lease`, and `active_leases`. A lease
@@ -601,7 +612,7 @@ Schedule hints include `scheduled_at`, `wait_seconds`, `resets_at`, `label`,
 ## `quotabot.calibration.v1`
 
 `quotabot calibration --json` emits `schema`, `generated_at`, `overall`,
-`tuning`, and `by_provider`. Each calibration report carries `samples`,
+`tuning`, `horizon_grading`, and `by_provider`. Each calibration report carries `samples`,
 `events`, optional `base_rate`, `brier_score`, optional `brier_skill` (against
 the base rate), `expected_calibration_error`, `calibration`, `span_days`,
 `horizon_hours`, `headline_ready`, `minimum_headline_samples`,
@@ -614,8 +625,21 @@ user's earlier history and validating it on a later temporal holdout:
 `burn_lookback_hours` (the accepted value, or shipped default), `tuned`,
 `samples`, `fit_samples`, `validation_samples`, `temporal_validation`, and, when
 gradable, `brier_at_default`, `brier_tuned`, and `brier_improvement`. Advisory
-only - the fitted value is not applied to routing by default. Computed entirely
-from local history; empty history yields zero samples, never an invented score.
+only - the fitted value is not applied to routing by default.
+
+`horizon_grading` reports uncapped reset-horizon grading and shadow comparisons:
+`total_samples`, `total_events`, `open_tail_censored` (unresolved samples with
+no observed subsequent refill yet), `accounts_with_three_weeks`,
+`total_accounts`, `horizon_buckets` (`under_1h`, `1h_to_6h`, `6h_to_48h`,
+`over_48h` - each reporting `samples`, `events`, `distinct_episodes`,
+`distinct_exhausted_episodes`, `meets_gate`, `positive_skill`, and calibration
+scores where `meets_gate` requires >= 40 samples, >= 5 events, and >= 5 distinct
+exhausted episodes), `shadow_profile_comparison` (strictly causal paired Brier
+comparison between the shipped model and `WeekHourConsumptionProfile`), and
+`next_24h_benchmark` (`samples`, `slope_mae`, `seasonal_naive_mae`,
+`seasonal_naive_beats_slope`). Both `tuning` and `horizon_grading` stay shadow /
+advisory and do not alter live routing scores. Computed entirely from local
+history; empty history yields zero samples, never an invented score.
 
 ## `quotabot.catalog_audit.v1`
 

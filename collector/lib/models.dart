@@ -668,9 +668,27 @@ class ProviderQuota {
   /// it is deliberately not asserted from stale, drifted, or degraded snapshots.
   final int resetCreditsAvailable;
 
+  /// True when the provider response explicitly included reset-credit metadata
+  /// (including an explicit zero count). Keeps absent credit metadata distinct
+  /// from zero available credits during early-reset admission.
+  final bool resetCreditsReported;
+
+  /// Non-fatal diagnostic reason when a fresh early-reset reading is held
+  /// pending confirmation instead of replacing the trusted baseline. Unlike
+  /// [driftReason], this leaves the trusted baseline live and routable.
+  final String? pendingConfirmationReason;
+
+  /// Unix epoch seconds when [pendingConfirmationReason] was first observed.
+  final int? pendingConfirmationObservedAt;
+
   /// Admission for shared provider requests. A veto preserves measured windows
   /// and their trust while independently making this account unavailable.
   final RequestAdmission requestAdmission;
+
+  /// Explicitly reported reset credit count, or null when the provider did not
+  /// report credit metadata on this snapshot.
+  int? get observedResetCredits =>
+      resetCreditsReported ? resetCreditsAvailable : null;
 
   ProviderQuota({
     this.sharedFromCaptureAt,
@@ -701,10 +719,15 @@ class ProviderQuota {
     this.httpStatus,
     this.retryAfterSeconds,
     this.resetCreditsAvailable = 0,
+    bool? resetCreditsReported,
+    this.pendingConfirmationReason,
+    this.pendingConfirmationObservedAt,
     this.requestAdmission = RequestAdmission.notReported,
     ProviderSourceClass? sourceClass,
     this.supplementalManualQuota,
-  })  : perMachine =
+  })  : resetCreditsReported =
+            resetCreditsReported ?? (resetCreditsAvailable > 0),
+        perMachine =
             perMachine || claudeDesktopHistoryIsMachineScoped(provider, source),
         sourceClass = resolveProviderSourceClass(
           provider: provider,
@@ -879,6 +902,10 @@ class ProviderQuota {
         if (suspect != null) 'suspect': suspect,
         if (driftReason != null) 'drift_reason': driftReason,
         if (driftObservedAt != null) 'drift_observed_at': driftObservedAt,
+        if (pendingConfirmationReason != null)
+          'pending_confirmation_reason': pendingConfirmationReason,
+        if (pendingConfirmationObservedAt != null)
+          'pending_confirmation_observed_at': pendingConfirmationObservedAt,
         if (perMachine) 'per_machine': true,
         if (pipeHealth != null) 'pipe_health': pipeHealth,
         if (httpStatus != null) 'http_status': httpStatus,
@@ -928,6 +955,10 @@ class ProviderQuota {
         suspect: j['suspect'] as String?,
         driftReason: j['drift_reason'] as String?,
         driftObservedAt: boundedIntFromWire(j['drift_observed_at'], min: 0),
+        pendingConfirmationReason:
+            _nonBlankStringFromWire(j['pending_confirmation_reason']),
+        pendingConfirmationObservedAt:
+            boundedIntFromWire(j['pending_confirmation_observed_at'], min: 0),
         perMachine: j['per_machine'] as bool? ?? false,
         pipeHealth: providerPipeHealthFromWire(j['pipe_health']),
         httpStatus: boundedIntFromWire(j['http_status'], min: 100, max: 599),
@@ -995,6 +1026,8 @@ class ProviderQuota {
         suspect: suspect,
         driftReason: driftReason,
         driftObservedAt: driftObservedAt,
+        pendingConfirmationReason: pendingConfirmationReason,
+        pendingConfirmationObservedAt: pendingConfirmationObservedAt,
         perMachine: perMachine,
         pipeHealth: metadataFrom?.pipeHealth ?? pipeHealth,
         httpStatus: metadataFrom?.httpStatus ?? httpStatus,
@@ -1039,13 +1072,54 @@ class ProviderQuota {
       suspect: suspect,
       driftReason: driftReason,
       driftObservedAt: driftObservedAt,
+      pendingConfirmationReason: pendingConfirmationReason,
+      pendingConfirmationObservedAt: pendingConfirmationObservedAt,
       perMachine: perMachine,
       pipeHealth: pipeHealth,
       httpStatus: httpStatus,
       retryAfterSeconds: retryAfterSeconds,
       resetCreditsAvailable: resetCreditsAvailable,
+      resetCreditsReported: resetCreditsReported,
     );
   }
+
+  /// Returns a copy carrying a non-fatal pending-confirmation notice while
+  /// keeping the trusted baseline live and routable.
+  ProviderQuota withPendingConfirmation(String reason, int observedAt) =>
+      ProviderQuota(
+        sharedFromCaptureAt: sharedFromCaptureAt,
+        provider: provider,
+        displayName: displayName,
+        account: account,
+        asOf: asOf,
+        plan: plan,
+        planEvidenceSource: planEvidenceSource,
+        planEvidenceAsOf: planEvidenceAsOf,
+        source: source,
+        sourceClass: sourceClass,
+        supplementalManualQuota: supplementalManualQuota,
+        ok: ok,
+        error: error,
+        windows: windows,
+        stale: stale,
+        kind: kind,
+        status: status,
+        active: active,
+        details: details,
+        models: models,
+        localHardware: localHardware,
+        modelQuotas: modelQuotas,
+        requestAdmission: requestAdmission,
+        suspect: suspect,
+        pendingConfirmationReason: reason,
+        pendingConfirmationObservedAt: observedAt,
+        perMachine: perMachine,
+        pipeHealth: pipeHealth,
+        httpStatus: httpStatus,
+        retryAfterSeconds: retryAfterSeconds,
+        resetCreditsAvailable: resetCreditsAvailable,
+        resetCreditsReported: resetCreditsReported,
+      );
 
   /// Returns a copy annotated with a drift/plausibility [reason], leaving the
   /// reading itself intact so it is shown, not hidden.
@@ -1075,6 +1149,8 @@ class ProviderQuota {
         suspect: reason,
         driftReason: driftReason,
         driftObservedAt: driftObservedAt,
+        pendingConfirmationReason: pendingConfirmationReason,
+        pendingConfirmationObservedAt: pendingConfirmationObservedAt,
         perMachine: perMachine,
         pipeHealth: pipeHealth,
         httpStatus: httpStatus,
@@ -1198,11 +1274,14 @@ class ProviderQuota {
         suspect: suspect,
         driftReason: driftReason,
         driftObservedAt: driftObservedAt,
+        pendingConfirmationReason: pendingConfirmationReason,
+        pendingConfirmationObservedAt: pendingConfirmationObservedAt,
         perMachine: perMachine,
         pipeHealth: pipeHealth,
         httpStatus: httpStatus,
         retryAfterSeconds: retryAfterSeconds,
         resetCreditsAvailable: resetCreditsAvailable,
+        resetCreditsReported: resetCreditsReported,
       );
 
   /// Retains one exact same-identity manual entry as non-routing provenance.
@@ -1240,11 +1319,14 @@ class ProviderQuota {
         suspect: suspect,
         driftReason: driftReason,
         driftObservedAt: driftObservedAt,
+        pendingConfirmationReason: pendingConfirmationReason,
+        pendingConfirmationObservedAt: pendingConfirmationObservedAt,
         perMachine: perMachine,
         pipeHealth: pipeHealth,
         httpStatus: httpStatus,
         retryAfterSeconds: retryAfterSeconds,
         resetCreditsAvailable: resetCreditsAvailable,
+        resetCreditsReported: resetCreditsReported,
       );
 
   /// True when this snapshot carries usable quota windows.
@@ -1288,6 +1370,12 @@ String _staleMetadataAccount(
   final fresh = metadataFrom?.account;
   if (fresh == null || fresh == 'unknown') return cachedAccount;
   return fresh;
+}
+
+String? _nonBlankStringFromWire(Object? value) {
+  if (value is! String) return null;
+  final trimmed = value.trim();
+  return trimmed.isEmpty ? null : trimmed;
 }
 
 /// Strips terminal control bytes (C0 controls, DEL, and C1 controls) from
@@ -1417,11 +1505,16 @@ ProviderQuota sanitizeProviderQuota(ProviderQuota q) {
     suspect: q.suspect == null ? null : t(q.suspect!),
     driftReason: q.driftReason == null ? null : t(q.driftReason!),
     driftObservedAt: q.driftObservedAt,
+    pendingConfirmationReason: q.pendingConfirmationReason == null
+        ? null
+        : t(q.pendingConfirmationReason!),
+    pendingConfirmationObservedAt: q.pendingConfirmationObservedAt,
     perMachine: q.perMachine,
     pipeHealth: q.pipeHealth == null ? null : t(q.pipeHealth!),
     httpStatus: q.httpStatus,
     retryAfterSeconds: q.retryAfterSeconds,
     resetCreditsAvailable: q.resetCreditsAvailable,
+    resetCreditsReported: q.resetCreditsReported,
   );
 }
 

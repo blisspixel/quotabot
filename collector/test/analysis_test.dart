@@ -2572,6 +2572,23 @@ void main() {
       ]);
       expect(nextRefreshSeconds([passive], _now), 12 * 3600);
     });
+
+    test('pending early-reset confirmation uses bounded 30s/120s cadence', () {
+      final olderBaseline = _q(
+        'codex',
+        [QuotaWindow(label: '5h', usedPercent: 80, resetsAt: _now + 10000)],
+        asOf: _now - 3600,
+      ).withPendingConfirmation('5h early reset pending confirmation', _now);
+
+      expect(nextRefreshSeconds([olderBaseline], _now, failStreak: 3), 30);
+      expect(
+          nextRefreshSeconds([olderBaseline], _now + 120, failStreak: 4), 120);
+      expect(nextRefreshSeconds([olderBaseline], _now + 900), 300);
+      expect(
+          nextRefreshSeconds([olderBaseline.asStale('offline')], _now,
+              failStreak: 1),
+          3600);
+    });
   });
 
   group('strandProbability numeric contract', () {

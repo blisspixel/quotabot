@@ -516,12 +516,79 @@ Future<CollectedQuotaSnapshot> collectAllWithRuntimeAccess({
   );
 }
 
-Future<List<ProviderQuota>> _collectAllProviders({
+/// Progress snapshot captured from an active [startIncrementalCollection].
+class CollectionSnapshotProgress {
+  final List<ProviderQuota> partialProviders;
+  final List<String> refreshingProviders;
+
+  const CollectionSnapshotProgress({
+    required this.partialProviders,
+    required this.refreshingProviders,
+  });
+}
+
+/// Handle to an incremental fleet collection that lets bounded callers inspect
+/// adapters settled so far without starting duplicate collection work.
+class IncrementalQuotaCollection {
+  final Future<List<ProviderQuota>> future;
+  final CollectionSnapshotProgress Function() currentProgress;
+
+  const IncrementalQuotaCollection({
+    required this.future,
+    required this.currentProgress,
+  });
+}
+
+bool _needsLocalHardware(ProviderQuota quota) =>
+    retainCollectedProviderQuota(quota) &&
+    quota.isLocal &&
+    quota.ok &&
+    quota.models.any((model) => !model.hasLocalExecutionVeto);
+
+Future<LocalHardwareInfo?> _readLocalHardwareSafe() async {
+  try {
+    return await readLocalHardware();
+  } catch (_) {
+    // Hardware fit is advisory. A failed metadata probe must never hide an
+    // otherwise healthy local runtime or delay normal routing.
+    return null;
+  }
+}
+
+List<ProviderQuota> _finalizeCollectedProviders(
+  Iterable<ProviderQuota> raw, {
+  LocalHardwareInfo? hardware,
+}) {
+  // A local runtime that is not running is not ok; drop it so users who do not
+  // run one never see an empty card. Cloud providers stay even when empty.
+  // Every snapshot is sanitized last, so no provider-sourced string can carry
+  // terminal control bytes to any display surface.
+  final retained = raw.where(retainCollectedProviderQuota).toList();
+  final sanitized = [
+    for (final quota in retained)
+      sanitizeProviderQuota(
+        hardware != null &&
+                quota.isLocal &&
+                quota.models.any((model) => !model.hasLocalExecutionVeto)
+            ? quota.withLocalHardware(
+                hardware,
+                detailLines: _localHardwareDetails(hardware),
+              )
+            : quota,
+      ),
+  ];
+  return coalesceSupplementalManualQuotas(sanitized);
+}
+
+/// Starts one concurrent fleet collection while reporting settled adapters and
+/// remaining adapter ids to [currentProgress]. Analytics are recorded only
+/// once when the complete collection settles.
+IncrementalQuotaCollection startIncrementalCollection({
   bool skipDemoCheck = false,
   Set<String>? adapterProviderIds,
   List<ProviderAdapterRegistration> registry = kProviderAdapterRegistry,
   CollectProgress? onProviderDone,
-}) async {
+}) {
   final selectedRegistry = _selectedAdapterRegistry(
     registry,
     adapterProviderIds,
@@ -533,71 +600,114 @@ Future<List<ProviderQuota>> _collectAllProviders({
     final selectedIds = {
       for (final entry in selectedRegistry) entry.id,
     };
-    return adapterProviderIds == null
-        ? providers
-        : providers
-            .where(
-              (provider) => selectedIds.contains(provider.provider),
-            )
-            .toList();
-  }
-  await coordinateProviderIdCacheMigration();
-  if (!_sweptTemp) {
-    _sweptTemp = true;
-    sweepStaleTempFiles(); // once per process, clear any crash leftovers
-  }
-  final collected = await Future.wait([
-    for (final entry in selectedRegistry)
-      _collectRegistered(entry).then((group) {
-        if (onProviderDone != null) {
-          onProviderDone(
-            entry.id,
-            entry.displayName,
-            group.any((quota) => quota.ok),
-          );
-        }
-        return group;
-      }),
-  ]);
-  final manual = loadManualProviderQuotas();
-  // A local runtime that is not running is not ok; drop it so users who do not
-  // run one never see an empty card. Cloud providers stay even when empty.
-  // Every snapshot is sanitized last, so no provider-sourced string can carry
-  // terminal control bytes to any display surface.
-  final retained = [
-    for (final group in collected) ...group,
-    ...manual,
-  ].where(retainCollectedProviderQuota).toList();
-  LocalHardwareInfo? hardware;
-  if (retained.any((quota) =>
-      quota.isLocal &&
-      quota.ok &&
-      quota.models.any((model) => !model.hasLocalExecutionVeto))) {
-    try {
-      hardware = await readLocalHardware();
-    } catch (_) {
-      // Hardware fit is advisory. A failed metadata probe must never hide an
-      // otherwise healthy local runtime or delay normal routing.
-    }
-  }
-  final sanitized = [
-    for (final quota in retained)
-      sanitizeProviderQuota(
-        quota.isLocal &&
-                hardware != null &&
-                quota.models.any((model) => !model.hasLocalExecutionVeto)
-            ? quota.withLocalHardware(
-                hardware,
-                detailLines: _localHardwareDetails(hardware),
+    final filtered = List<ProviderQuota>.unmodifiable(
+      adapterProviderIds == null
+          ? providers
+          : providers
+              .where(
+                (provider) => selectedIds.contains(provider.provider),
               )
-            : quota,
+              .toList(),
+    );
+    return IncrementalQuotaCollection(
+      future: Future.value(filtered),
+      currentProgress: () => CollectionSnapshotProgress(
+        partialProviders: filtered,
+        refreshingProviders: const [],
       ),
-  ];
-  final results = coalesceSupplementalManualQuotas(sanitized);
-  _recordAnalytics(
-      results.where((q) => q.sharedFromCaptureAt == null).toList());
-  return results;
+    );
+  }
+
+  final pendingIds = {for (final entry in selectedRegistry) entry.id};
+  final settledByProvider = <String, List<ProviderQuota>>{};
+  List<ProviderQuota>? manual;
+  LocalHardwareInfo? resolvedHardware;
+  Future<LocalHardwareInfo?>? hardwareFuture;
+
+  Future<LocalHardwareInfo?> startHardwareProbeIfNeeded() {
+    return hardwareFuture ??= _readLocalHardwareSafe().then((info) {
+      resolvedHardware = info;
+      return info;
+    });
+  }
+
+  CollectionSnapshotProgress currentProgress() {
+    final refreshing = pendingIds.toList()..sort();
+    if (settledByProvider.isEmpty) {
+      return CollectionSnapshotProgress(
+        partialProviders: const [],
+        refreshingProviders: List<String>.unmodifiable(refreshing),
+      );
+    }
+    final partialRaw = <ProviderQuota>[
+      for (final entry in selectedRegistry) ...?settledByProvider[entry.id],
+      ...?manual,
+    ];
+    return CollectionSnapshotProgress(
+      partialProviders: List<ProviderQuota>.unmodifiable(
+        _finalizeCollectedProviders(partialRaw, hardware: resolvedHardware),
+      ),
+      refreshingProviders: List<String>.unmodifiable(refreshing),
+    );
+  }
+
+  Future<List<ProviderQuota>> run() async {
+    await coordinateProviderIdCacheMigration();
+    if (!_sweptTemp) {
+      _sweptTemp = true;
+      sweepStaleTempFiles(); // once per process, clear any crash leftovers
+    }
+    manual = loadManualProviderQuotas();
+    final collected = await Future.wait([
+      for (final entry in selectedRegistry)
+        _collectRegistered(entry).then((group) {
+          settledByProvider[entry.id] = group;
+          pendingIds.remove(entry.id);
+          if (group.any(_needsLocalHardware)) {
+            unawaited(startHardwareProbeIfNeeded());
+          }
+          if (onProviderDone != null) {
+            onProviderDone(
+              entry.id,
+              entry.displayName,
+              group.any((quota) => quota.ok),
+            );
+          }
+          return group;
+        }),
+    ]);
+    final raw = <ProviderQuota>[
+      for (final group in collected) ...group,
+      ...?manual,
+    ];
+    if (hardwareFuture == null && raw.any(_needsLocalHardware)) {
+      unawaited(startHardwareProbeIfNeeded());
+    }
+    final hardware = hardwareFuture == null ? null : await hardwareFuture;
+    final results = _finalizeCollectedProviders(raw, hardware: hardware);
+    _recordAnalytics(
+        results.where((q) => q.sharedFromCaptureAt == null).toList());
+    return results;
+  }
+
+  return IncrementalQuotaCollection(
+    future: run(),
+    currentProgress: currentProgress,
+  );
 }
+
+Future<List<ProviderQuota>> _collectAllProviders({
+  bool skipDemoCheck = false,
+  Set<String>? adapterProviderIds,
+  List<ProviderAdapterRegistration> registry = kProviderAdapterRegistry,
+  CollectProgress? onProviderDone,
+}) =>
+    startIncrementalCollection(
+      skipDemoCheck: skipDemoCheck,
+      adapterProviderIds: adapterProviderIds,
+      registry: registry,
+      onProviderDone: onProviderDone,
+    ).future;
 
 /// Coalesces one valid self-reported manual row into one exact, specific
 /// built-in subscription identity. The built-in row remains primary, so provider

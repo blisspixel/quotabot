@@ -499,4 +499,122 @@ void main() {
       expect(kDefaultIncludeProcessNoise, isTrue);
     });
   });
+
+  group('long-horizon reset grading and shadow week-hour profile (#297)', () {
+    test(
+        'strandProbabilityFromExpectedBurn matches strandProbability when rates equal slope',
+        () {
+      final profile = WeekHourConsumptionProfile(); // empty -> recovers slope
+      const headroom = 45.0;
+      const slope = 6.5;
+      const se = 1.2;
+      const sd = 2.0;
+      const resetAt = _t0 + 36 * 3600;
+      final expectedBurn = profile.projectedBurn(
+        _t0,
+        resetAt,
+        fallbackSlope: slope,
+      );
+      final fromProfile = strandProbabilityFromExpectedBurn(
+        headroom,
+        expectedBurn,
+        se,
+        resetAt,
+        _t0,
+        processSd: sd,
+      );
+      final fromShipped = strandProbability(
+        headroom,
+        slope,
+        se,
+        resetAt,
+        _t0,
+        processSd: sd,
+      );
+      expect(fromProfile, closeTo(fromShipped!, 1e-12));
+    });
+
+    test(
+        'single weekly exhaustion cannot satisfy episode gate despite >40 hourly origins',
+        () {
+      // One 168h weekly cycle that burns steadily to exhaustion: yields >40
+      // overlapping hourly origins in over_48h, but only 1 distinct episode.
+      final buckets = <HeadroomBucket>[];
+      for (var h = 0; h < 168; h++) {
+        final free = (100.0 - h * 0.7).clamp(0.0, 100.0);
+        buckets.add(_bucket(_t0 + h * 3600, free));
+      }
+      // Refill at hour 168 terminates the single episode.
+      buckets.add(_bucket(_t0 + 168 * 3600, 100.0));
+      // Add an open tail with no refill to check openTailCensored tracking.
+      buckets.add(_bucket(_t0 + 169 * 3600, 95.0));
+
+      final report = horizonCalibrationAcross(
+        {'weekly_provider': buckets},
+        _t0 + 170 * 3600,
+      );
+      final over48 = report.horizonBuckets
+          .firstWhere((b) => b.kind == HorizonBucketKind.over48h);
+      expect(
+          over48.samples, greaterThanOrEqualTo(kMinCalibrationHeadlineSamples));
+      expect(
+          over48.events, greaterThanOrEqualTo(kMinCalibrationHeadlineEvents));
+      expect(over48.distinctEpisodes, 1);
+      expect(over48.distinctExhaustedEpisodes, 1);
+      expect(over48.meetsGate, isFalse);
+      expect(report.openTailCensored, greaterThan(0));
+    });
+
+    test(
+        'weekly-rhythm workload grades all horizon buckets and evaluates causal shadow profile',
+        () {
+      // Simulate 10 weekly cycles (10 * 168h = 70 days): heavy Monday/Tuesday
+      // burn followed by quiet midweek/weekend, alternating between heavy weeks
+      // (exhausting) and moderate weeks (surviving) so baseRate is non-trivial.
+      final buckets = <HeadroomBucket>[];
+      const baseMonday = 1700438400; // 2023-11-20 00:00 UTC (Monday)
+      for (var week = 0; week < 10; week++) {
+        var free = 100.0;
+        final heavyWeek = week.isOdd;
+        for (var h = 0; h < 168; h++) {
+          buckets.add(_bucket(baseMonday + (week * 168 + h) * 3600, free));
+          final day = h ~/ 24;
+          final hour = h % 24;
+          final isWorkHour = day < 2 && hour >= 9 && hour < 17;
+          final burn =
+              isWorkHour ? (heavyWeek ? 7.0 : 4.2) : (day >= 5 ? 0.05 : 0.25);
+          free = (free - burn).clamp(0.0, 100.0);
+        }
+      }
+      final endEpoch = baseMonday + 10 * 168 * 3600;
+      buckets.add(_bucket(endEpoch, 100.0)); // close final week
+
+      final report = horizonCalibrationAcross(
+        {'weekly': buckets},
+        endEpoch + 3600,
+      );
+      expect(report.accountsWithThreeWeeks, 1);
+      expect(report.totalAccounts, 1);
+      expect(report.totalSamples, greaterThan(200));
+
+      final over48 = report.horizonBuckets
+          .firstWhere((b) => b.kind == HorizonBucketKind.over48h);
+      expect(over48.distinctEpisodes, greaterThanOrEqualTo(5));
+      expect(over48.brier, isNotNull);
+
+      final shadow48 = report.shadowProfileComparison
+          .firstWhere((s) => s.kind == HorizonBucketKind.over48h);
+      expect(shadow48.pairedSamples, over48.samples);
+      expect(shadow48.shippedBrier, isNotNull);
+      expect(shadow48.profileBrier, isNotNull);
+      expect(shadow48.profileBrier!, lessThan(shadow48.shippedBrier!));
+      expect(report.next24hBenchmark.samples, greaterThan(0));
+      expect(report.next24hBenchmark.seasonalNaiveBeatsSlope, isTrue);
+
+      final json = report.toJson();
+      expect(json['horizon_buckets'], hasLength(4));
+      expect(json['shadow_profile_comparison'], hasLength(4));
+      expect(json['next_24h_benchmark'], isA<Map<String, dynamic>>());
+    });
+  });
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:quotabot_collector/adapters/codex.dart';
@@ -1003,5 +1004,75 @@ void main() {
     expect(duplicate.status, 'ambiguous_live_read');
     expect(duplicate.runtimeAccess?.collectionExecuted, isTrue);
     expect(loadAccountSnapshot(codexProviderId, account), isNotNull);
+  });
+
+  test(
+      'startIncrementalCollection exposes fast partial adapters while slow adapter is still refreshing',
+      () async {
+    final now = nowEpoch();
+    final slowGate = Completer<List<ProviderQuota>>();
+    final registry = [
+      ProviderAdapterRegistration(
+        id: 'claude',
+        displayName: 'Claude',
+        adapterClass: ProviderAdapterClass.subscription,
+        sourceClasses: const {ProviderSourceClass.authoritativeLive},
+        collect: () async => [
+          ProviderQuota(
+            provider: 'claude',
+            displayName: 'Claude',
+            account: 'default',
+            asOf: now,
+            windows: [
+              QuotaWindow(
+                label: '5h',
+                usedPercent: 15,
+                resetsAt: now + 3600,
+              ),
+            ],
+            sourceClass: ProviderSourceClass.authoritativeLive,
+          ),
+        ],
+        cached: false,
+        fixtureKind: ProviderFixtureKind.claudeUsage,
+        fixtureFile: 'claude.json',
+      ),
+      ProviderAdapterRegistration(
+        id: 'codex',
+        displayName: 'Codex',
+        adapterClass: ProviderAdapterClass.subscription,
+        sourceClasses: const {ProviderSourceClass.authoritativeLive},
+        collect: () => slowGate.future,
+        cached: false,
+        fixtureKind: ProviderFixtureKind.codexUsage,
+        fixtureFile: 'codex.json',
+      ),
+    ];
+
+    final incremental = startIncrementalCollection(registry: registry);
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    final partial = incremental.currentProgress();
+    expect(partial.partialProviders.map((q) => q.provider), ['claude']);
+    expect(partial.refreshingProviders, ['codex']);
+
+    slowGate.complete([
+      ProviderQuota(
+        provider: 'codex',
+        displayName: 'Codex',
+        account: 'default',
+        asOf: now,
+        windows: [
+          QuotaWindow(
+            label: '5h',
+            usedPercent: 30,
+            resetsAt: now + 3600,
+          ),
+        ],
+        sourceClass: ProviderSourceClass.authoritativeLive,
+      ),
+    ]);
+    final full = await incremental.future;
+    expect(full.map((q) => q.provider), ['claude', 'codex']);
+    expect(incremental.currentProgress().refreshingProviders, isEmpty);
   });
 }

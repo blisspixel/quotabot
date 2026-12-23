@@ -16,6 +16,7 @@ const int kRetentionDays = 90;
 const int kBurnShrinkagePriorSamples = 4;
 const int kReliabilityShrinkagePriorSamples = 4;
 const int kHeatmapShrinkagePriorSamples = 4;
+const double kWeekHourConsumptionPriorWeeks = 3.0;
 
 /// Aligns an epoch second to the start of its hour bucket.
 int bucketStart(int epoch) => epoch - (epoch % kBucketSpan);
@@ -1882,4 +1883,176 @@ class Insights {
         'typical_peak_used': typicalPeakUsed,
         'typical_unused': typicalUnused,
       };
+}
+
+int _weekdayIndexUtcOrShifted(int epoch) => ((epoch / 86400.0).floor() + 3) % 7;
+
+int _hourOfDayUtcOrShifted(int epoch) => (epoch % 86400) ~/ 3600;
+
+/// Average non-negative hourly consumption rate across local `(weekday, hour)`
+/// cells built from headroom bucket deltas while skipping refill jumps.
+///
+/// Shrinking toward [fallbackSlope] recovers the shipped 6h OLS burn when
+/// cell history is empty (`n == 0`).
+class WeekHourConsumptionProfile {
+  final List<List<double>> _sumRate;
+  final List<List<int>> _count;
+  final Duration tzOffset;
+  final double maxGapHours;
+
+  WeekHourConsumptionProfile({
+    this.tzOffset = Duration.zero,
+    this.maxGapHours = 6.0,
+  })  : _sumRate = List.generate(7, (_) => List<double>.filled(24, 0.0)),
+        _count = List.generate(7, (_) => List<int>.filled(24, 0));
+
+  factory WeekHourConsumptionProfile.fromBuckets(
+    Iterable<HeadroomBucket> buckets, {
+    Duration tzOffset = Duration.zero,
+    double maxGapHours = 6.0,
+  }) {
+    final profile = WeekHourConsumptionProfile(
+      tzOffset: tzOffset,
+      maxGapHours: maxGapHours,
+    );
+    final usable = buckets.where((b) => b.count > 0).toList()
+      ..sort((a, b) => a.start.compareTo(b.start));
+    for (var i = 1; i < usable.length; i++) {
+      profile.addTransition(usable[i - 1], usable[i]);
+    }
+    return profile;
+  }
+
+  /// Incorporates one sequential pair `(prev, curr)` from sorted usable buckets,
+  /// skipping refill jumps above [kResetRefillJumpPercent] and gaps over
+  /// [maxGapHours].
+  void addTransition(HeadroomBucket prev, HeadroomBucket curr) {
+    if (prev.count == 0 || curr.count == 0) return;
+    final dtHours = (curr.start - prev.start) / 3600.0;
+    if (dtHours <= 0 || dtHours > maxGapHours) return;
+    if (curr.mean - prev.mean > kResetRefillJumpPercent) return;
+    final rate = math.max(0.0, (prev.mean - curr.mean) / dtHours);
+    final off = tzOffset.inSeconds;
+    final wholeHours = dtHours.round().clamp(1, 24);
+    for (var step = 0; step < wholeHours; step++) {
+      final shifted = prev.start + step * kBucketSpan + off;
+      final day = _weekdayIndexUtcOrShifted(shifted);
+      final hour = _hourOfDayUtcOrShifted(shifted);
+      _sumRate[day][hour] += rate;
+      _count[day][hour]++;
+    }
+  }
+
+  int cellCount(int dayOfWeek, int hour) => _count[dayOfWeek % 7][hour % 24];
+
+  double? rawCellRate(int dayOfWeek, int hour) {
+    final d = dayOfWeek % 7;
+    final h = hour % 24;
+    final n = _count[d][h];
+    return n == 0 ? null : _sumRate[d][h] / n;
+  }
+
+  /// Cell consumption rate shrunk toward [fallbackSlope]. When [cellCount] is
+  /// zero, returns [fallbackSlope] identically.
+  double? blendedHourlyRate(
+    int dayOfWeek,
+    int hour, {
+    required double? fallbackSlope,
+    double priorWeeks = kWeekHourConsumptionPriorWeeks,
+  }) {
+    if (fallbackSlope == null || !fallbackSlope.isFinite) return null;
+    final d = dayOfWeek % 7;
+    final h = hour % 24;
+    final n = _count[d][h];
+    if (n == 0 || priorWeeks < 0) return fallbackSlope;
+    final cellMean = _sumRate[d][h] / n;
+    final weight = n / (n + priorWeeks);
+    return weight * cellMean + (1.0 - weight) * fallbackSlope;
+  }
+
+  /// Integrates blended hourly consumption rates across `[startEpoch, endEpoch)`.
+  /// Reduces exactly to `fallbackSlope * T` when cells are empty.
+  double? projectedBurn(
+    int startEpoch,
+    int endEpoch, {
+    required double? fallbackSlope,
+    double priorWeeks = kWeekHourConsumptionPriorWeeks,
+  }) {
+    if (fallbackSlope == null ||
+        !fallbackSlope.isFinite ||
+        endEpoch <= startEpoch) {
+      return null;
+    }
+    var cursor = startEpoch;
+    var total = 0.0;
+    final off = tzOffset.inSeconds;
+    while (cursor < endEpoch) {
+      final shifted = cursor + off;
+      final rem = shifted % kBucketSpan;
+      final toHourEnd = kBucketSpan - rem;
+      final nextStop =
+          cursor + toHourEnd < endEpoch ? cursor + toHourEnd : endEpoch;
+      final stepHours = (nextStop - cursor) / 3600.0;
+      final day = _weekdayIndexUtcOrShifted(shifted);
+      final hour = _hourOfDayUtcOrShifted(shifted);
+      final rate = blendedHourlyRate(
+        day,
+        hour,
+        fallbackSlope: fallbackSlope,
+        priorWeeks: priorWeeks,
+      );
+      if (rate == null) return null;
+      total += rate * stepHours;
+      cursor = nextStop;
+    }
+    return total;
+  }
+}
+
+/// Seasonal naive hourly consumption benchmark from the exact same time window
+/// 7 days earlier (`[startEpoch - 7d, endEpoch - 7d)`). Skips refill jumps and
+/// returns null when fewer than 2 non-refill pairs exist in the prior-week
+/// span.
+double? seasonalNaiveConsumptionRate(
+  List<HeadroomBucket> sortedUsable,
+  int startEpoch,
+  int endEpoch, {
+  double maxGapHours = 6.0,
+}) {
+  if (endEpoch <= startEpoch || sortedUsable.length < 2) return null;
+  const weekSeconds = 7 * 86400;
+  final lagStart = startEpoch - weekSeconds;
+  final lagEnd = endEpoch - weekSeconds;
+  var totalDrop = 0.0;
+  var totalHours = 0.0;
+  var transitions = 0;
+  for (var i = 1; i < sortedUsable.length; i++) {
+    final prev = sortedUsable[i - 1];
+    final curr = sortedUsable[i];
+    if (prev.start < lagStart || curr.start > lagEnd) continue;
+    final dtHours = (curr.start - prev.start) / 3600.0;
+    if (dtHours <= 0 || dtHours > maxGapHours) continue;
+    if (curr.mean - prev.mean > kResetRefillJumpPercent) continue;
+    totalDrop += math.max(0.0, prev.mean - curr.mean);
+    totalHours += dtHours;
+    transitions++;
+  }
+  if (transitions < 2 || totalHours <= 0) return null;
+  return totalDrop / totalHours;
+}
+
+/// True when usable buckets span at least [weeks] full weeks.
+bool hasMinimumHistoryWeeks(
+  Iterable<HeadroomBucket> buckets, {
+  int weeks = 3,
+}) {
+  int? minStart;
+  int? maxStart;
+  for (final b in buckets) {
+    if (b.count == 0) continue;
+    minStart = minStart == null ? b.start : math.min(minStart, b.start);
+    maxStart = maxStart == null ? b.start : math.max(maxStart, b.start);
+  }
+  if (minStart == null || maxStart == null) return false;
+  return maxStart - minStart >= weeks * 7 * 86400;
 }

@@ -3051,6 +3051,68 @@ void main() {
       final added = (other['groups'] as List).last as Map;
       expect(added['displayName'], 'Other models');
       expect(((added['buckets'] as List).single as Map)['window'], '5h');
+
+      // An actively drawn omitted open pool (Gemini Models < 100%) is restored
+      // using its tightest fraction, while an open non-named helper stays ignored.
+      final gemini5hReset = now + 4000;
+      final openRestored = antigravitySummaryWithOmittedPool(
+        {
+          'groups': [
+            {
+              'displayName': 'Claude and GPT models',
+              'buckets': [
+                {
+                  'bucketId': '3p-weekly',
+                  'window': 'weekly',
+                  'remainingFraction': 0,
+                  'resetTime': now + 3 * 86400,
+                },
+              ],
+            },
+          ],
+        },
+        {
+          'models': {
+            'gemini-3.8-flash-tiered': {
+              'quotaInfo': {
+                'remainingFraction': 0.519658,
+                'resetTime': gemini5hReset,
+              },
+            },
+            'claude-opus-5-5-low': {
+              'quotaInfo': {'remainingFraction': 1, 'resetTime': now + 14400},
+            },
+          },
+        },
+        now,
+      )!;
+      final openWindows =
+          antigravityQuotaSummaryWindows(openRestored, now: now)!;
+      expect(openWindows.map((w) => w.label), ['5h', 'weekly']);
+      expect(openWindows.first.usedPercent, closeTo(48.0342, 0.01));
+      expect(openWindows.last.usedPercent, closeTo(100, 0.01));
+      final openPools = antigravityQuotaSummaryModelQuotas(openRestored);
+      expect(
+        openPools.map((p) => '${p.model} ${p.windowLabel}'),
+        ['Claude and GPT models weekly', 'Gemini Models 5h'],
+      );
+      expect(
+        antigravitySummaryWithOmittedPool(
+          summary,
+          {
+            'models': {
+              'mystery-model': {
+                'quotaInfo': {
+                  'remainingFraction': 0.5,
+                  'resetTime': now + 3600
+                },
+              },
+            },
+          },
+          now,
+        ),
+        isNull,
+      );
     });
 
     test('a summary bucket with a reset and omitted fraction is spent', () {
