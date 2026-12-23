@@ -152,7 +152,13 @@ class PreparedPluginBundleTests(unittest.IsolatedAsyncioTestCase):
                     )
                     discovered = await response(1)
                     self.assertIn(protocol_version, discovered["supportedVersions"])
-                    self.assertEqual(discovered["serverInfo"]["name"], "quotabot")
+                    self.assertEqual(
+                        discovered["_meta"]["io.modelcontextprotocol/serverInfo"][
+                            "name"
+                        ],
+                        "quotabot",
+                    )
+                    self.assertIn("tools", discovered["capabilities"])
                     list_params: dict[str, object] = {"_meta": meta}
                 else:
                     await send(
