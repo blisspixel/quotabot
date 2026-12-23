@@ -154,6 +154,13 @@ class WindsurfAdapter {
   }
 
   _WindsurfState _readWindsurfState(String dbPath) {
+    if (FileSystemEntity.typeSync(dbPath, followLinks: false) !=
+        FileSystemEntityType.file) {
+      throw FileSystemException(
+        'Windsurf state database must be a regular file',
+        dbPath,
+      );
+    }
     final db = sqlite3.open(dbPath, mode: OpenMode.readOnly);
     try {
       final placeholders = List.filled(

@@ -9,7 +9,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 LEGACY_REFS_PATH = ROOT / "tools" / "legacy_release_refs.json"
 # Add another human identity only after explicit maintainer review.

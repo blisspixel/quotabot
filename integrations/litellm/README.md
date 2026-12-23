@@ -85,7 +85,7 @@ account. Quota advice cannot switch a fixed deployment's credential.
    ```
 
    Python 3.15.2 is the default. Python 3.11 through 3.15.2 are tested.
-   litellm 1.109.1 declares Requires-Python >=3.10,<3.16 (checked 2026-11-15).
+   litellm 1.115.0 declares Requires-Python >=3.10,<3.16 (checked 2026-12-23).
    The requirements file locks the proxy dependency and its transitive
    packages with hashes. Dependabot reports available updates; selected
    versions are regenerated and tested on a first-party branch.

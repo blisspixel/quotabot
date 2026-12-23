@@ -13,17 +13,16 @@ import sys
 import tempfile
 import time
 import unittest
-import unittest.mock as mock
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
-from tools.native_code_inventory import inventory_native_code
 from tools import verify_windows_signatures, windows_timestamp_policy
+from tools.native_code_inventory import inventory_native_code
 from tools.verify_windows_signatures import (
     AuthenticodeMetadata,
     WindowsSignatureVerificationError,
 )
-
 
 VALID_SIGNTOOL_OUTPUT = b"""File: hidden
 Index  Algorithm  Timestamp
@@ -465,13 +464,15 @@ class SignaturePolicyTests(unittest.TestCase):
             receipt = parent / "receipt.json"
             receipt.write_text('{"prior":true}\n', encoding="utf-8")
             payload = {"schema": "example.v1", "verified": True}
-            with mock.patch.object(
-                verify_windows_signatures.os,
-                "replace",
-                side_effect=OSError("private replacement failure"),
+            with (
+                mock.patch.object(
+                    verify_windows_signatures.os,
+                    "replace",
+                    side_effect=OSError("private replacement failure"),
+                ),
+                self.assertRaises(WindowsSignatureVerificationError) as caught,
             ):
-                with self.assertRaises(WindowsSignatureVerificationError) as caught:
-                    verify_windows_signatures._write_json_receipt(receipt, payload)
+                verify_windows_signatures._write_json_receipt(receipt, payload)
             self.assertEqual(caught.exception.code, "receipt_output_invalid")
             self.assertEqual(receipt.read_text(encoding="utf-8"), '{"prior":true}\n')
             self.assertEqual(
@@ -479,13 +480,15 @@ class SignaturePolicyTests(unittest.TestCase):
                 [],
             )
 
-            with mock.patch.object(
-                verify_windows_signatures.os,
-                "fsync",
-                side_effect=OSError("private sync failure"),
+            with (
+                mock.patch.object(
+                    verify_windows_signatures.os,
+                    "fsync",
+                    side_effect=OSError("private sync failure"),
+                ),
+                self.assertRaises(WindowsSignatureVerificationError) as caught,
             ):
-                with self.assertRaises(WindowsSignatureVerificationError) as caught:
-                    verify_windows_signatures._write_json_receipt(receipt, payload)
+                verify_windows_signatures._write_json_receipt(receipt, payload)
             self.assertEqual(caught.exception.code, "receipt_output_invalid")
             self.assertEqual(receipt.read_text(encoding="utf-8"), '{"prior":true}\n')
             self.assertEqual(
@@ -677,9 +680,8 @@ class SignaturePolicyTests(unittest.TestCase):
             b"\x1f\x00",
         )
         for value in invalid:
-            with self.subTest(value=value):
-                with self.assertRaises(ValueError):
-                    windows_timestamp_policy._DerReader(value).read()
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                windows_timestamp_policy._DerReader(value).read()
 
         oid = windows_timestamp_policy._DerValue(
             tag=0x06,
@@ -846,24 +848,28 @@ class SignaturePolicyTests(unittest.TestCase):
             b"no signature table\n",
         )
         for output in invalid:
-            with self.subTest(output=output):
-                with self.assertRaisesRegex(
+            with (
+                self.subTest(output=output),
+                self.assertRaisesRegex(
                     WindowsSignatureVerificationError,
                     "policy could not be proven",
-                ):
-                    verify_windows_signatures.parse_signtool_policy(output)
+                ),
+            ):
+                verify_windows_signatures.parse_signtool_policy(output)
 
     def test_signtool_policy_rejects_oversized_output(self) -> None:
-        with mock.patch.object(
-            verify_windows_signatures,
-            "MAX_NATIVE_OUTPUT_BYTES",
-            4,
-        ):
-            with self.assertRaisesRegex(
+        with (
+            mock.patch.object(
+                verify_windows_signatures,
+                "MAX_NATIVE_OUTPUT_BYTES",
+                4,
+            ),
+            self.assertRaisesRegex(
                 WindowsSignatureVerificationError,
                 "output exceeded",
-            ):
-                verify_windows_signatures.parse_signtool_policy(b"12345")
+            ),
+        ):
+            verify_windows_signatures.parse_signtool_policy(b"12345")
 
     def test_expected_identity_is_strict_and_normalized(self) -> None:
         self.assertEqual(
@@ -871,19 +877,23 @@ class SignaturePolicyTests(unittest.TestCase):
             "AA" * 20,
         )
         for thumbprint in ("", "A" * 39, "G" * 40):
-            with self.subTest(thumbprint=thumbprint):
-                with self.assertRaisesRegex(
+            with (
+                self.subTest(thumbprint=thumbprint),
+                self.assertRaisesRegex(
                     WindowsSignatureVerificationError,
                     "expected signer policy is invalid",
-                ):
-                    verify_windows_signatures._normalize_thumbprint(thumbprint)
+                ),
+            ):
+                verify_windows_signatures._normalize_thumbprint(thumbprint)
         for subject in ("", " CN=Example", "CN=Example\nInjected"):
-            with self.subTest(subject=subject):
-                with self.assertRaisesRegex(
+            with (
+                self.subTest(subject=subject),
+                self.assertRaisesRegex(
                     WindowsSignatureVerificationError,
                     "expected signer policy is invalid",
-                ):
-                    verify_windows_signatures._validate_subject(subject)
+                ),
+            ):
+                verify_windows_signatures._validate_subject(subject)
 
     def test_bounded_verifier_helpers_fail_closed(self) -> None:
         with self.assertRaisesRegex(ValueError, "unknown verification error code"):
@@ -1019,18 +1029,18 @@ class SignaturePolicyTests(unittest.TestCase):
                         "_read_authenticode_metadata",
                         return_value=metadata,
                     ),
+                    self.assertRaises(WindowsSignatureVerificationError) as caught,
                 ):
-                    with self.assertRaises(WindowsSignatureVerificationError) as caught:
-                        verify_windows_signatures._verify_pe(
-                            Path("hidden.exe"),
-                            relative_path="bin/quotabot.exe",
-                            sha256="c" * 64,
-                            expected_subject="CN=Expected",
-                            expected_thumbprint="A" * 40,
-                            signtool_path=Path("signtool.exe"),
-                            powershell_path=Path("powershell.exe"),
-                            deadline=time.monotonic() + 10,
-                        )
+                    verify_windows_signatures._verify_pe(
+                        Path("hidden.exe"),
+                        relative_path="bin/quotabot.exe",
+                        sha256="c" * 64,
+                        expected_subject="CN=Expected",
+                        expected_thumbprint="A" * 40,
+                        signtool_path=Path("signtool.exe"),
+                        powershell_path=Path("powershell.exe"),
+                        deadline=time.monotonic() + 10,
+                    )
                 self.assertEqual(caught.exception.code, code)
                 self.assertEqual(
                     caught.exception.relative_path,
@@ -1184,35 +1194,39 @@ class SignaturePolicyTests(unittest.TestCase):
 
     def test_native_timeout_and_output_limits_fail_closed(self) -> None:
         executable = str(Path(sys.executable).resolve())
-        with mock.patch.object(
-            verify_windows_signatures,
-            "NATIVE_COMMAND_TIMEOUT_SECONDS",
-            0.05,
-        ):
-            with self.assertRaisesRegex(
+        with (
+            mock.patch.object(
+                verify_windows_signatures,
+                "NATIVE_COMMAND_TIMEOUT_SECONDS",
+                0.05,
+            ),
+            self.assertRaisesRegex(
                 WindowsSignatureVerificationError,
                 "timed out",
-            ):
-                verify_windows_signatures._run_native(
-                    [executable, "-c", "import time; time.sleep(5)"],
-                    target=Path("candidate.exe"),
-                    deadline=time.monotonic() + 10,
-                )
-
-        with mock.patch.object(
-            verify_windows_signatures,
-            "MAX_NATIVE_OUTPUT_BYTES",
-            4,
+            ),
         ):
-            with self.assertRaisesRegex(
+            verify_windows_signatures._run_native(
+                [executable, "-c", "import time; time.sleep(5)"],
+                target=Path("candidate.exe"),
+                deadline=time.monotonic() + 10,
+            )
+
+        with (
+            mock.patch.object(
+                verify_windows_signatures,
+                "MAX_NATIVE_OUTPUT_BYTES",
+                4,
+            ),
+            self.assertRaisesRegex(
                 WindowsSignatureVerificationError,
                 "output exceeded",
-            ):
-                verify_windows_signatures._run_native(
-                    [executable, "-c", "print('12345', end='')"],
-                    target=Path("candidate.exe"),
-                    deadline=time.monotonic() + 10,
-                )
+            ),
+        ):
+            verify_windows_signatures._run_native(
+                [executable, "-c", "print('12345', end='')"],
+                target=Path("candidate.exe"),
+                deadline=time.monotonic() + 10,
+            )
 
     def test_structured_metadata_rejects_non_string_values(self) -> None:
         payload = {
@@ -1229,20 +1243,22 @@ class SignaturePolicyTests(unittest.TestCase):
             stdout=json.dumps(payload).encode(),
             stderr=b"",
         )
-        with mock.patch.object(
-            verify_windows_signatures,
-            "_run_native",
-            return_value=completed,
-        ):
-            with self.assertRaisesRegex(
+        with (
+            mock.patch.object(
+                verify_windows_signatures,
+                "_run_native",
+                return_value=completed,
+            ),
+            self.assertRaisesRegex(
                 WindowsSignatureVerificationError,
                 "metadata is incomplete or invalid",
-            ):
-                verify_windows_signatures._read_authenticode_metadata(
-                    Path("hidden.exe"),
-                    powershell_path=Path("powershell.exe"),
-                    deadline=time.monotonic() + 10,
-                )
+            ),
+        ):
+            verify_windows_signatures._read_authenticode_metadata(
+                Path("hidden.exe"),
+                powershell_path=Path("powershell.exe"),
+                deadline=time.monotonic() + 10,
+            )
 
         invalid_results = (
             subprocess.CompletedProcess(args=[], returncode=1, stdout=b"", stderr=b""),
@@ -1548,20 +1564,22 @@ class NativeWindowsSignatureTests(unittest.TestCase):
                 notice.write_text("after", encoding="utf-8")
                 return result
 
-            with mock.patch.object(
-                verify_windows_signatures,
-                "_verify_pe",
-                side_effect=mutate_after_verify,
+            with (
+                mock.patch.object(
+                    verify_windows_signatures,
+                    "_verify_pe",
+                    side_effect=mutate_after_verify,
+                ),
+                self.assertRaises(WindowsSignatureVerificationError) as changed,
             ):
-                with self.assertRaises(WindowsSignatureVerificationError) as changed:
-                    verify_windows_signatures.verify_windows_signatures(
-                        root,
-                        manifest_path=manifest,
-                        surface="cli",
-                        architecture="x64",
-                        expected_signer_subject=metadata.signer_subject or "",
-                        expected_signer_thumbprint=metadata.signer_thumbprint or "",
-                    )
+                verify_windows_signatures.verify_windows_signatures(
+                    root,
+                    manifest_path=manifest,
+                    surface="cli",
+                    architecture="x64",
+                    expected_signer_subject=metadata.signer_subject or "",
+                    expected_signer_thumbprint=metadata.signer_thumbprint or "",
+                )
             self.assertEqual(changed.exception.code, "candidate_changed")
 
     def test_cli_failure_is_path_private_and_success_is_json(self) -> None:

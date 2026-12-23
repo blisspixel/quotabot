@@ -7,7 +7,6 @@ from collections.abc import Iterable
 from typing import TypedDict
 from urllib.parse import urlsplit
 
-
 _REQUIRED_ROUTING_TOOLS = ("suggest_provider", "suggest_model")
 _LOOPBACK_MCP_URL_PATTERN = re.compile(
     r"^https?://(?:localhost|127\.0\.0\.1|\[::1\])"

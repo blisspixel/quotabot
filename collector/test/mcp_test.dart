@@ -591,6 +591,7 @@ void main() {
       RouteLeaseStore leaseStore = const NoopRouteLeaseStore(),
       BurnProvider? burnProvider,
       bool enableSubscriptionTimers = false,
+      int Function()? now,
       Map<String, List<ModelInfo>> catalog = const {
         'claude': [
           ModelInfo(
@@ -635,7 +636,7 @@ void main() {
         cachedSnapshot: cachedSnapshot,
         leaseStore: leaseStore,
         enableSubscriptionTimers: enableSubscriptionTimers,
-        now: () => _now,
+        now: now ?? () => _now,
         profileLoader: profileLoader,
         catalog: catalog,
       );
@@ -2205,6 +2206,75 @@ void main() {
         contains('local runtimes'),
       );
     });
+
+    test(
+      'reserve_provider validates arguments before live collection and anchors now after collection',
+      () async {
+        var clock = _now;
+        var snapshots = 0;
+        final store = InMemoryRouteLeaseStore(idFactory: () => 'slow-lease-1');
+        await connect(
+          const [],
+          leaseStore: store,
+          now: () => clock,
+          snapshotProvider: () async {
+            snapshots++;
+            clock += 20;
+            return _fixture();
+          },
+        );
+
+        final badTtl = await client.callTool(
+          const CallToolRequest(
+            name: 'reserve_provider',
+            arguments: {'lease_seconds': 5},
+          ),
+        );
+        expect(badTtl.structuredContent?['reserved'], isFalse);
+        expect(badTtl.structuredContent?['reason'], contains('lease_seconds'));
+        expect(snapshots, 0);
+
+        final badWeight = await client.callTool(
+          const CallToolRequest(
+            name: 'reserve_provider',
+            arguments: {'weight_percent': 0},
+          ),
+        );
+        expect(badWeight.structuredContent?['reserved'], isFalse);
+        expect(
+            badWeight.structuredContent?['reason'], contains('weight_percent'));
+        expect(snapshots, 0);
+
+        final reserved = await client.callTool(
+          const CallToolRequest(
+            name: 'reserve_provider',
+            arguments: {'lease_seconds': 15},
+          ),
+        );
+        expect(snapshots, 1);
+        expect(reserved.structuredContent?['reserved'], isTrue);
+        expect(reserved.structuredContent?['as_of'], _now + 20);
+        final lease =
+            reserved.structuredContent?['lease'] as Map<String, dynamic>;
+        expect(lease['created_at'], _now + 20);
+        expect(lease['expires_at'], _now + 35);
+
+        final suggested = await client.callTool(
+          const CallToolRequest(name: 'suggest_provider'),
+        );
+        expect(suggested.structuredContent?['as_of'], _now + 40);
+
+        final models = await client.callTool(
+          const CallToolRequest(name: 'list_models'),
+        );
+        expect(models.structuredContent?['generated_at'], _now + 60);
+
+        final suggestedModel = await client.callTool(
+          const CallToolRequest(name: 'suggest_model'),
+        );
+        expect(suggestedModel.structuredContent?['generated_at'], _now + 80);
+      },
+    );
 
     test('reserve_provider rejects an out-of-range lease TTL', () async {
       await connect(_fixture());

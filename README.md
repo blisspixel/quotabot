@@ -11,6 +11,7 @@ runtimes (loaded models, active context, and memory/hardware fit) so you can
 route on-device directly or fall back when subscription caps run low.
 
 > **Current stable:** 0.11.28. quotabot remains under active 0.x development.
+> **Pending publication:** 0.12.0.
 > **Next:** installed harness proof, idle-machine account freshness, a positive
 > on-device producer, and a supported Claude quota integration remain open.
 > Native signing proceeds alongside product development and remains a 1.0
@@ -93,6 +94,7 @@ multi-machine setup, updates, rollback, and uninstall.
 | Pick a concrete model for a task | `quotabot suggest --task=hard` |
 | Inspect model availability and budget | `quotabot models` |
 | Check one provider or watch live changes | `quotabot check claude` / `quotabot top` |
+| Wait for recovery or report outcome | `quotabot wait claude` / `quotabot report-outcome` |
 | Inspect reported token activity | `quotabot activity` / `quotabot activity --codex-account` |
 | Inspect saved Omarchy account windows | `quotabot omarchy-accounts` |
 | Hide a cancelled subscription | `quotabot hide kiro` |

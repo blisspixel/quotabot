@@ -243,10 +243,11 @@ void restrictOwnerOnlyFile(
         isDirectory: false,
       );
     } else {
+      final execute = run ?? _runPermissionCommand;
       final chmod = _posixChmodExecutable();
       final targetPath = file.absolute.path;
-      Process.runSync(chmod, ['600', targetPath]);
-      if (Platform.isMacOS) Process.runSync(chmod, ['-N', targetPath]);
+      execute(chmod, ['600', targetPath]);
+      if (Platform.isMacOS) execute(chmod, ['-N', targetPath]);
     }
   } catch (_) {}
 }
@@ -381,10 +382,11 @@ void restrictOwnerOnlyDirectory(
         isDirectory: true,
       );
     } else {
+      final execute = run ?? _runPermissionCommand;
       final chmod = _posixChmodExecutable();
       final targetPath = dir.absolute.path;
-      Process.runSync(chmod, ['700', targetPath]);
-      if (Platform.isMacOS) Process.runSync(chmod, ['-N', targetPath]);
+      execute(chmod, ['700', targetPath]);
+      if (Platform.isMacOS) execute(chmod, ['-N', targetPath]);
     }
     if (cacheable) _hardenedDirectories.add(key);
   } catch (_) {}

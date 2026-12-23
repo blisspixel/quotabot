@@ -648,4 +648,27 @@ void main() {
       );
     });
   });
+
+  group('POSIX permission runner forwarding', () {
+    test('restrictOwnerOnly helpers invoke injected runner on POSIX', () {
+      if (Platform.isWindows) return;
+      final temp = Directory.systemTemp.createTempSync('quotabot_posix_run_');
+      addTearDown(() {
+        if (temp.existsSync()) temp.deleteSync(recursive: true);
+      });
+      final file = File('${temp.path}/meta.json')..writeAsStringSync('{}');
+      final dir = Directory('${temp.path}/sub');
+      final calls = <(String, List<String>)>[];
+      ProcessResult fakeRun(String executable, List<String> arguments) {
+        calls.add((executable, List<String>.from(arguments)));
+        return ProcessResult(1, 0, '', '');
+      }
+
+      restrictOwnerOnlyFile(file, run: fakeRun);
+      restrictOwnerOnlyDirectory(dir, run: fakeRun);
+
+      expect(calls.any((call) => call.$2.first == '600'), isTrue);
+      expect(calls.any((call) => call.$2.first == '700'), isTrue);
+    });
+  });
 }

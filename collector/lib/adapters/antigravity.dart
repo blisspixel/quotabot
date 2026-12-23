@@ -1333,8 +1333,12 @@ class AntigravityAdapter {
         bytes.addAll(chunk);
       }).asFuture<void>();
       final stderrDrain = process.stderr.drain<void>();
-      final exitCode = await process.exitCode.timeout(_agyUsageTimeout);
-      await Future.wait([stdoutDone, stderrDrain]).timeout(_agyUsageTimeout);
+      final results = await Future.wait<Object?>([
+        process.exitCode,
+        stdoutDone,
+        stderrDrain,
+      ]).timeout(_agyUsageTimeout);
+      final exitCode = results[0] as int;
       if (overflow || exitCode != 0 || bytes.isEmpty) return null;
       final decoded = jsonDecode(utf8.decode(bytes, allowMalformed: false));
       return antigravityQuotaSummaryFromAgyUsageJson(decoded);
@@ -1352,6 +1356,13 @@ class AntigravityAdapter {
   /// Returns account metadata from the SQLite DB. The IDE access token is a
   /// fallback used only when quotabot has no grant of its own.
   static AntigravityLocalState _readLocalState(String dbPath) {
+    if (FileSystemEntity.typeSync(dbPath, followLinks: false) !=
+        FileSystemEntityType.file) {
+      throw FileSystemException(
+        'Antigravity state database must be a regular file',
+        dbPath,
+      );
+    }
     final db = sqlite3.open(dbPath, mode: OpenMode.readOnly);
     try {
       String? authRaw = _value(db, 'antigravityAuthStatus');

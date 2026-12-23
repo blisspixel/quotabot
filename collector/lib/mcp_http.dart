@@ -179,43 +179,43 @@ class QuotabotStreamableHttpServer {
   }
 
   Future<void> _handleRequest(HttpRequest request) async {
-    if (request.method == 'OPTIONS') {
-      await _rejectPlain(request, status: HttpStatus.ok, body: '');
-      return;
-    }
-    if (request.uri.path != path) {
-      await _rejectPlain(
-        request,
-        status: HttpStatus.notFound,
-        body: 'Not Found',
-      );
-      return;
-    }
-    if (request.method != 'GET' &&
-        request.method != 'POST' &&
-        request.method != 'DELETE') {
-      await _rejectPlain(
-        request,
-        status: HttpStatus.methodNotAllowed,
-        body: 'Method Not Allowed',
-        headers: {
-          HttpHeaders.allowHeader: 'GET, POST, DELETE, OPTIONS',
-        },
-      );
-      return;
-    }
-    if (!_hasBearerToken(request, bearerToken)) {
-      await _rejectUnauthorized(request);
-      return;
-    }
-    if (request.method == 'POST' &&
-        (request.contentLength < 0 ||
-            request.contentLength > maxMcpHttpRequestBytes)) {
-      await _rejectPayloadTooLarge(request);
-      return;
-    }
-
     try {
+      if (request.method == 'OPTIONS') {
+        await _rejectPlain(request, status: HttpStatus.ok, body: '');
+        return;
+      }
+      if (request.uri.path != path) {
+        await _rejectPlain(
+          request,
+          status: HttpStatus.notFound,
+          body: 'Not Found',
+        );
+        return;
+      }
+      if (request.method != 'GET' &&
+          request.method != 'POST' &&
+          request.method != 'DELETE') {
+        await _rejectPlain(
+          request,
+          status: HttpStatus.methodNotAllowed,
+          body: 'Method Not Allowed',
+          headers: {
+            HttpHeaders.allowHeader: 'GET, POST, DELETE, OPTIONS',
+          },
+        );
+        return;
+      }
+      if (!_hasBearerToken(request, bearerToken)) {
+        await _rejectUnauthorized(request);
+        return;
+      }
+      if (request.method == 'POST' &&
+          (request.contentLength < 0 ||
+              request.contentLength > maxMcpHttpRequestBytes)) {
+        await _rejectPayloadTooLarge(request);
+        return;
+      }
+
       switch (request.method) {
         case 'POST':
           await _handlePost(request);
@@ -346,7 +346,19 @@ class QuotabotStreamableHttpServer {
       );
 
   Future<void> _handlePost(HttpRequest request) async {
-    final sessionId = request.headers.value('mcp-session-id');
+    final sessionHeaders = request.headers['mcp-session-id'];
+    if (sessionHeaders != null && sessionHeaders.length > 1) {
+      await _jsonRpcError(
+        request,
+        httpStatus: HttpStatus.badRequest,
+        errorCode: ErrorCode.invalidRequest,
+        message: 'Invalid session ID',
+      );
+      return;
+    }
+    final sessionId = sessionHeaders != null && sessionHeaders.isNotEmpty
+        ? sessionHeaders.single
+        : null;
     if (sessionId != null && !_transports.containsKey(sessionId)) {
       await _jsonRpcError(
         request,
@@ -521,7 +533,18 @@ class QuotabotStreamableHttpServer {
   }
 
   Future<void> _handleSessionRequest(HttpRequest request) async {
-    final sessionId = request.headers.value('mcp-session-id');
+    final sessionHeaders = request.headers['mcp-session-id'];
+    if (sessionHeaders != null && sessionHeaders.length > 1) {
+      await _rejectPlain(
+        request,
+        status: HttpStatus.badRequest,
+        body: 'Invalid session ID',
+      );
+      return;
+    }
+    final sessionId = sessionHeaders != null && sessionHeaders.isNotEmpty
+        ? sessionHeaders.single
+        : null;
     if (sessionId == null) {
       await _rejectPlain(
         request,
@@ -687,8 +710,9 @@ String _mcpSessionId() {
 }
 
 bool _hasBearerToken(HttpRequest request, String expected) {
-  final value = request.headers.value(HttpHeaders.authorizationHeader);
-  if (value == null) return false;
+  final values = request.headers[HttpHeaders.authorizationHeader];
+  if (values == null || values.length != 1) return false;
+  final value = values.single;
   final index = value.indexOf(' ');
   if (index <= 0) return false;
   final scheme = value.substring(0, index).toLowerCase();

@@ -46,17 +46,15 @@ import stat
 import subprocess
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
-from local_metadata import (
-    is_loopback_url as _is_loopback_url,
-    local_metadata_request as _local_metadata_request,
-    run_metadata_operation as _run_metadata_operation,
-)
+from local_metadata import is_loopback_url as _is_loopback_url
+from local_metadata import local_metadata_request as _local_metadata_request
+from local_metadata import run_metadata_operation as _run_metadata_operation
 
 try:  # LiteLLM is present when this runs inside the proxy.
     from litellm.integrations.custom_logger import CustomLogger
-except Exception:  # pragma: no cover - allows importing/testing without litellm.
+except Exception:  # noqa: BLE001 - allow importing/testing without litellm runtime
 
     class CustomLogger:  # type: ignore
         """Minimal stand-in so the module imports without LiteLLM installed."""
@@ -73,7 +71,7 @@ def _default_metrics_dir() -> Path:
     return Path.home() / ".quotabot"
 
 
-def _safe_metrics_path(raw: Optional[str]) -> Optional[str]:
+def _safe_metrics_path(raw: str | None) -> str | None:
     if not raw:
         return None
     try:
@@ -84,7 +82,7 @@ def _safe_metrics_path(raw: Optional[str]) -> Optional[str]:
         path = path.resolve(strict=False)
         path.relative_to(base)
         return str(path)
-    except Exception:
+    except (OSError, ValueError):
         return None
 
 
@@ -96,7 +94,7 @@ def _windows_system_executable(name: str) -> str:
     return str(Path(root) / "System32" / name)
 
 
-def _windows_acl_principal() -> Optional[str]:
+def _windows_acl_principal() -> str | None:
     try:
         result = subprocess.run(
             [_windows_system_executable("whoami.exe"), "/user", "/fo", "csv"],
@@ -104,7 +102,7 @@ def _windows_acl_principal() -> Optional[str]:
             capture_output=True,
             text=True,
         )
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         return None
     if result.returncode != 0:
         return None
@@ -126,16 +124,18 @@ def _restrict_owner_only_file(path: Path) -> None:
                 check=False,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                timeout=5,
             )
             subprocess.run(
                 [icacls, str(path), "/grant:r", f"{principal}:F"],
                 check=False,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                timeout=5,
             )
         else:
             path.chmod(0o600)
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         return
 
 
@@ -152,16 +152,18 @@ def _restrict_owner_only_directory(path: Path) -> None:
                 check=False,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                timeout=5,
             )
             subprocess.run(
                 [icacls, str(path), "/grant:r", f"{principal}:(OI)(CI)F"],
                 check=False,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                timeout=5,
             )
         else:
             path.chmod(0o700)
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         return
 
 
@@ -200,11 +202,11 @@ def _default_http_token_path() -> Path:
     return base / "quotabot" / "http" / "mutation_token"
 
 
-def _load_local_http_token() -> Optional[str]:
+def _load_local_http_token() -> str | None:
     supplied = _optional_text(os.environ.get("QUOTABOT_HTTP_TOKEN"))
     if supplied:
         return supplied if re.fullmatch(r"[A-Za-z0-9_-]{32,128}", supplied) else None
-    fd: Optional[int] = None
+    fd: int | None = None
     try:
         path = _default_http_token_path()
         if path.is_symlink():
@@ -237,7 +239,7 @@ class _Availability(list[dict[str, Any]]):
     def __init__(
         self,
         entries: list[dict[str, Any]],
-        decision_id: Optional[str],
+        decision_id: str | None,
     ) -> None:
         super().__init__(entries)
         self.decision_id = decision_id
@@ -256,14 +258,14 @@ class _MutationResult:
 class _LeaseChoice:
     """One atomically reserved remote candidate."""
 
-    __slots__ = ("candidate", "info", "lease_id", "decision_id")
+    __slots__ = ("candidate", "decision_id", "info", "lease_id")
 
     def __init__(
         self,
         candidate: Candidate,
         info: dict[str, Any],
         lease_id: str,
-        decision_id: Optional[str],
+        decision_id: str | None,
     ) -> None:
         self.candidate = candidate
         self.info = info
@@ -290,21 +292,21 @@ class Candidate:
     """
 
     __slots__ = (
-        "deployment",
-        "provider",
         "account",
+        "deployment",
         "local",
-        "spend",
         "overages_disabled",
+        "provider",
+        "spend",
     )
 
     def __init__(
         self,
         deployment: str,
-        provider: Optional[str] = None,
-        account: Optional[str] = None,
+        provider: str | None = None,
+        account: str | None = None,
         local: bool = False,
-        spend: Optional[str] = None,
+        spend: str | None = None,
         overages_disabled: bool = False,
     ) -> None:
         self.deployment = deployment
@@ -318,13 +320,13 @@ class Candidate:
         self.overages_disabled = overages_disabled is True if not self.local else True
 
 
-def _optional_text(value: Any) -> Optional[str]:
+def _optional_text(value: Any) -> str | None:
     if isinstance(value, str) and value.strip():
         return value.strip()
     return None
 
 
-def _normalize_spend(value: Optional[str]) -> str:
+def _normalize_spend(value: str | None) -> str:
     normalized = (value or "paid_api").strip().lower().replace("-", "_")
     if normalized in {"quota", "quota_plan", "subscription", "subscription_quota"}:
         return "quota_plan"
@@ -405,13 +407,13 @@ class AgentRule:
     skips headroom routing after spend-policy checks; ``model`` redirects the
     agent to a logical model that is then routed normally."""
 
-    __slots__ = ("pin", "model", "pin_spend", "pin_overages_disabled")
+    __slots__ = ("model", "pin", "pin_overages_disabled", "pin_spend")
 
     def __init__(
         self,
-        pin: Optional[str] = None,
-        model: Optional[str] = None,
-        pin_spend: Optional[str] = None,
+        pin: str | None = None,
+        model: str | None = None,
+        pin_spend: str | None = None,
         pin_overages_disabled: bool = False,
     ) -> None:
         self.pin = pin
@@ -438,9 +440,9 @@ class Policy:
         block_unsafe_passthrough: bool = default_block_unsafe_passthrough,
         lease_seconds: int = default_lease_seconds,
         lease_weight_percent: float = default_lease_weight_percent,
-        metrics_path: Optional[str] = None,
-        models: Optional[dict[str, list[Candidate]]] = None,
-        agents: Optional[dict[str, AgentRule]] = None,
+        metrics_path: str | None = None,
+        models: dict[str, list[Candidate]] | None = None,
+        agents: dict[str, AgentRule] | None = None,
     ) -> None:
         self.quotabot_url = quotabot_url
         self.snapshot_ttl_seconds = snapshot_ttl_seconds
@@ -476,7 +478,7 @@ class Policy:
         self.comfort_threshold = max(0.0, min(float(self.comfort_threshold), 100.0))
 
     @classmethod
-    def load(cls, path: Path) -> "Policy":
+    def load(cls, path: Path) -> Policy:
         import yaml  # Local import: only needed when a policy file is used.
 
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -551,7 +553,7 @@ class QuotabotRouter(CustomLogger):
     module and can be overridden with the ``QUOTABOT_ROUTING`` env var.
     """
 
-    def __init__(self, policy_path: Optional[str] = None) -> None:
+    def __init__(self, policy_path: str | None = None) -> None:
         configured_path = policy_path or os.environ.get("QUOTABOT_ROUTING")
         path = _expand(
             configured_path or str(Path(__file__).with_name("quotabot-routing.yaml"))
@@ -568,7 +570,7 @@ class QuotabotRouter(CustomLogger):
                 self._policy_load_failed = True
             else:
                 self.policy = Policy()
-        except Exception:
+        except Exception:  # noqa: BLE001 - fail closed into rejecting managed routes
             # Keep the proxy importable, but reject requests because an empty
             # policy would make intended managed names look unmanaged.
             self.policy = Policy()
@@ -579,11 +581,11 @@ class QuotabotRouter(CustomLogger):
         # list's truthiness: a legitimately empty ranked list (e.g. only local
         # runtimes connected) must still be cached for the TTL, or every request
         # would trigger a fresh synchronous loopback fetch.
-        self._cache_at: Optional[float] = None
+        self._cache_at: float | None = None
         # Briefly cache an unavailable or invalid response as well. Without a
         # negative cache, every managed request can block on the same two-second
         # loopback timeout during an outage, defeating the local fail-soft path.
-        self._unavailable_at: Optional[float] = None
+        self._unavailable_at: float | None = None
         self._lock = asyncio.Lock()
 
     # -- routing ------------------------------------------------------------
@@ -594,7 +596,7 @@ class QuotabotRouter(CustomLogger):
         cache: Any,
         data: dict,
         call_type: str,
-    ) -> Optional[dict]:
+    ) -> dict | None:
         # Request metadata is client-controlled in many LiteLLM deployments.
         # Remove our reserved analytics keys before routing so a passthrough
         # request cannot claim that paid API traffic was local or quota-backed.
@@ -623,9 +625,7 @@ class QuotabotRouter(CustomLogger):
             return data
         return data
 
-    async def _route(
-        self, requested: Optional[str], data: dict, key: Any
-    ) -> Optional[str]:
+    async def _route(self, requested: str | None, data: dict, key: Any) -> str | None:
         if self._policy_load_failed:
             raise UnsafeRouteError("quotabot routing policy could not be loaded safely")
 
@@ -720,11 +720,11 @@ class QuotabotRouter(CustomLogger):
     @staticmethod
     def _mark_route(
         data: dict,
-        candidate: Optional[Candidate] = None,
-        info: Optional[dict[str, Any]] = None,
-        spend: Optional[str] = None,
-        decision_id: Optional[str] = None,
-        lease_id: Optional[str] = None,
+        candidate: Candidate | None = None,
+        info: dict[str, Any] | None = None,
+        spend: str | None = None,
+        decision_id: str | None = None,
+        lease_id: str | None = None,
     ) -> None:
         meta = QuotabotRouter._managed_metadata(data)
         meta[_ROUTE_METADATA_KEY] = True
@@ -770,7 +770,7 @@ class QuotabotRouter(CustomLogger):
 
     def _request_is_managed(
         self,
-        requested: Optional[str],
+        requested: str | None,
         data: dict,
         key: Any,
     ) -> bool:
@@ -790,7 +790,7 @@ class QuotabotRouter(CustomLogger):
 
     def _spend_allowed(
         self,
-        spend: Optional[str],
+        spend: str | None,
         overages_disabled: bool = False,
     ) -> bool:
         if spend == "local":
@@ -799,7 +799,7 @@ class QuotabotRouter(CustomLogger):
             return overages_disabled
         return self.policy.allow_paid_api
 
-    def _unsafe_passthrough(self, requested: Optional[str]) -> Optional[str]:
+    def _unsafe_passthrough(self, requested: str | None) -> str | None:
         if self.policy.block_unsafe_passthrough:
             raise UnsafeRouteError(
                 f'quotabot has no safe no-surprise-billing route for "{requested}"'
@@ -807,7 +807,7 @@ class QuotabotRouter(CustomLogger):
         return requested
 
     @staticmethod
-    def _agent_id(data: dict, key: Any) -> Optional[str]:
+    def _agent_id(data: dict, key: Any) -> str | None:
         """Best-effort identity for per-agent rules.
 
         Only LiteLLM key identity is trusted for per-agent rules. Request
@@ -822,7 +822,7 @@ class QuotabotRouter(CustomLogger):
 
     # -- quotabot snapshot --------------------------------------------------
 
-    async def _availability(self) -> Optional[list[dict[str, Any]]]:
+    async def _availability(self) -> list[dict[str, Any]] | None:
         """Returns ranked candidate info from quotabot's /suggest, cached for
         ``snapshot_ttl_seconds``. None when quotabot is unreachable."""
         async with self._lock:
@@ -871,7 +871,7 @@ class QuotabotRouter(CustomLogger):
             self._unavailable_at = None
             return self._cache
 
-    def _fetch_suggest(self) -> Optional[dict]:
+    def _fetch_suggest(self) -> dict | None:
         if not _is_loopback_url(self.policy.quotabot_url):
             return None
         raw = _local_metadata_request(
@@ -892,8 +892,8 @@ class QuotabotRouter(CustomLogger):
         candidates: list[Candidate],
         ranked: list[dict[str, Any]],
         floor: float,
-        prior_decision_id: Optional[str],
-    ) -> Optional[_LeaseChoice]:
+        prior_decision_id: str | None,
+    ) -> _LeaseChoice | None:
         """Atomically chooses and leases one eligible remote candidate.
 
         The local server evaluates the complete candidate set while holding the
@@ -902,7 +902,7 @@ class QuotabotRouter(CustomLogger):
         """
         bound_candidates = _reservation_candidates(candidates, ranked)
         targets: list[dict[str, str]] = []
-        seen: set[tuple[str, Optional[str]]] = set()
+        seen: set[tuple[str, str | None]] = set()
         for candidate in bound_candidates:
             provider = candidate.provider
             if not provider:
@@ -1016,7 +1016,7 @@ class QuotabotRouter(CustomLogger):
         self,
         path: str,
         payload: dict[str, object],
-    ) -> Optional[_MutationResult]:
+    ) -> _MutationResult | None:
         if not _is_loopback_url(self.policy.quotabot_url):
             return None
         token = _load_local_http_token()
@@ -1029,7 +1029,7 @@ class QuotabotRouter(CustomLogger):
         path: str,
         payload: dict[str, Any],
         token: str,
-    ) -> Optional[dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         if not _is_loopback_url(self.policy.quotabot_url):
             return None
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -1086,12 +1086,12 @@ class QuotabotRouter(CustomLogger):
                     "latency_ms": _latency_ms(start_time, end_time),
                 }
                 await asyncio.to_thread(self._append_metric, record)
-        except Exception:
+        except Exception:  # noqa: BLE001 - routing callbacks must remain fail-soft
             _LOGGER.warning("quotabot metrics write failed; routing callback continued")
         finally:
             try:
                 await self._release_route_lease(route_meta)
-            except Exception:
+            except Exception:  # noqa: BLE001 - routing callbacks must remain fail-soft
                 _LOGGER.warning(
                     "quotabot lease release failed; lease will expire by TTL"
                 )
@@ -1133,12 +1133,12 @@ class QuotabotRouter(CustomLogger):
                     "error_type": _error_type(exception),
                 }
                 await asyncio.to_thread(self._append_metric, record)
-        except Exception:
+        except Exception:  # noqa: BLE001 - routing callbacks must remain fail-soft
             _LOGGER.warning("quotabot metrics write failed; routing callback continued")
         finally:
             try:
                 await self._release_route_lease(route_meta)
-            except Exception:
+            except Exception:  # noqa: BLE001 - routing callbacks must remain fail-soft
                 _LOGGER.warning(
                     "quotabot lease release failed; lease will expire by TTL"
                 )
@@ -1159,7 +1159,7 @@ class QuotabotRouter(CustomLogger):
             return
         _restrict_owner_only_directory(path.parent)
         flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
-        fd: Optional[int] = os.open(path, flags, 0o600)
+        fd: int | None = os.open(path, flags, 0o600)
         try:
             st = os.fstat(fd)
             if not stat.S_ISREG(st.st_mode):
@@ -1197,7 +1197,7 @@ def _best_ranked_candidate(
     candidates: list[Candidate],
     ranked: list[dict[str, Any]],
     floor: float,
-) -> Optional[tuple[Candidate, dict[str, Any]]]:
+) -> tuple[Candidate, dict[str, Any]] | None:
     for info in ranked:
         # Routing is a billing boundary. Accept only the exact versioned field
         # types the quotabot contract emits so malformed values such as the
@@ -1274,7 +1274,7 @@ def _candidate_for_reserved_target(
     candidates: list[Candidate],
     provider: str,
     account: str,
-) -> Optional[Candidate]:
+) -> Candidate | None:
     # Reservation targets must already bind one deployment to one account.
     for candidate in candidates:
         if (
@@ -1308,7 +1308,7 @@ def _metric_info_for_candidate(
     return out
 
 
-def _effective_headroom(info: dict[str, Any]) -> Optional[float]:
+def _effective_headroom(info: dict[str, Any]) -> float | None:
     value = info.get("effective_headroom_percent")
     if value is None:
         value = info.get("headroom_percent")
@@ -1318,7 +1318,7 @@ def _effective_headroom(info: dict[str, Any]) -> Optional[float]:
     return parsed if math.isfinite(parsed) and 0 <= parsed <= 100 else None
 
 
-def _string_field(source: Optional[dict[str, Any]], key: str) -> Optional[str]:
+def _string_field(source: dict[str, Any] | None, key: str) -> str | None:
     if not source:
         return None
     value = source.get(key)
@@ -1327,7 +1327,7 @@ def _string_field(source: Optional[dict[str, Any]], key: str) -> Optional[str]:
     return None
 
 
-def _valid_decision_id(value: Optional[str]) -> bool:
+def _valid_decision_id(value: str | None) -> bool:
     if value is None:
         return False
     parts = value.split("-")
@@ -1341,16 +1341,16 @@ def _valid_decision_id(value: Optional[str]) -> bool:
     )
 
 
-def _valid_lease_id(value: Optional[str]) -> bool:
+def _valid_lease_id(value: str | None) -> bool:
     return value is not None and _LEASE_ID_PATTERN.fullmatch(value) is not None
 
 
-def _availability_decision_id(value: Any) -> Optional[str]:
+def _availability_decision_id(value: Any) -> str | None:
     decision_id = getattr(value, "decision_id", None)
     return decision_id if _valid_decision_id(decision_id) else None
 
 
-def _usage_counts(*sources: Any) -> tuple[Optional[int], Optional[int]]:
+def _usage_counts(*sources: Any) -> tuple[int | None, int | None]:
     for source in sources:
         usage = _usage_source(source)
         if usage is None:
@@ -1385,7 +1385,7 @@ def _usage_source(value: Any) -> Any:
     return None
 
 
-def _metric_cost(kwargs: dict) -> Optional[float]:
+def _metric_cost(kwargs: dict) -> float | None:
     for key in ("response_cost", "cost"):
         parsed = _non_negative_float(kwargs.get(key))
         if parsed is not None:
@@ -1393,7 +1393,7 @@ def _metric_cost(kwargs: dict) -> Optional[float]:
     return None
 
 
-def _non_negative_int(*values: Any) -> Optional[int]:
+def _non_negative_int(*values: Any) -> int | None:
     for value in values:
         if isinstance(value, bool):
             continue
@@ -1404,7 +1404,7 @@ def _non_negative_int(*values: Any) -> Optional[int]:
     return None
 
 
-def _non_negative_float(value: Any) -> Optional[float]:
+def _non_negative_float(value: Any) -> float | None:
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
@@ -1414,7 +1414,7 @@ def _non_negative_float(value: Any) -> Optional[float]:
     return None
 
 
-def _latency_ms(start_time: Any, end_time: Any) -> Optional[int]:
+def _latency_ms(start_time: Any, end_time: Any) -> int | None:
     start = _timestamp_seconds(start_time)
     end = _timestamp_seconds(end_time)
     if start is None or end is None:
@@ -1422,10 +1422,10 @@ def _latency_ms(start_time: Any, end_time: Any) -> Optional[int]:
     delta = end - start
     if delta < 0 or delta > 86400:
         return None
-    return int(round(delta * 1000))
+    return round(delta * 1000)
 
 
-def _timestamp_seconds(value: Any) -> Optional[float]:
+def _timestamp_seconds(value: Any) -> float | None:
     if isinstance(value, (int, float)):
         parsed = float(value)
         return parsed if parsed >= 0 else None
@@ -1434,12 +1434,12 @@ def _timestamp_seconds(value: Any) -> Optional[float]:
         try:
             parsed = float(timestamp())
             return parsed if parsed >= 0 else None
-        except Exception:
+        except (OSError, OverflowError, TypeError, ValueError):
             return None
     return None
 
 
-def _status_code(value: Any) -> Optional[int]:
+def _status_code(value: Any) -> int | None:
     if isinstance(value, int):
         return value if 100 <= value <= 599 else None
     if isinstance(value, float) and value.is_integer():
@@ -1454,7 +1454,7 @@ def _field(value: Any, name: str) -> Any:
     return getattr(value, name, None)
 
 
-def _extract_http_status(*sources: Any) -> Optional[int]:
+def _extract_http_status(*sources: Any) -> int | None:
     for source in sources:
         if source is None:
             continue
@@ -1480,11 +1480,11 @@ def _headers(value: Any) -> dict[str, Any]:
         return {}
     try:
         return dict(headers)
-    except Exception:
+    except (TypeError, ValueError):
         return {}
 
 
-def _extract_retry_after_seconds(*sources: Any) -> Optional[int]:
+def _extract_retry_after_seconds(*sources: Any) -> int | None:
     for source in sources:
         candidates = [_headers(source)]
         response = _field(source, "response") if source is not None else None
@@ -1500,7 +1500,7 @@ def _extract_retry_after_seconds(*sources: Any) -> Optional[int]:
     return None
 
 
-def _retry_after_seconds(value: Any) -> Optional[int]:
+def _retry_after_seconds(value: Any) -> int | None:
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
@@ -1525,15 +1525,15 @@ def _retry_after_seconds(value: Any) -> Optional[int]:
     try:
         dt = email.utils.parsedate_to_datetime(text)
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=datetime.timezone.utc)
-        delta = dt - datetime.datetime.now(datetime.timezone.utc)
-        seconds = int(round(delta.total_seconds()))
+            dt = dt.replace(tzinfo=datetime.UTC)
+        delta = dt - datetime.datetime.now(datetime.UTC)
+        seconds = round(delta.total_seconds())
         return max(0, seconds)
-    except Exception:
+    except (OSError, OverflowError, TypeError, ValueError):
         return None
 
 
-def _error_type(value: Any) -> Optional[str]:
+def _error_type(value: Any) -> str | None:
     if value is None:
         return None
     name = type(value).__name__.strip()

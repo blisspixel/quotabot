@@ -9,7 +9,6 @@ from pathlib import Path
 
 from render_config import render_config
 
-
 PACK = Path(__file__).resolve().parent
 CONTRACT = json.loads(
     (PACK / "fixtures" / "tool_visibility.json").read_text(encoding="utf-8")

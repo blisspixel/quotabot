@@ -21,7 +21,6 @@ from tools import (
 )
 from tools.verify_macos_signatures import MacOSSignatureVerificationError
 
-
 IDENTITY = "Developer ID Application: Example Publisher (ABCDEFGHIJ)"
 TEAM_ID = "ABCDEFGHIJ"
 SUBMISSION_ID = "2efe2717-52ef-43a5-96dc-0797e4ca1041"
@@ -474,7 +473,13 @@ class VerifyMacOSSignaturesTests(unittest.TestCase):
                 value = prepared[6]
                 normal_runner = _runner([], entitlement_value=value)
 
-                def failing_runner(command, **kwargs):
+                def failing_runner(
+                    command,
+                    *,
+                    failure=failure,
+                    normal_runner=normal_runner,
+                    **kwargs,
+                ):
                     if failure == "timeout" and "--verify" in command:
                         raise subprocess.TimeoutExpired(command, 180)
                     if failure == "codesign" and "--verify" in command:

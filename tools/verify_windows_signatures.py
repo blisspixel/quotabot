@@ -22,18 +22,17 @@ from pathlib import Path
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools.native_code_inventory import (  # noqa: E402
+from tools.native_code_inventory import (
     NativeInventoryError,
     canonical_sha256,
     inventory_native_code,
     load_inventory_manifest,
 )
-from tools.windows_timestamp_policy import (  # noqa: E402
+from tools.windows_timestamp_policy import (
     TimestampMessageImprint,
     TimestampPolicyError,
     read_timestamp_message_imprint,
 )
-
 
 SCHEMA = "quotabot.windows-signature-verification.v2"
 ERROR_SCHEMA = "quotabot.windows-signature-verification-error.v1"

@@ -13,29 +13,28 @@ import stat
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools.create_macos_signing_plan import (  # noqa: E402
+from tools.create_macos_signing_plan import (
     MacOSSigningPlanError,
     canonical_macos_signing_plan_sha256,
     load_macos_signing_plan,
     signing_plan_from_inventory,
 )
-from tools.macos_codesign_output import (  # noqa: E402
+from tools.macos_codesign_output import (
     MacOSCodeSignOutputError,
     code_directory_details,
     embedded_entitlements,
 )
-from tools.native_code_inventory import (  # noqa: E402
+from tools.native_code_inventory import (
     NativeInventoryError,
     inventory_native_code,
     load_inventory_manifest,
 )
-
 
 SCHEMA = "quotabot.macos-signing.v1"
 ERROR_SCHEMA = "quotabot.macos-signing-error.v1"

@@ -6,7 +6,6 @@ from __future__ import annotations
 import plistlib
 import re
 
-
 _CDHASH = re.compile(r"^[0-9a-f]{40}$")
 
 

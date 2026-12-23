@@ -13,7 +13,6 @@ from pathlib import Path
 from tools import native_code_inventory, record_macos_notarization
 from tools.record_macos_notarization import MacOSNotarizationError
 
-
 SUBMISSION_ID = "2EFE2717-52EF-43A5-96DC-0797E4CA1041"
 CDHASH = "a" * 40
 

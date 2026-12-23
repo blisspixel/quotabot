@@ -102,7 +102,9 @@ def verify_provenance(path: Path, metadata: dict) -> None:
 
 def require_draft(release: object, metadata: dict, owner: str) -> None:
     if not isinstance(release, dict):
-        raise ValueError("Release is not the owner's exact expected draft")
+        raise ValueError(  # noqa: TRY004 - preserves ValueError caller contract
+            "Release is not the owner's exact expected draft"
+        )
     author = release.get("author")
     expected = {
         "tag_name": metadata["tag"],

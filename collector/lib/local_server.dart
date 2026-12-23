@@ -1228,7 +1228,9 @@ Future<HttpServer> startLocalQuotabotServer({
     // block a public web page from making a blind cross-origin subresource
     // request that triggers collection or cache writes even though CORS keeps
     // it from reading the response.
-    if (!_isLoopbackHost(request.headers.value('host'))) {
+    final hostValues = request.headers['host'];
+    if (hostValues != null &&
+        (hostValues.length != 1 || !_isLoopbackHost(hostValues.single))) {
       await rejectWithoutReadingBody(
         request,
         {'error': 'forbidden host'},

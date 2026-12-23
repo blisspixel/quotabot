@@ -7,7 +7,6 @@ from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-
 from quotabot_mcp_common import (
     as_pretty_json,
     require_routing_tools,
@@ -32,21 +31,23 @@ async def main() -> int:
     )
 
     try:
-        async with stdio_client(server) as (read_stream, write_stream):
-            async with ClientSession(read_stream, write_stream) as session:
-                await session.initialize()
-                tools = await session.list_tools()
-                require_routing_tools(tool.name for tool in tools.tools)
+        async with (
+            stdio_client(server) as (read_stream, write_stream),
+            ClientSession(read_stream, write_stream) as session,
+        ):
+            await session.initialize()
+            tools = await session.list_tools()
+            require_routing_tools(tool.name for tool in tools.tools)
 
-                suggestion = structured_content(
-                    await session.call_tool("suggest_provider", {})
-                )
-                model = structured_content(
-                    await session.call_tool("suggest_model", {"task": task})
-                )
-                print(as_pretty_json(routing_summary(suggestion, model)))
-                return 0
-    except Exception as error:
+            suggestion = structured_content(
+                await session.call_tool("suggest_provider", {})
+            )
+            model = structured_content(
+                await session.call_tool("suggest_model", {"task": task})
+            )
+            print(as_pretty_json(routing_summary(suggestion, model)))
+            return 0
+    except Exception as error:  # noqa: BLE001 - example script must fail soft
         print(f"quotabot MCP unavailable: {error}", file=sys.stderr)
         return 1
 

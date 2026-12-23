@@ -522,6 +522,46 @@ class CliTests(unittest.TestCase):
             self.assertEqual(completed.returncode, 2)
             self.assertIn("regular file", completed.stderr)
 
+    def test_release_lock_does_not_unlink_replaced_lock(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            state = Path(raw) / "state"
+            state.mkdir()
+            lock = state / collect.LOCK_NAME
+            descriptor = collect._acquire_lock(lock, stale_after=60.0)
+            self.assertIsNotNone(descriptor)
+            assert descriptor is not None
+            try:
+                lock.unlink()
+            except PermissionError:
+                os.close(descriptor)
+                return
+            lock.write_text("other-owner", encoding="utf-8")
+            collect._release_lock(descriptor, lock)
+            self.assertTrue(lock.exists())
+            self.assertEqual(lock.read_text(encoding="utf-8"), "other-owner")
+
+    def test_alias_key_rejects_oversized_and_symlink_files(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            state = Path(raw) / "state"
+            state.mkdir()
+            alias_path = state / collect.ALIAS_NAME
+            alias_path.write_bytes(b"short")
+            with self.assertRaises(OSError):
+                collect._alias_key(state)
+            alias_path.unlink()
+            target = Path(raw) / "real.key"
+            target.write_bytes(b"x" * 32)
+            try:
+                alias_path.symlink_to(target)
+            except OSError:
+                return
+            with self.assertRaises(OSError):
+                collect._alias_key(state)
+
+    def test_bar_widget_guards_non_finite_refresh_interval(self) -> None:
+        qml = (PLUGIN / "BarWidget.qml").read_text(encoding="utf-8")
+        self.assertIn("Number.isFinite(parsed)", qml)
+
 
 if __name__ == "__main__":
     unittest.main()

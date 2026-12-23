@@ -1,6 +1,6 @@
 # Roadmap
 
-Updated 2026-12-19. This file is the forward plan. It records brief shipped
+Updated 2026-12-23. This file is the forward plan. It records brief shipped
 prerequisites only where remaining work depends on them; full shipped work
 belongs in [CHANGELOG.md](CHANGELOG.md), implementation detail belongs in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the product reasoning behind
@@ -93,6 +93,14 @@ by being correct, quiet, and predictable, not by being large.
 ## Next
 
 ### December release waves
+
+Version 0.12.0 (pending publication) adds deadline-bounded cache
+revalidation, early Codex reset confirmation, uncapped horizon calibration
+grading with a causal shadow week-hour profile, `quotabot wait` /
+`capacity_restored` alerts, content-free `report-outcome` harness ingestion,
+local-model comparison views in `top` and desktop, HTTP/MCP/symlink/ACL
+hardening, and updated LiteLLM (`1.115.0`), Agent Plugins (`1.1.0`), and MCP
+TypeScript (`1.32.3`) dependencies.
 
 The [0.11.28 release](#release-evidence-for-01128) keeps Gemini's reset
 visible when you switch to Opus and names each spent Antigravity pool's

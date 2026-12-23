@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
-
 MAX_PE_OPTIONAL_HEADER_BYTES = 4096
 MAX_PE_CERTIFICATE_TABLE_BYTES = 8 * 1024 * 1024
 MAX_DER_ELEMENTS = 4096

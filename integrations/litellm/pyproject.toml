@@ -2,7 +2,7 @@
 name = "quotabot-litellm-integration"
 version = "0.0.0"
 description = "LiteLLM routing integration and policy tests for quotabot"
-# litellm 1.109.1 declares Requires-Python >=3.10,<3.16. Checked 2026-11-15.
+# litellm 1.115.0 declares Requires-Python >=3.10,<3.16. Checked 2026-12-23.
 # This integration floor stays 3.11 because dnspython 2.9.2 and filelock 4.2.7 require it.
 requires-python = ">=3.11"
 

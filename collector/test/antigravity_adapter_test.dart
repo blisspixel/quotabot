@@ -1513,5 +1513,30 @@ void main() {
         if (temp.existsSync()) temp.deleteSync(recursive: true);
       }
     });
+
+    test('refuses to open symlinked state.vscdb files', () async {
+      final temp =
+          Directory.systemTemp.createTempSync('quotabot_antigravity_sym_');
+      addTearDown(() {
+        if (temp.existsSync()) temp.deleteSync(recursive: true);
+      });
+      final target = File('${temp.path}/real.vscdb')
+        ..writeAsStringSync('not opened');
+      final linkedPath = '${temp.path}/linked.vscdb';
+      try {
+        Link(linkedPath).createSync(target.path);
+      } on FileSystemException catch (error) {
+        if (!Platform.isWindows || error.osError?.errorCode != 1314) rethrow;
+        return;
+      }
+      final results = await AntigravityAdapter(
+        dbPathSource: () => [linkedPath],
+        activeAccountSource: () => null,
+        hasGeminiCreds: () => false,
+        storedGrantAccounts: () => const [],
+        looksInstalled: () => false,
+      ).collectAccounts();
+      expect(results.single.ok, isFalse);
+    });
   });
 }

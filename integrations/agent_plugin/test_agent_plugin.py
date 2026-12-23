@@ -13,11 +13,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import prepare_mcp
 import yaml
 from jsonschema import Draft202012Validator
-
-import prepare_mcp
-
 
 ROOT = Path(__file__).resolve().parent
 SCHEMAS = ROOT / "tests" / "schemas"
@@ -41,10 +39,10 @@ class AgentPluginTests(unittest.TestCase):
     def test_vendored_schema_contents_remain_the_reviewed_version(self) -> None:
         expected = {
             "plugin.schema.json": (
-                "0a4aad95ce337878ad38802ebf0daa3fde76abe3f65400c86bcbb1ec0b3ab883"
+                "58edf739f599ba05c7faa4d62eca1895131d12bbf95b22ada92d76a0d70968e3"
             ),
             "mcp.schema.json": (
-                "6539175bfcdf43085855183e86da40ea94b166547a72b47ae9a0a390516d3acb"
+                "e6df2f35a1869744fd86d48ade283d876071350ea9db940ea2c62433b7581784"
             ),
         }
         for name, digest in expected.items():
@@ -154,9 +152,11 @@ class AgentPluginTests(unittest.TestCase):
             self.assertEqual(result["mcpServers"]["quotabot"]["args"], ["mcp"])
 
     def test_unknown_environment_fields_cannot_smuggle_credentials(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            with self.assertRaisesRegex(ValueError, "nonsecret directory"):
-                prepare_mcp.prepare_mcp(home=directory, api_token="token-sentinel")
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            self.assertRaisesRegex(ValueError, "nonsecret directory"),
+        ):
+            prepare_mcp.prepare_mcp(home=directory, api_token="token-sentinel")
 
     def test_relative_missing_and_non_directory_paths_are_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "absolute"):
@@ -166,18 +166,22 @@ class AgentPluginTests(unittest.TestCase):
             file = root / "ordinary-file"
             file.write_text("bounded fixture", encoding="utf-8")
             for path in (root / "missing", file):
-                with self.subTest(path=path.name):
-                    with self.assertRaisesRegex(ValueError, "existing directories"):
-                        prepare_mcp.directory_value(path)
+                with (
+                    self.subTest(path=path.name),
+                    self.assertRaisesRegex(ValueError, "existing directories"),
+                ):
+                    prepare_mcp.directory_value(path)
 
     def test_plugin_placeholders_and_controls_are_rejected_in_personal_paths(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             for tail in ("${PLUGIN_ROOT}", "${PLUGIN_DATA}", "${HOME}", "bad\nname"):
-                with self.subTest(tail=tail):
-                    with self.assertRaises(ValueError):
-                        prepare_mcp.directory_value(Path(directory) / tail)
+                with (
+                    self.subTest(tail=tail),
+                    self.assertRaises(ValueError),
+                ):
+                    prepare_mcp.directory_value(Path(directory) / tail)
 
     def test_preparation_never_rewrites_the_package_or_profile(self) -> None:
         before = (ROOT / "mcp.json").read_bytes()
@@ -198,11 +202,13 @@ class AgentPluginTests(unittest.TestCase):
             '{"mcpServers": []}',
             '{"mcpServers": {"quotabot": null}}',
         ):
-            with self.subTest(template=template):
-                with tempfile.TemporaryDirectory() as directory:
-                    with patch.object(Path, "read_text", return_value=template):
-                        with self.assertRaisesRegex(ValueError, "JSON object"):
-                            prepare_mcp.prepare_mcp(home=directory)
+            with (
+                self.subTest(template=template),
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(Path, "read_text", return_value=template),
+                self.assertRaisesRegex(ValueError, "JSON object"),
+            ):
+                prepare_mcp.prepare_mcp(home=directory)
 
     def test_preparation_rejects_an_escaping_template_symlink(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -215,15 +221,19 @@ class AgentPluginTests(unittest.TestCase):
                 (package / "mcp.json").symlink_to(outside)
             except OSError as error:
                 self.skipTest(f"Symlink creation is unavailable: {error.strerror}")
-            with patch.object(prepare_mcp, "ROOT", package.resolve()):
-                with self.assertRaisesRegex(ValueError, "inside the plugin"):
-                    prepare_mcp.prepare_mcp(home=root)
+            with (
+                patch.object(prepare_mcp, "ROOT", package.resolve()),
+                self.assertRaisesRegex(ValueError, "inside the plugin"),
+            ):
+                prepare_mcp.prepare_mcp(home=root)
 
     def test_invalid_command_line_emits_no_partial_configuration(self) -> None:
-        with contextlib.redirect_stdout(io.StringIO()) as stdout:
-            with contextlib.redirect_stderr(io.StringIO()) as stderr:
-                with self.assertRaises(SystemExit) as raised:
-                    prepare_mcp.main(["--home", "relative/path"])
+        with (
+            contextlib.redirect_stdout(io.StringIO()) as stdout,
+            contextlib.redirect_stderr(io.StringIO()) as stderr,
+            self.assertRaises(SystemExit) as raised,
+        ):
+            prepare_mcp.main(["--home", "relative/path"])
         self.assertEqual(raised.exception.code, 2)
         self.assertEqual(stdout.getvalue(), "")
         self.assertIn("absolute", stderr.getvalue())

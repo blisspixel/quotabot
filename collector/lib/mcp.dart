@@ -50,7 +50,7 @@ export 'bounded_snapshot.dart'
 export 'expiring_single_flight.dart' show SnapshotAnswerSource;
 
 const quotabotMcpName = 'quotabot';
-const quotabotMcpVersion = '0.11.28';
+const quotabotMcpVersion = '0.12.0';
 const quotasCurrentResourceUri = 'quotas://current';
 const quotasAlertsResourceUri = 'quotas://alerts';
 
@@ -1724,12 +1724,13 @@ Future<
       _ProfiledSnapshot profiled,
       Map<String, dynamic> deadlineMeta,
       BoundedQuotaSnapshot? bounded,
+      int asOf,
     })> _resolveToolSnapshot(
   Map<String, dynamic> args,
   SnapshotProvider snapshot,
   BoundedSnapshotProvider boundedSnapshot,
   ProfileLoader profileLoader,
-  int currentEpoch,
+  int Function() now,
 ) async {
   final rawProfile = args['profile'];
   final requested = rawProfile is String ? rawProfile.trim() : null;
@@ -1758,6 +1759,7 @@ Future<
       ),
       deadlineMeta: const <String, dynamic>{},
       bounded: null,
+      asOf: now(),
     );
   }
 
@@ -1772,6 +1774,7 @@ Future<
 
   if (deadline.deadlineMs == null) {
     final raw = await snapshot();
+    final completedAt = now();
     return (
       profiled: _ProfiledSnapshot(
         providers: applyFilters(raw),
@@ -1783,6 +1786,7 @@ Future<
       ),
       deadlineMeta: const <String, dynamic>{},
       bounded: null,
+      asOf: completedAt,
     );
   }
 
@@ -1790,6 +1794,7 @@ Future<
     Duration(milliseconds: deadline.deadlineMs!),
     maxAgeSeconds: defaultBoundedSnapshotMaxAgeSeconds,
   );
+  final completedAt = now();
   final filteredProviders = applyFilters(bounded.providers);
   final allowedProviders = profile == null || profile.providers.isEmpty
       ? null
@@ -1810,14 +1815,14 @@ Future<
       : oldestPositiveSnapshotAsOf(filteredProviders);
   final filteredAge = filteredAsOf == null
       ? null
-      : (currentEpoch - filteredAsOf).clamp(0, 1 << 31).toInt();
+      : (completedAt - filteredAsOf).clamp(0, 1 << 31).toInt();
   final filteredStale = sameScope
       ? bounded.snapshotStale
       : isSnapshotStaleAt(
           filteredProviders,
           filteredAsOf,
           filteredAge,
-          currentEpoch,
+          completedAt,
           defaultBoundedSnapshotMaxAgeSeconds,
         );
   return (
@@ -1838,6 +1843,7 @@ Future<
       'snapshot_stale_scope': bounded.snapshotStaleScope,
     },
     bounded: bounded,
+    asOf: completedAt,
   );
 }
 
@@ -2404,14 +2410,14 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     outputSchema: quotasSnapshotOutputSchema,
     annotations: _liveCollection,
     callback: (args, extra) async {
-      final n = now();
       final resolved = await _resolveToolSnapshot(
         args,
         snapshot,
         effectiveBoundedSnapshot,
         profileLoader,
-        n,
+        now,
       );
+      final n = resolved.asOf;
       return CallToolResult.fromStructuredContent({
         ...resolved.deadlineMeta,
         ...quotasSnapshot(
@@ -2435,14 +2441,14 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     outputSchema: mostHeadroomOutputSchema,
     annotations: _liveCollection,
     callback: (args, extra) async {
-      final n = now();
       final resolved = await _resolveToolSnapshot(
         args,
         snapshot,
         effectiveBoundedSnapshot,
         profileLoader,
-        n,
+        now,
       );
+      final n = resolved.asOf;
       return CallToolResult.fromStructuredContent(
         _withProfileMeta(
           {
@@ -2467,7 +2473,6 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     outputSchema: suggestOutputSchema,
     annotations: _liveCollection,
     callback: (args, extra) async {
-      final n = now();
       final costPolicy = _routingCostPolicy(args);
       final routeRequirements = _routeRequirementsFromArgs(args);
       final stretchPolicy = _quotaStretchPolicy(
@@ -2482,6 +2487,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
           () async => const <ProviderQuota>[],
           profileLoader,
         );
+        final n = now();
         final response = decide(const [], n).route.toJson();
         response['error'] =
             routeRequirements.error ?? costPolicy.error ?? stretchPolicy.error;
@@ -2497,8 +2503,9 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
         snapshot,
         effectiveBoundedSnapshot,
         profileLoader,
-        n,
+        now,
       );
+      final n = resolved.asOf;
       final profiled = resolved.profiled;
       if (profiled.error != null) {
         final response = decide(const [], n).route.toJson();
@@ -2750,19 +2757,43 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     outputSchema: reserveProviderOutputSchema,
     annotations: _liveCollection,
     callback: (args, extra) async {
-      final n = now();
       final providerSelection = parseExactProviderSelector(args['provider']);
       final idempotencySelection = parseIdempotencyKey(
         args['idempotency_key'],
       );
+      final stretchPolicy = _quotaStretchPolicy(
+        args,
+        profilePolicy: _requestedProfilePolicy(args, profileLoader),
+      );
+      final leaseSeconds = parseLeaseSeconds(args['lease_seconds']);
+      final weightPercent = parseLeaseWeight(args['weight_percent']);
+      final client = parseLeaseClient(args['client']);
       final requestError =
           providerSelection.error ?? idempotencySelection.error;
       if (requestError != null) {
         return CallToolResult.fromStructuredContent(
-          _reserveUnavailable(requestError, n),
+          _reserveUnavailable(requestError, now()),
+        );
+      }
+      final fieldError = stretchPolicy.error ??
+          leaseSeconds.error ??
+          weightPercent.error ??
+          client.error;
+      if (fieldError != null) {
+        final profiled = await _profiledSnapshot(
+          args,
+          () async => const <ProviderQuota>[],
+          profileLoader,
+        );
+        return CallToolResult.fromStructuredContent(
+          _withProfileMeta(
+            _reserveUnavailable(profiled.error ?? fieldError, now()),
+            profiled,
+          ),
         );
       }
       final profiled = await _profiledSnapshot(args, snapshot, profileLoader);
+      final n = now();
       if (profiled.error != null) {
         return CallToolResult.fromStructuredContent(
           _withProfileMeta(
@@ -2773,20 +2804,16 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
       }
 
       final results = profiled.providers;
-      final stretchPolicy = _quotaStretchPolicy(
+      final resolvedStretchPolicy = _quotaStretchPolicy(
         args,
         profilePolicy: profiled.routingPolicy,
       );
-      final leaseSeconds = parseLeaseSeconds(args['lease_seconds']);
-      final weightPercent = parseLeaseWeight(args['weight_percent']);
-      final client = parseLeaseClient(args['client']);
-      final fieldError = stretchPolicy.error ??
-          leaseSeconds.error ??
-          weightPercent.error ??
-          client.error;
-      if (fieldError != null) {
+      if (resolvedStretchPolicy.error != null) {
         return CallToolResult.fromStructuredContent(
-          _withProfileMeta(_reserveUnavailable(fieldError, n), profiled),
+          _withProfileMeta(
+            _reserveUnavailable(resolvedStretchPolicy.error!, n),
+            profiled,
+          ),
         );
       }
       final burnStats = burnByProvider(results, n);
@@ -2822,8 +2849,8 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
                 catalog: catalog,
                 preferenceOrder: profiled.preferenceOrder,
                 preferLocal: preferLocal,
-                quotaStretch: stretchPolicy.enabled,
-                quotaStretchThreshold: stretchPolicy.threshold,
+                quotaStretch: resolvedStretchPolicy.enabled,
+                quotaStretchThreshold: resolvedStretchPolicy.threshold,
               ),
             ).route.recommended;
             if (target == null) {
@@ -2878,8 +2905,8 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
             catalog,
             preferenceOrder: profiled.preferenceOrder,
             preferLocal: preferLocal,
-            quotaStretch: stretchPolicy.enabled,
-            quotaStretchThreshold: stretchPolicy.threshold,
+            quotaStretch: resolvedStretchPolicy.enabled,
+            quotaStretchThreshold: resolvedStretchPolicy.threshold,
           );
           if (target == null) {
             return const RouteLeaseSelection.unavailable(
@@ -3066,7 +3093,6 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     annotations: _liveCollection,
     callback: (args, extra) async {
       final requirements = _requirementsFromArgs(args);
-      final n = now();
       if (requirements.error != null) {
         final profiled = await _profiledSnapshot(
           args,
@@ -3075,7 +3101,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
         );
         return CallToolResult.fromStructuredContent(
           _withProfileMeta(
-            _modelRegistryError(n, requirements.error!),
+            _modelRegistryError(now(), requirements.error!),
             profiled,
           ),
         );
@@ -3085,8 +3111,9 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
         snapshot,
         effectiveBoundedSnapshot,
         profileLoader,
-        n,
+        now,
       );
+      final n = resolved.asOf;
       return CallToolResult.fromStructuredContent(
         _withProfileMeta(
           {
@@ -3121,7 +3148,6 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     outputSchema: suggestModelOutputSchema,
     annotations: _liveCollection,
     callback: (args, extra) async {
-      final n = now();
       final requirements = _requirementsFromArgs(
         args,
         defaultBudgetPolicy: ModelBudgetPolicy.quota,
@@ -3134,7 +3160,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
         );
         return CallToolResult.fromStructuredContent(
           _withProfileMeta(
-            _modelSuggestionError(n, requirements.error!),
+            _modelSuggestionError(now(), requirements.error!),
             profiled,
           ),
         );
@@ -3144,8 +3170,9 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
         snapshot,
         effectiveBoundedSnapshot,
         profileLoader,
-        n,
+        now,
       );
+      final n = resolved.asOf;
       final burnStats = burnByProvider(resolved.profiled.providers, n);
       final useExpiringQuota = args['use_expiring_quota'] == true;
       return CallToolResult.fromStructuredContent(
@@ -3199,7 +3226,6 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
     outputSchema: availabilityOutputSchema,
     annotations: _liveCollection,
     callback: (args, extra) async {
-      final n = now();
       final providerSelection = parseExactProviderSelector(args['provider']);
       final accountSelection = parseExactAccountSelector(args['account']);
       if (providerSelection.error != null ||
@@ -3208,7 +3234,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
         return CallToolResult.fromStructuredContent(
           availabilityResponse(
             const [],
-            n,
+            now(),
             args['provider'],
             args['account'],
           ),
@@ -3219,8 +3245,9 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
         snapshot,
         effectiveBoundedSnapshot,
         profileLoader,
-        n,
+        now,
       );
+      final n = resolved.asOf;
       if (resolved.profiled.error != null) {
         return CallToolResult.fromStructuredContent(
           _withProfileMeta(

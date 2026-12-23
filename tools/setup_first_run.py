@@ -97,9 +97,7 @@ def _has_loopback_capacity(model: object) -> bool:
         return False
     if model.get("execution_location") == "remote":
         return False
-    if model.get("upstream_routing") in ("declared", "unresolved"):
-        return False
-    return True
+    return model.get("upstream_routing") not in ("declared", "unresolved")
 
 
 def _is_ready(provider: Mapping[str, Any], now: int) -> bool:

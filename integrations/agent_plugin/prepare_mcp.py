@@ -6,7 +6,6 @@ import argparse
 import json
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parent
 PATH_FIELDS = {
     "home": ("HOME", "USERPROFILE"),

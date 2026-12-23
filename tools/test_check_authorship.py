@@ -16,11 +16,10 @@ from tools.check_authorship import (
     AuthorshipError,
     check_repository,
     load_legacy_refs,
-    main as check_main,
     message_violations,
     object_violations,
 )
-
+from tools.check_authorship import main as check_main
 
 HUMAN = "Nick Seal <32712898+blisspixel@users.noreply.github.com>"
 WEB_FLOW = "GitHub <noreply@github.com>"
@@ -244,11 +243,13 @@ class AuthorshipTest(unittest.TestCase):
 
     def test_cli_missing_canonical_baseline_fails_closed(self) -> None:
         self.commit()
-        with patch(
-            "tools.check_authorship.LEGACY_REFS_PATH", self.root / "missing.json"
+        with (
+            patch(
+                "tools.check_authorship.LEGACY_REFS_PATH", self.root / "missing.json"
+            ),
+            redirect_stderr(io.StringIO()),
         ):
-            with redirect_stderr(io.StringIO()):
-                self.assertEqual(1, check_main(["--repo", str(self.root)]))
+            self.assertEqual(1, check_main(["--repo", str(self.root)]))
 
     def test_malformed_and_duplicate_baseline_pins_fail_closed(self) -> None:
         path = self.root / "invalid-baseline.json"
@@ -270,11 +271,11 @@ class AuthorshipTest(unittest.TestCase):
                     ),
                     encoding="utf-8",
                 )
-                with patch("tools.check_authorship.LEGACY_REFS_PATH", path):
-                    with self.assertRaisesRegex(
-                        AuthorshipError, "historical release ref"
-                    ):
-                        load_legacy_refs()
+                with (
+                    patch("tools.check_authorship.LEGACY_REFS_PATH", path),
+                    self.assertRaisesRegex(AuthorshipError, "historical release ref"),
+                ):
+                    load_legacy_refs()
 
     def test_bot_tagger_and_tag_attribution_are_rejected(self) -> None:
         self.tag(self.commit(), tagger=BOT, message="Release\n\nGenerated with Codex")

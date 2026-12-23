@@ -8,7 +8,8 @@ import struct
 import tempfile
 from contextlib import redirect_stdout
 from pathlib import Path
-from unittest import TestCase, main as unittest_main, mock
+from unittest import TestCase, mock
+from unittest import main as unittest_main
 
 from tools import validate_windows_signing_delta as validator
 from tools.native_code_inventory import canonical_sha256, inventory_native_code
@@ -19,7 +20,6 @@ from tools.validate_windows_signing_delta import (
     main,
     validate_windows_signing_delta,
 )
-
 
 _PE_OFFSET = 0x80
 _OPTIONAL_OFFSET = _PE_OFFSET + 24

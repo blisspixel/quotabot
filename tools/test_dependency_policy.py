@@ -7,7 +7,6 @@ import tomllib
 import unittest
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 DEPENDABOT = ROOT / ".github" / "dependabot.yml"
 INTAKE = ROOT / ".github" / "workflows" / "dependency-advisory-intake.yml"
@@ -339,7 +338,7 @@ class DependencyPolicyTest(unittest.TestCase):
         self.assertIn("Python 3.15.2 is the default", requirements)
         self.assertIn("Python 3.11 through 3.15.2 are tested", requirements)
         self.assertIn(
-            "litellm 1.109.1 declares Requires-Python >=3.10,<3.16",
+            "litellm 1.115.0 declares Requires-Python >=3.10,<3.16",
             requirements,
         )
 
@@ -460,12 +459,14 @@ class DependencyPolicyTest(unittest.TestCase):
             ),
         }
         for style, workflow in unguarded.items():
-            with self.subTest(style=style):
-                with self.assertRaisesRegex(
+            with (
+                self.subTest(style=style),
+                self.assertRaisesRegex(
                     AssertionError,
                     "without --enforce-lockfile",
-                ):
-                    _assert_workflow_pub_gets_are_locked(workflow, f"{style}.yml")
+                ),
+            ):
+                _assert_workflow_pub_gets_are_locked(workflow, f"{style}.yml")
 
     def test_source_setup_and_packaging_enforce_committed_lockfiles(self) -> None:
         expected = {
@@ -573,7 +574,7 @@ class DependencyPolicyTest(unittest.TestCase):
             "astral-sh/ruff-action@278981a28ce3188b1e39527901f38254bf3aac89",
             static_job,
         )
-        self.assertIn("version: '0.15.16'", static_job)
+        self.assertIn("version: '0.17.8'", static_job)
         self.assertIn("args: 'check --output-format=github'", static_job)
         self.assertIn("args: 'format --check'", static_job)
         self.assertIn("actionlint_1.7.7_linux_amd64.tar.gz", static_job)

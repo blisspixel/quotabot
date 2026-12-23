@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import base64
 import asyncio
+import base64
 import hashlib
 import hmac
 import http.client
@@ -49,7 +49,7 @@ async def run_metadata_operation(
             asyncio.to_thread(operation, *args, **kwargs),
             timeout=remaining,
         )
-    except asyncio.TimeoutError:
+    except TimeoutError:
         return None
     finally:
         _OPERATION_DEADLINE.reset(context_token)
@@ -103,7 +103,9 @@ def _local_server_endpoint(peer_socket: socket.socket) -> str:
         raise ValueError("missing loopback peer")
     host, port = peer[:2]
     if not isinstance(host, str) or not isinstance(port, int):
-        raise ValueError("invalid loopback peer")
+        raise ValueError(  # noqa: TRY004 - preserves ValueError caller contract
+            "invalid loopback peer"
+        )
     address = ipaddress.ip_address(host.split("%", 1)[0])
     if not address.is_loopback or not 1 <= port <= 65535:
         raise ValueError("peer is not loopback")

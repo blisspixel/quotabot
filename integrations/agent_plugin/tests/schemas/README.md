@@ -1,14 +1,12 @@
 # Canonical Agent Plugins schemas
 
-These unmodified Agent Plugins 1.0.0 schemas were retrieved on 2026-09-04 for
+These unmodified Agent Plugins 1.1.0 schemas were retrieved on 2026-12-23 for
 offline development tests. Runtime plugin loading does not fetch them.
-Both files were compared with fresh canonical downloads on 2026-09-13 and
-remain byte-identical. No schema refresh is needed for this review.
 
 | File | Canonical source | SHA-256 |
 |---|---|---|
-| `plugin.schema.json` | [Manifest schema](https://agent-plugins.org/schemas/1.0.0/plugin.schema.json) | `0a4aad95ce337878ad38802ebf0daa3fde76abe3f65400c86bcbb1ec0b3ab883` |
-| `mcp.schema.json` | [MCP schema](https://agent-plugins.org/schemas/1.0.0/mcp.schema.json) | `6539175bfcdf43085855183e86da40ea94b166547a72b47ae9a0a390516d3acb` |
+| `plugin.schema.json` | [Manifest schema](https://agent-plugins.org/schemas/1.1.0/plugin.schema.json) | `58edf739f599ba05c7faa4d62eca1895131d12bbf95b22ada92d76a0d70968e3` |
+| `mcp.schema.json` | [MCP schema](https://agent-plugins.org/schemas/1.1.0/mcp.schema.json) | `e6df2f35a1869744fd86d48ade283d876071350ea9db940ea2c62433b7581784` |
 
 The Agent Plugins project licenses schemas as software under Apache-2.0, as
 stated in its [licensing policy](https://github.com/agentplugins/agent-plugins-spec/blob/main/LICENSE.md).

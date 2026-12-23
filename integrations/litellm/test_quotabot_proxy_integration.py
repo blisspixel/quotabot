@@ -7,10 +7,9 @@ server and the OpenAI-compatible model backend are loopback test doubles.
 
 from __future__ import annotations
 
-import contextlib
 import base64
+import contextlib
 import ctypes
-import ctypes.wintypes as wintypes
 import hashlib
 import hmac
 import ipaddress
@@ -24,15 +23,17 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import unittest.mock
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Iterator
+from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Iterator
-
+from typing import Any, ClassVar, Self
 
 INTEGRATION_DIR = Path(__file__).resolve().parent
 RUN_PROXY_TEST = os.environ.get("QUOTABOT_RUN_LITELLM_PROXY_TEST") == "1"
@@ -455,7 +456,7 @@ class _FakeQuotabotHandler(_SilentHandler):
 
 
 class _FakeOpenAIHandler(_SilentHandler):
-    bodies_seen: list[dict[str, Any]] = []
+    bodies_seen: ClassVar[list[dict[str, Any]]] = []
 
     def do_POST(self) -> None:
         if not self.path.endswith("/chat/completions"):
@@ -499,11 +500,16 @@ class _LoopbackServer:
     def url(self) -> str:
         return f"http://127.0.0.1:{self._server.server_port}"
 
-    def __enter__(self) -> "_LoopbackServer":
+    def __enter__(self) -> Self:
         self._thread.start()
         return self
 
-    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: types.TracebackType | None,
+    ) -> None:
         self._server.shutdown()
         self._server.server_close()
         self._thread.join(timeout=5)
@@ -657,24 +663,22 @@ class ProxyProcessOwnershipTest(unittest.TestCase):
         process.stdin.close.side_effect = BrokenPipeError("synthetic closed gate")
         process.wait.return_value = 0
         job = unittest.mock.Mock()
-        with tempfile.TemporaryDirectory(prefix="quotabot-proxy-cleanup-") as temp:
-            with (
-                unittest.mock.patch(f"{__name__}._WindowsJob", return_value=job),
-                unittest.mock.patch(
-                    f"{__name__}._wait_for_process_identity", return_value=31415
-                ),
-                unittest.mock.patch(
-                    f"{__name__}.subprocess.Popen", return_value=process
-                ),
-                self.assertRaises(BrokenPipeError),
-            ):
-                with _owned_process(
-                    [sys.executable, "-c", "pass"],
-                    cwd=Path(temp),
-                    env=os.environ.copy(),
-                    log_path=Path(temp) / "cleanup.log",
-                ):
-                    pass
+        with (
+            tempfile.TemporaryDirectory(prefix="quotabot-proxy-cleanup-") as temp,
+            unittest.mock.patch(f"{__name__}._WindowsJob", return_value=job),
+            unittest.mock.patch(
+                f"{__name__}._wait_for_process_identity", return_value=31415
+            ),
+            unittest.mock.patch(f"{__name__}.subprocess.Popen", return_value=process),
+            self.assertRaises(BrokenPipeError),
+            _owned_process(
+                [sys.executable, "-c", "pass"],
+                cwd=Path(temp),
+                env=os.environ.copy(),
+                log_path=Path(temp) / "cleanup.log",
+            ),
+        ):
+            pass
         job.terminate_and_wait.assert_called_once_with()
         process.wait.assert_called_once_with(timeout=10)
         job.close.assert_called_once_with()

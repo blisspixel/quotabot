@@ -107,7 +107,7 @@ def _earliest(left: int | None, right: int | None) -> int | None:
         return right
     if right is None:
         return left
-    return left if left < right else right
+    return min(right, left)
 
 
 def _public_age(evidence: int | None, now: int) -> int | None:

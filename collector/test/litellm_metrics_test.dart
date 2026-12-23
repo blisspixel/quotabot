@@ -543,5 +543,45 @@ void main() {
       expect(penalized.pipeDiscount, 60.0);
       expect(penalized.toJson()['pipe_discount_percent'], 60.0);
     });
+
+    test(
+        'loadLiteLlmRouteMetrics and loadHarnessOutcomeRecords ignore symlinks',
+        () {
+      const now = 1782000000;
+      final temp =
+          Directory.systemTemp.createTempSync('quotabot_metrics_symlink_');
+      addTearDown(() {
+        if (temp.existsSync()) temp.deleteSync(recursive: true);
+      });
+      final targetMetrics = File('${temp.path}/real-metrics.jsonl')
+        ..writeAsStringSync(
+          '${jsonEncode({
+                'at': now - 10,
+                'provider': 'claude',
+                'outcome': 'rate_limit',
+                'http_status': 429,
+              })}\n',
+        );
+      final targetOutcomes = File('${temp.path}/real-outcomes.jsonl')
+        ..writeAsStringSync(
+          '${jsonEncode({
+                'at': now - 10,
+                'provider': 'claude',
+                'outcome': 'rate_limit',
+                'harness': 'claude_code',
+              })}\n',
+        );
+      final linkedMetrics = File('${temp.path}/linked-metrics.jsonl');
+      final linkedOutcomes = File('${temp.path}/linked-outcomes.jsonl');
+      try {
+        Link(linkedMetrics.path).createSync(targetMetrics.path);
+        Link(linkedOutcomes.path).createSync(targetOutcomes.path);
+      } on FileSystemException catch (error) {
+        if (!Platform.isWindows || error.osError?.errorCode != 1314) rethrow;
+        return;
+      }
+      expect(loadLiteLlmRouteMetrics(file: linkedMetrics), isEmpty);
+      expect(loadHarnessOutcomeRecords(file: linkedOutcomes), isEmpty);
+    });
   });
 }
