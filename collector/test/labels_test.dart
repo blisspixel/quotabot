@@ -423,4 +423,229 @@ void main() {
       ]);
     });
   });
+
+  group('classifyProviderFailure and plainFailureCause', () {
+    const now = 1782000000;
+
+    test('covers all failure categories without confusing 5xx with throttling',
+        () {
+      expect(
+        classifyProviderFailure(
+          ProviderQuota(
+            provider: 'claude',
+            displayName: 'Claude',
+            account: 'a',
+            asOf: now,
+            windows: [
+              QuotaWindow(
+                  label: 'weekly', usedPercent: 20, resetsAt: now + 3600)
+            ],
+          ),
+          now: now,
+        ),
+        FailureCategory.none,
+      );
+      expect(
+        classifyProviderFailure(
+          ProviderQuota(
+            provider: 'claude',
+            displayName: 'Claude',
+            account: 'a',
+            asOf: now + 600,
+          ),
+          now: now,
+        ),
+        FailureCategory.clockInvalid,
+      );
+      final drifted = ProviderQuota(
+        provider: 'claude',
+        displayName: 'Claude',
+        account: 'a',
+        asOf: now - 60,
+        driftReason: 'weekly reset moved earlier',
+        windows: [
+          QuotaWindow(label: 'weekly', usedPercent: 20, resetsAt: now + 3600)
+        ],
+      );
+      expect(classifyProviderFailure(drifted, now: now),
+          FailureCategory.providerDrift);
+      expect(plainFailureCause(drifted, now: now), contains('quotabot verify'));
+
+      expect(
+        classifyProviderFailure(
+          ProviderQuota.error('antigravity', 'Antigravity', 'HTTP 403', now,
+              httpStatus: 403),
+          now: now,
+        ),
+        FailureCategory.authRequired,
+      );
+      expect(
+        classifyProviderFailure(
+          ProviderQuota.error('claude', 'Claude', 'HTTP 429', now,
+              pipeHealth: providerPipeHealthThrottled, httpStatus: 429),
+          now: now,
+        ),
+        FailureCategory.rateLimited,
+      );
+      expect(
+        classifyProviderFailure(
+          ProviderQuota(
+            provider: 'claude',
+            displayName: 'Claude',
+            account: 'a',
+            asOf: now,
+            windows: [
+              QuotaWindow(
+                  label: 'weekly', usedPercent: 10, resetsAt: now + 3600)
+            ],
+          ),
+          now: now,
+          activePipePenalty: 60,
+        ),
+        FailureCategory.rateLimited,
+      );
+      expect(
+        classifyProviderFailure(
+          ProviderQuota(
+            provider: 'llamacpp',
+            displayName: 'llama.cpp',
+            account: 'local',
+            kind: ProviderQuotaKind.local,
+            asOf: now,
+            ok: true,
+            status: 'configured host is not loopback',
+            error:
+                'non-loopback runtime host is not eligible as local capacity',
+          ),
+          now: now,
+        ),
+        FailureCategory.configurationError,
+      );
+      expect(
+        classifyProviderFailure(
+          ProviderQuota(
+            provider: 'claude',
+            displayName: 'Claude',
+            account: 'a',
+            asOf: now - 600,
+            ok: true,
+            stale: true,
+            windows: [
+              QuotaWindow(
+                  label: 'weekly', usedPercent: 20, resetsAt: now + 3600)
+            ],
+          ),
+          now: now,
+        ),
+        FailureCategory.staleCache,
+      );
+      final serviceErr = ProviderQuota.error(
+        'antigravity',
+        'Antigravity',
+        'HTTP 503',
+        now,
+        pipeHealth: providerPipeHealthDegraded,
+        httpStatus: 503,
+      );
+      expect(classifyProviderFailure(serviceErr, now: now),
+          FailureCategory.networkUnavailable);
+      expect(plainFailureCause(serviceErr, now: now),
+          isNot(contains('rate limit')));
+      expect(
+          plainFailureCause(serviceErr, now: now), isNot(contains('throttl')));
+      expect(
+        classifyProviderFailure(
+          ProviderQuota(
+            provider: 'codex',
+            displayName: 'Codex',
+            account: 'a',
+            asOf: now,
+            requestAdmission: RequestAdmission.unresolved,
+            windows: [
+              QuotaWindow(
+                  label: 'weekly', usedPercent: 10, resetsAt: now + 3600)
+            ],
+          ),
+          now: now,
+        ),
+        FailureCategory.unverified,
+      );
+      expect(
+        classifyProviderFailure(
+          ProviderQuota(
+            provider: 'claude',
+            displayName: 'Claude',
+            account: 'a',
+            asOf: now,
+            windows: [
+              QuotaWindow(
+                  label: 'weekly', usedPercent: 100, resetsAt: now + 3600)
+            ],
+          ),
+          now: now,
+        ),
+        FailureCategory.quotaExhausted,
+      );
+      expect(
+        classifyProviderFailure(
+          ProviderQuota(
+            provider: 'antigravity',
+            displayName: 'Antigravity',
+            account: 'a',
+            asOf: now,
+            windows: [
+              QuotaWindow(
+                  label: 'weekly', usedPercent: 100, resetsAt: now + 3600)
+            ],
+            modelQuotas: [
+              ModelQuota(
+                model: 'Claude and GPT models',
+                usedPercent: 100,
+                resetsAt: now + 3600,
+                windowLabel: 'weekly',
+              ),
+              ModelQuota(
+                model: 'Gemini Models',
+                usedPercent: 80,
+                resetsAt: now + 4 * 86400,
+                windowLabel: 'weekly',
+              ),
+            ],
+          ),
+          now: now,
+        ),
+        FailureCategory.none,
+      );
+      expect(
+        classifyProviderFailure(
+          ProviderQuota(
+            provider: 'antigravity',
+            displayName: 'Antigravity',
+            account: 'a',
+            asOf: now,
+            windows: [
+              QuotaWindow(
+                  label: 'weekly', usedPercent: 100, resetsAt: now + 3600)
+            ],
+            modelQuotas: [
+              ModelQuota(
+                model: 'Claude and GPT models',
+                usedPercent: 100,
+                resetsAt: now + 3600,
+                windowLabel: 'weekly',
+              ),
+              ModelQuota(
+                model: 'Gemini Models',
+                usedPercent: 100,
+                resetsAt: now + 4 * 86400,
+                windowLabel: 'weekly',
+              ),
+            ],
+          ),
+          now: now,
+        ),
+        FailureCategory.quotaExhausted,
+      );
+    });
+  });
 }

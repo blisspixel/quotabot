@@ -16,11 +16,13 @@ const knownCliCommands = <String>{
   'calibration',
   'check',
   'claude-status',
+  'connect',
   'doctor',
   'explain',
   'hide',
   'hidden',
   'json',
+  'lease',
   'login',
   'logout',
   'manual',
@@ -83,8 +85,10 @@ List<String>? focusedCommandHelp(String? command) {
     'hide' => _hide(),
     'unhide' => _unhide(),
     'hidden' => _hidden(),
+    'lease' => _lease(),
     'watch' => _watch(states),
     'wait' => _wait(states),
+    'connect' => _connect(),
     'explain' => _explain(),
     'report' => _report(states),
     'report-outcome' => _reportOutcome(),
@@ -293,6 +297,30 @@ List<String> _hidden() => [
       '  --color, --no-color',
     ];
 
+List<String> _lease() => [
+      'quotabot lease',
+      '',
+      'Inspect, reserve, renew, or release temporary local coordination leases',
+      'in the file-backed lease store without contacting upstream models.',
+      '',
+      'USAGE',
+      '  quotabot lease [list] [--json]',
+      '  quotabot lease reserve --provider=ID [--account=VALUE] [--lease-seconds=N] [--weight=N] [--client=NAME] [--idempotency-key=KEY] [--json]',
+      '  quotabot lease renew --lease-id=ID [--lease-seconds=N] [--json]',
+      '  quotabot lease release --lease-id=ID [--json]',
+      '',
+      'OPTIONS',
+      '  --provider=ID        canonical provider id for reserve',
+      '  --account=VALUE      exact account label (default: default)',
+      '  --lease-id=ID        existing lease id for renew or release',
+      '  --lease-seconds=N    TTL in seconds (15..3600, default 120)',
+      '  --weight=N           headroom discount percent (1..50, default 15)',
+      '  --client=NAME        optional caller label',
+      '  --idempotency-key=K  optional idempotency key for safe retries',
+      '  --json',
+      '  --color, --no-color',
+    ];
+
 List<String> _watch(String states) => [
       'quotabot watch',
       '',
@@ -314,6 +342,26 @@ List<String> _watch(String states) => [
       '  --webhook=URL            POST each alert. Loopback unless --allow-external',
       '  --allow-external         permit a non-loopback webhook',
       ..._quotaOptions(states),
+    ];
+
+List<String> _connect() => [
+      'quotabot connect',
+      '',
+      'Print read-only MCP configuration and content-free outcome hook',
+      'snippets for a coding harness without modifying host files or reading',
+      'credentials. With no target, lists detected harnesses on this machine.',
+      '',
+      'USAGE',
+      '  quotabot connect [<harness>] [options]',
+      '',
+      'HARNESSES',
+      '  claude, codex, opencode-1, opencode-2, openclaw, hermes, antigravity, litellm',
+      '',
+      'OPTIONS',
+      '  --transport=TYPE    stdio (default) or http',
+      '  --verify            run an in-process MCP handshake and tools/list check',
+      '  --json              emit a quotabot.connect.v1 JSON document',
+      '  --color, --no-color',
     ];
 
 List<String> _wait(String states) => [

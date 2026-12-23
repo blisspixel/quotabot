@@ -359,7 +359,9 @@ rejects `--json`.
 
 | Command                | What it does                                          |
 |------------------------|-------------------------------------------------------|
-| `status` (or `doctor`) | Every provider, its windows, and resets (the default). Doctor also shows a Claude session projection when one is stored. |
+| `status` (or `doctor`) | Every provider, its windows, and resets (the default). Doctor also adds `failure_category`, `pipe_penalty_percent`, and any Claude session projection. |
+| `connect [harness]`    | Print read-only MCP and content-free outcome hook configs for installed harnesses; `--verify` runs an in-memory MCP self-check. |
+| `lease [action]`       | List, reserve, renew, or release local routing leases (`list`, `reserve`, `renew`, `release`). |
 | `claude-status` | Project a Claude Code status-line payload from stdin into a local file. `--show` prints the stored file. |
 | `update` | Check or install the newest checksum-verified release for the selected channel. |
 | `top`                  | Live dashboard that redraws in place (q quit, r now, s sort, m models, c copy/compare). |
@@ -1263,6 +1265,8 @@ retested. Schema-invalid tool arguments return a tool result with
   policies. Ranked candidates carry their own provider-level stale flags.
 - `reserve_provider` - create a short local quota lease for a cloud provider
   before dispatching parallel work, reducing later effective headroom.
+- `renew_lease` - extend an active local routing lease's TTL while keeping its
+  provider, account, weight, and client unchanged.
 - `release_provider` - idempotently release a local routing lease when the
   caller finishes or abandons the dispatch.
 - `check_provider_availability` - whether a named provider is usable now, plus
@@ -1293,7 +1297,8 @@ and expose each candidate's `lease_discount_percent` when a concurrent caller ha
 reserved the same provider/account. `reserve_provider` selects its target from a
 live metadata collection, which may contact provider quota endpoints, refresh
 local cache or OAuth state, and perform Antigravity onboarding; the resulting
-lease write is local. `release_provider` only updates the local lease ledger.
+lease write is local. `renew_lease` and `release_provider` only update the
+local lease ledger.
 Neither operation calls a model, reads prompts, or enters the request data path.
 Both routing responses include `routing_policy` and
 `quota_stretch_threshold_percent`, so clients can verify whether a decision used
@@ -1365,8 +1370,8 @@ included-quota reserve, and
 `GET /suggest?quota_stretch=true&quota_stretch_threshold_percent=30` selects an
 explicit bounded reserve. `GET /suggest?cost_penalty=codex:2` applies an
 explicit caller cost penalty.
-The server also exposes authenticated `POST /leases/reserve` and
-`POST /leases/release` for the bundled LiteLLM router. Startup creates a stable
+The server also exposes authenticated `POST /leases/reserve`,
+`POST /leases/renew`, and `POST /leases/release` for the bundled LiteLLM router. Startup creates a stable
 owner-only bearer token under the local quotabot HTTP directory; the token is
 never printed or returned. Mutation bodies are capped at 32 KiB of quota target
 metadata, use one 15-second wall-clock read deadline, and never contain prompts

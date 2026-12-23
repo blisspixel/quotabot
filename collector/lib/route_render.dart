@@ -54,7 +54,7 @@ String routeCandidateGlanceLine(
     qualifier += ' (-${c.leaseDiscount.round()}% reserved)';
   }
   if (c.pipeDiscount > 0) {
-    qualifier += ' (-${c.pipeDiscount.round()}% degraded)';
+    qualifier += ' (-${c.pipeDiscount.round()}% pipe penalty)';
   }
   // Model-budget headroom is the open pool, not the account card. An available
   // Antigravity route can read 100% here while its tightest weekly pool is spent.

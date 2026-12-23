@@ -1570,6 +1570,23 @@ String quotaIdentityKeyFor(ProviderQuota quota) =>
 BurnStat? burnStatForQuota(Map<String, BurnStat> stats, ProviderQuota quota) =>
     stats[quotaIdentityKeyFor(quota)] ?? stats[quota.provider];
 
+/// Returns the clamped active routing penalty percentage `[0, 100]` for
+/// [quota] from [penalties], checking the account-scoped identity key first
+/// and falling back to the provider key.
+double pipePenaltyForQuota(
+  ProviderQuota quota,
+  Map<String, double> penalties,
+) {
+  double normalize(double? value) {
+    if (value == null || !value.isFinite) return 0;
+    return value.clamp(0.0, 100.0).toDouble();
+  }
+
+  final accountScoped = normalize(penalties[quotaIdentityKeyFor(quota)]);
+  if (accountScoped > 0) return accountScoped;
+  return normalize(penalties[quota.provider]);
+}
+
 /// A recent burn-rate estimate with its uncertainty, the input routing uses to
 /// forecast headroom. [perHour] is percent of quota consumed per hour (negative
 /// when headroom is easing), [sePerHour] the standard error of that estimate

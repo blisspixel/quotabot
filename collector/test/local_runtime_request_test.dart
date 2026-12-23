@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:quotabot_collector/adapters/lemonade.dart';
+import 'package:quotabot_collector/adapters/llamacpp.dart';
 import 'package:quotabot_collector/adapters/lmstudio.dart';
 import 'package:quotabot_collector/adapters/ollama.dart';
 import 'package:quotabot_collector/http_client.dart';
@@ -27,6 +28,10 @@ final _collectors = <String, _CollectRuntime>{
   'lemonade': (client, host) => LemonadeAdapter(
         client: client,
         environment: {'LEMONADE_HOST': host},
+      ).collect(),
+  'llamacpp': (client, host) => LlamacppAdapter(
+        client: client,
+        environment: {'LLAMACPP_HOST': host},
       ).collect(),
 };
 
@@ -81,6 +86,14 @@ void main() {
                 {'id': 'metadata-chat'}
               ]
             }, request),
+          '/v1/models' => _jsonResponse({
+              'data': [
+                {'id': 'metadata-chat'}
+              ]
+            }, request),
+          '/props' => _jsonResponse({
+              'default_generation_settings': {'n_ctx': 32768},
+            }, request),
           _ => _jsonResponse({'all_models_loaded': <Object?>[]}, request),
         };
       });
@@ -95,7 +108,9 @@ void main() {
                 ? ['/api/tags', '/api/ps', '/api/show']
                 : runtime.key == 'lmstudio'
                     ? ['/api/v1/models']
-                    : ['/api/v1/models', '/api/v1/health']);
+                    : runtime.key == 'llamacpp'
+                        ? ['/v1/models', '/props']
+                        : ['/api/v1/models', '/api/v1/health']);
       } finally {
         client.close();
       }

@@ -43,6 +43,7 @@ const kProviderCrossChecks = <String, String>{
   ollamaProviderId: 'run "ollama ls" and "ollama ps"',
   lmStudioProviderId: 'run "lms ps" or open the LM Studio server tab',
   lemonadeProviderId: 'open the Lemonade server model list',
+  llamacppProviderId: 'check llama-server /v1/models and /props',
 };
 
 enum VerifyStatus { pass, fail, info }

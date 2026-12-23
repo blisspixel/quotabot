@@ -126,7 +126,8 @@ Set<ProviderSourceClass>? builtInProviderSourceClasses(String provider) =>
         kPassiveLocalSourceClasses,
       ollamaProviderId ||
       lmStudioProviderId ||
-      lemonadeProviderId =>
+      lemonadeProviderId ||
+      llamacppProviderId =>
         kLocalRuntimeSourceClasses,
       nvidiaProviderId => kStatusOnlySourceClasses,
       _ => null,

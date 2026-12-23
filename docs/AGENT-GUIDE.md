@@ -2,7 +2,7 @@
 
 quotabot reports how much quota is left across a user's AI coding subscriptions
 (Claude, Codex, Antigravity/Gemini, Grok) and local runtimes (Ollama, LM Studio,
-Lemonade), and recommends which one to send the next request to. Quota and
+Lemonade, llama.cpp), and recommends which one to send the next request to. Quota and
 routing reads make no model calls, spend no usage tokens, and never read prompts
 or code. Most evidence comes from local files; live providers may call their own
 quota or model-list metadata endpoint with an existing local token or key.
@@ -97,6 +97,8 @@ Tools:
 - `reserve_provider` - create a short local quota lease for a cloud provider
   before dispatching parallel work, reducing later effective headroom. Auto
   target selection honors profile `preference_order` when `profile` is set.
+- `renew_lease` - extend an active local routing lease's TTL (`lease_seconds`
+  from 15 through 3600) while preserving target identity and weight.
 - `release_provider` - idempotently release a local routing lease when the
   caller finishes or abandons the dispatch.
 - `report_outcome` - record a content-free outcome enum (`rate_limit`,
@@ -180,6 +182,11 @@ Resources and filters:
 
 - `quotabot watch --json --on-restore` adds `capacity_restored` events once per
   reset boundary when fresh authoritative live capacity is confirmed.
+- `quotabot connect [<harness>] [--transport=stdio|http] [--verify] [--json]`
+  prints copy-only MCP configuration and content-free outcome hook recipes
+  without editing host files or reading secrets, and checks MCP tool discovery.
+- `quotabot lease [list|reserve|renew|release] [--json]` inspects and mutates
+  the local file-backed routing lease ledger from the CLI.
 - `quotabot wait <provider> [--account=EXACT] [--min-free=N] [--deadline=DURATION] [--json]`
   blocks on the same adaptive cadence and exits `0` when restored, `64` on usage
   errors, or `69` when the deadline elapses or the source cannot confirm live
@@ -196,9 +203,9 @@ Resources and filters:
   and optional `?deadline_ms=1500` (100..30000) across `/`, `/suggest`, and
   `/providers/<id>`, and on `/suggest` supports `?local_first=true`,
   `?quota_stretch=true`, and `&quota_stretch_threshold_percent=N`. Authenticated
-  `POST /leases/reserve` and `POST /leases/release` use an owner-only mutation
-  token, 32 KiB body cap, and 15-second read deadline (`POST /leases/reserve`
-  always stays full live).
+  Authenticated `POST /leases/reserve`, `POST /leases/renew`, and
+  `POST /leases/release` use an owner-only mutation token, 32 KiB body cap, and
+  15-second read deadline (`POST /leases/reserve` always stays full live).
 
 ## The routing contract
 
@@ -250,7 +257,8 @@ evidence: `available` is false, measured analytics records no new sample, and
 
 Full versioned JSON and MCP contracts live in [SCHEMA.md](SCHEMA.md):
 `quotabot.v1`, `quotabot.suggest.v1`, `quotabot.receipt.v1`,
-`quotabot.decision.v1`, `quotabot.reserve.v1`, `quotabot.release.v1`,
+`quotabot.decision.v1`, `quotabot.reserve.v1`, `quotabot.renew.v1`,
+`quotabot.release.v1`, `quotabot.leases.v1`, `quotabot.connect.v1`,
 `quotabot.models.v1`, `quotabot.alert.v1`, `quotabot.alerts.v1`,
 `quotabot.wait.v1`, `quotabot.routed_requests.v1`,
 `quotabot.harness_outcome.v1`, `quotabot.harness_outcome_report.v1`,

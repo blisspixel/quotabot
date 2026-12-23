@@ -58,7 +58,7 @@ void main() {
     expect(claude.statusLabel, 'live');
   });
 
-  for (final provider in ['ollama', 'lmstudio', 'lemonade']) {
+  for (final provider in ['ollama', 'lmstudio', 'lemonade', 'llamacpp']) {
     for (final status in [401, 403]) {
       test('$provider HTTP $status gives metadata access setup guidance', () {
         final entry = firstRunEntries([

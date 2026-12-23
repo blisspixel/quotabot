@@ -79,6 +79,13 @@ reads and writes helps scope any report:
   early rejections with incomplete bodies. The Python MCP
   example bypasses ambient HTTP proxy settings for its bearer-bearing loopback
   transport.
+- Local runtime adapters (`ollama`, `lmstudio`, `lemonade`, `llamacpp`) require
+  syntactically loopback hosts unless read-only discovery is disabled, disable
+  redirects, bound response bytes to 4 MiB, and strip directory prefixes when
+  displaying runtime model paths. Optional `fitr.quotabot.evidence.v1` files
+  under `~/.fitr/results/*.quotabot.json` are read-only, refuse symlinks, cap
+  reads at 64 KiB and 64 files, and fail closed on stale, future, or
+  mismatched runtime/digest/device/task metadata without invoking external tools.
 - Alert webhooks are loopback-only by default, bypass ambient HTTP proxies on
   loopback delivery, reject URLs carrying embedded credentials (`userInfo`),
   and never follow HTTP redirects even when an external host is explicitly

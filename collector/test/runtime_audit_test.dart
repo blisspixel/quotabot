@@ -249,6 +249,30 @@ void main() {
       lemonadeNetwork.map((record) => record['path']),
       containsAll(['/api/v1/health', '/v1/health']),
     );
+    final llamacpp = providers.firstWhere((p) => p['provider'] == 'llamacpp');
+    final llamacppNetwork =
+        (llamacpp['network'] as List).cast<Map<String, dynamic>>();
+    expect(
+      llamacppNetwork.every(
+        (record) =>
+            (record['target'] as String).startsWith('http://127.0.0.1:8080/'),
+      ),
+      isTrue,
+    );
+    expect(
+      llamacppNetwork.map((record) => record['path']),
+      containsAll(['/v1/models', '/props']),
+    );
+    expect(
+      shared.any((record) =>
+          (record['target'] as String)
+              .replaceAll('\\', '/')
+              .contains('.fitr/results/*.quotabot.json') &&
+          record['metadata_only'] == true &&
+          record['spends_tokens'] == false &&
+          record['sends_prompt_or_code'] == false),
+      isTrue,
+    );
   });
 
   test('runtime access report honors profile and exclusions', () {
@@ -422,6 +446,8 @@ void main() {
         'LMSTUDIO_HOST': 'https://lmstudio.internal',
         'LEMONADE_HOST': 'lemonade.internal',
         'LEMONADE_PORT': '14000',
+        'LLAMACPP_HOST': 'llamacpp.internal',
+        'LLAMACPP_PORT': '9090',
       },
       os: 'linux',
     );
@@ -441,6 +467,10 @@ void main() {
     expect(
       targets('lemonade'),
       everyElement(startsWith('http://lemonade.internal:14000/')),
+    );
+    expect(
+      targets('llamacpp'),
+      everyElement(startsWith('http://llamacpp.internal:9090/')),
     );
   });
 

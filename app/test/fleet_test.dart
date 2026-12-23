@@ -955,6 +955,38 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('routed requests card distinguishes harness-only outcomes', (
+    tester,
+  ) async {
+    final harnessSummary = summarizeRoutedRequests(
+      const <LiteLlmRouteMetric>[],
+      harnessOutcomes: const <HarnessOutcomeRecord>[
+        HarnessOutcomeRecord(
+          at: 1782046600,
+          provider: 'claude',
+          outcome: HarnessOutcomeKind.rateLimit,
+          harness: HarnessSourceKind.claudeCode,
+          httpStatus: 429,
+          retryAfterSeconds: 120,
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      _wrap(
+        FleetScreen(
+          data: [_q('claude', 'Claude', 20, resetsAt: 1782050000)],
+          buckets: const {},
+          dark: true,
+          routedRequests: harnessSummary,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Harness outcomes, local JSONL'), findsOneWidget);
+    expect(find.textContaining('penalties: claude -'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   test('fleetColor maps theme status stops', () {
     final theme = _darkChrome;
     expect(fleetColor(100), theme.success);

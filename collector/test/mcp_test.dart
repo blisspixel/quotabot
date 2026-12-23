@@ -166,6 +166,14 @@ class _StaleReadRouteLeaseStore implements RouteLeaseStore {
   @override
   RouteLeaseRelease release({required String leaseId, required int now}) =>
       _store.release(leaseId: leaseId, now: now);
+
+  @override
+  RouteLeaseRenewal renew({
+    required String leaseId,
+    required int now,
+    int leaseSeconds = defaultLeaseSeconds,
+  }) =>
+      _store.renew(leaseId: leaseId, now: now, leaseSeconds: leaseSeconds);
 }
 
 class _CountingRouteLeaseStore implements RouteLeaseStore {
@@ -237,6 +245,14 @@ class _CountingRouteLeaseStore implements RouteLeaseStore {
   @override
   RouteLeaseRelease release({required String leaseId, required int now}) =>
       _store.release(leaseId: leaseId, now: now);
+
+  @override
+  RouteLeaseRenewal renew({
+    required String leaseId,
+    required int now,
+    int leaseSeconds = defaultLeaseSeconds,
+  }) =>
+      _store.renew(leaseId: leaseId, now: now, leaseSeconds: leaseSeconds);
 }
 
 void main() {
@@ -924,6 +940,7 @@ void main() {
           'decide_now',
           'reserve_provider',
           'release_provider',
+          'renew_lease',
           'report_outcome',
           'check_provider_availability',
         ]),
@@ -946,7 +963,9 @@ void main() {
           expect(t.annotations?.readOnlyHint, isFalse, reason: t.name);
           expect(t.annotations?.idempotentHint, isTrue, reason: t.name);
           expect(t.annotations?.openWorldHint, isFalse, reason: t.name);
-        } else if (t.name == 'decide_now' || t.name == 'report_outcome') {
+        } else if (t.name == 'decide_now' ||
+            t.name == 'renew_lease' ||
+            t.name == 'report_outcome') {
           expect(t.annotations?.readOnlyHint, isFalse, reason: t.name);
           expect(t.annotations?.idempotentHint, isFalse, reason: t.name);
           expect(t.annotations?.openWorldHint, isFalse, reason: t.name);
@@ -2306,6 +2325,75 @@ void main() {
       );
     });
 
+    test(
+        'renew_lease extends an active lease and fails closed on invalid input',
+        () async {
+      final dir = Directory.systemTemp.createTempSync('quotabot_mcp_renew_');
+      addTearDown(() {
+        if (dir.existsSync()) dir.deleteSync(recursive: true);
+      });
+      final store = FileRouteLeaseStore(dirFactory: () => dir);
+      await connect(_fixture(), leaseStore: store);
+
+      final reserved = await client.callTool(
+        const CallToolRequest(
+          name: 'reserve_provider',
+          arguments: {'provider': 'claude', 'lease_seconds': 60},
+        ),
+      );
+      expect(reserved.structuredContent?['reserved'], isTrue);
+      final lease =
+          reserved.structuredContent?['lease'] as Map<String, dynamic>;
+      final leaseId = lease['id'] as String;
+      final initialExpiry = lease['expires_at'] as int;
+
+      final renewed = await client.callTool(
+        CallToolRequest(
+          name: 'renew_lease',
+          arguments: {'lease_id': leaseId, 'lease_seconds': 300},
+        ),
+      );
+      expect(renewed.isError, isNot(true));
+      expect(renewed.structuredContent?['schema'], 'quotabot.renew.v1');
+      expect(renewed.structuredContent?['renewed'], isTrue);
+      final updated =
+          renewed.structuredContent?['lease'] as Map<String, dynamic>;
+      expect(updated['id'], leaseId);
+      expect(updated['created_at'], lease['created_at']);
+      expect(updated['expires_at'] as int, greaterThan(initialExpiry));
+
+      final missing = await client.callTool(
+        const CallToolRequest(
+          name: 'renew_lease',
+          arguments: {'lease_id': 'missing-lease-0001'},
+        ),
+      );
+      expect(missing.structuredContent?['renewed'], isFalse);
+      expect(missing.structuredContent?['reason'], 'lease not found');
+
+      final invalidTtl = await client.callTool(
+        CallToolRequest(
+          name: 'renew_lease',
+          arguments: {'lease_id': leaseId, 'lease_seconds': 5},
+        ),
+      );
+      expect(invalidTtl.structuredContent?['renewed'], isFalse);
+      expect(
+        invalidTtl.structuredContent?['reason'],
+        contains('lease_seconds'),
+      );
+
+      final malformedId = await client.callTool(
+        const CallToolRequest(
+          name: 'renew_lease',
+          arguments: {'lease_id': 'bad\n\rid'},
+        ),
+      );
+      expect(malformedId.structuredContent?['renewed'], isFalse);
+      expect(malformedId.structuredContent?['lease_id'], '');
+      expect(malformedId.structuredContent?['reason'], 'lease_id is invalid');
+    });
+
     test('reserve_provider shifts later suggestions until release', () async {
       var nextId = 0;
       final store = InMemoryRouteLeaseStore(
@@ -3304,7 +3392,8 @@ void main() {
       for (final name in [
         'decide_now',
         'reserve_provider',
-        'release_provider'
+        'release_provider',
+        'renew_lease'
       ]) {
         final inProps = byName[name]!.inputSchema.toJson()['properties'] as Map;
         expect(inProps, isNot(contains('deadline_ms')), reason: name);

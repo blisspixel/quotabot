@@ -102,6 +102,22 @@ List<ModelQuota> disagreementModelQuotas(ProviderQuota quota, int now) {
   return rows;
 }
 
+/// Highest remaining headroom across an open named pool when the account
+/// card is spent (for example Antigravity with one spent pool and another
+/// still open). Null when every pool is spent or there is no pool split.
+double? openDisagreementPoolHeadroom(ProviderQuota quota, int now) {
+  final split = disagreementModelQuotas(quota, now);
+  if (split.isEmpty) return null;
+  double? best;
+  for (final row in split) {
+    final remaining = row.remainingPercent;
+    if (remaining == null || !remaining.isFinite) continue;
+    if (remaining <= kSpentHeadroomFloor) continue;
+    if (best == null || remaining > best) best = remaining;
+  }
+  return best;
+}
+
 /// One glance line when an Antigravity model table is too long for the pool
 /// split and a cluster is materially more used than the account windows.
 ///
@@ -1971,7 +1987,7 @@ RouteSuggestion suggestRoute(
     final pipeDiscount = q.isLocal
         ? 0.0
         : math.max(
-            _pipePenaltyFor(q, pipePenaltyByProvider),
+            pipePenaltyForQuota(q, pipePenaltyByProvider),
             _nativePipePenaltyFor(q),
           );
     final effective = capabilityBlocked || routeHeadroom == null
@@ -2449,17 +2465,6 @@ String _receiptSnapshotSource(String source) => switch (source) {
       'live' || 'simulation' || 'disk' || 'memory' => source,
       _ => 'other',
     };
-
-double _pipePenaltyFor(ProviderQuota q, Map<String, double> penalties) {
-  double normalize(double? value) {
-    if (value == null || !value.isFinite) return 0;
-    return value.clamp(0.0, 100.0).toDouble();
-  }
-
-  final accountScoped = normalize(penalties[quotaIdentityKeyFor(q)]);
-  if (accountScoped > 0) return accountScoped;
-  return normalize(penalties[q.provider]);
-}
 
 double _nativePipePenaltyFor(ProviderQuota q) {
   if (q.isManual) return 0.0;

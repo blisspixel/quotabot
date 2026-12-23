@@ -31,6 +31,7 @@ export 'cache.dart'
 export 'calibration.dart';
 export 'catalog_audit.dart';
 export 'decision.dart';
+export 'fitr_evidence.dart';
 export 'insights.dart';
 export 'leases.dart';
 export 'litellm_metrics.dart';

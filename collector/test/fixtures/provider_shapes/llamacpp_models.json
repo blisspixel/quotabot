@@ -1,0 +1,30 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "qwen2.5-coder-14b-q4_k_m",
+      "object": "model",
+      "created": 1765000000,
+      "owned_by": "llamacpp",
+      "status": {
+        "value": "loaded"
+      },
+      "meta": {
+        "n_params": 14770033664,
+        "size": 8988123136,
+        "n_ctx_train": 32768
+      }
+    },
+    {
+      "id": "llama-3.2-3b-instruct",
+      "object": "model",
+      "created": 1765000000,
+      "owned_by": "llamacpp",
+      "meta": {
+        "n_params": 3212749824,
+        "size": 2019376128,
+        "n_ctx_train": 131072
+      }
+    }
+  ]
+}

@@ -391,12 +391,20 @@ class _FleetScreenState extends State<FleetScreen> {
     final pipeColor = summary.pipeHealth == litellmPipeHealthHealthy
         ? c.muted
         : _amberText;
+    final hasHarness = (summary.harnessOutcomes?.total ?? 0) > 0;
+    final harnessOnly =
+        hasHarness && summary.totalRequests == summary.harnessOutcomes!.total;
+    final sourceSubtitle = harnessOnly
+        ? 'Harness outcomes, local JSONL'
+        : hasHarness
+        ? 'LiteLLM proxy and harness outcomes, local JSONL'
+        : 'LiteLLM proxy, local JSONL';
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: _card(
         c,
         'ROUTED REQUESTS',
-        'LiteLLM proxy, local JSONL',
+        sourceSubtitle,
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1270,7 +1278,15 @@ class _FleetScreenState extends State<FleetScreen> {
     final retry = summary.maxRetryAfterSeconds == null
         ? ''
         : ', retry up to ${_duration(summary.maxRetryAfterSeconds!)}';
-    return 'pipe: ${summary.pipeHealth}, $failures$throttled, $latency$retry';
+    final penalized = [
+      for (final h in summary.providerPipeHealth)
+        if (h.routingPenaltyPercent > 0)
+          '${h.provider} -${h.routingPenaltyPercent.round()}%',
+    ];
+    final penaltyNote = penalized.isEmpty
+        ? ''
+        : '; penalties: ${penalized.join(', ')}';
+    return 'pipe: ${summary.pipeHealth}, $failures$throttled, $latency$retry$penaltyNote';
   }
 
   String _age(int then, int now) {

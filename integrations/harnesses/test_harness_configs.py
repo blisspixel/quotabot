@@ -159,6 +159,7 @@ class HarnessConfigurationTests(unittest.TestCase):
         self.assertFalse(server["oauth"])
         self.assertFalse(config["tools"]["quotabot_reserve_provider"])
         self.assertFalse(config["tools"]["quotabot_release_provider"])
+        self.assertFalse(config["tools"]["quotabot_renew_lease"])
         self.assertFalse(config["tools"]["quotabot_report_outcome"])
 
     def test_opencode_two_pins_legacy_direct_tools_and_denies_leases(self) -> None:
@@ -182,6 +183,11 @@ class HarnessConfigurationTests(unittest.TestCase):
             },
             {
                 "action": "quotabot_release_provider",
+                "resource": "*",
+                "effect": "deny",
+            },
+            {
+                "action": "quotabot_renew_lease",
                 "resource": "*",
                 "effect": "deny",
             },

@@ -5532,61 +5532,12 @@ class _DashboardState extends State<Dashboard>
     ProviderQuota q,
     int now, {
     required Color errorColor,
-  }) {
-    final chrome = AppChromeTheme.of(context);
-    final green = chrome.success;
-    final amber = chrome.warning;
-    final grey = chrome.muted;
-    final blue = chrome.info;
-    if (q.sourceClassViolation != null) {
-      return ('invalid evidence', errorColor);
-    }
-    if (q.isLocal) {
-      if (!q.ok || q.error != null) {
-        return ('error', errorColor);
-      }
-      if (q.stale) return ('cached', amber);
-      if (q.asOf <= 0 || q.asOf > now + kQuotaEvidenceClockSkewSeconds) {
-        return ('unverified', amber);
-      }
-      if (!isLocalRuntimeReachableAt(q, now) || q.error != null) {
-        return ('unavailable', grey);
-      }
-      final ready = isLocalRuntimeAvailableAt(q, now);
-      if (ready && q.localGenerationReadiness == 'loaded') {
-        return ('loaded', green);
-      }
-      return ready && q.localGenerationReadiness == 'cold'
-          ? ('ready', blue)
-          : ('reachable', blue);
-    }
-    if (q.driftReason != null) return ('provider drift', errorColor);
-    if (!q.ok) {
-      if (q.pipeHealth == providerPipeHealthThrottled) {
-        return (q.httpStatus == 429 ? 'rate limited' : 'provider slow', amber);
-      }
-      if (q.pipeHealth == providerPipeHealthDegraded) {
-        return ('provider error', amber);
-      }
-      return ('no live data', grey);
-    }
-    if (q.stale) return ('cached', amber);
-    if (q.suspect != null) return ('review', amber);
-    if (q.asOf <= 0 || q.asOf > now + kQuotaEvidenceClockSkewSeconds) {
-      return ('unverified', amber);
-    }
-    if (q.windows.isEmpty && (q.status ?? '').isNotEmpty) {
-      return q.sourceClass == ProviderSourceClass.statusOnly
-          ? ('metadata', blue)
-          : ('no live data', grey);
-    }
-    if (q.windows.isEmpty) return ('no live data', grey);
-    if (!isTrustedQuotaEvidenceAt(q, now)) return ('unverified', amber);
-    final h = providerHeadroom(q, now);
-    if (h == null) return ('unverified', amber);
-    if (h <= kSpentHeadroomFloor) return ('spent', errorColor);
-    return (q.sharedFromCaptureAt == q.asOf ? 'live shared' : 'live', green);
-  }
+  }) => desktopProviderStateChip(
+    q,
+    now,
+    chrome: AppChromeTheme.of(context),
+    errorColor: errorColor,
+  );
 
   Widget _iconButton(
     IconData icon,
@@ -6339,6 +6290,8 @@ class ProviderTile extends StatelessWidget {
                   chrome,
                   evidenceLabel: evidenceLabel,
                   requestsBlocked: quota.requestAdmission.blocksRequests,
+                  partialOpenPool:
+                      openDisagreementPoolHeadroom(quota, now) != null,
                   largeText: MediaQuery.textScalerOf(context).scale(10) > 14,
                 ),
                 if (secondaryWin != null)
@@ -6828,6 +6781,7 @@ class ProviderTile extends StatelessWidget {
     AppChromeTheme chrome, {
     String? evidenceLabel,
     bool requestsBlocked = false,
+    bool partialOpenPool = false,
     required bool largeText,
   }) {
     final red = chrome.error;
@@ -6838,9 +6792,11 @@ class ProviderTile extends StatelessWidget {
         evidenceLabel == 'last known' &&
         v.resetsAt != null &&
         v.resetsAt! > now;
+    final spentSubject = partialOpenPool ? 'pool spent' : 'spent';
+    final pastSpentSubject = partialOpenPool ? 'pool was spent' : 'was spent';
     final status = evidenceLabel == null || knownSpend
-        ? '${v.label} spent'
-        : '${v.label} was spent ($evidenceLabel)';
+        ? '${v.label} $spentSubject'
+        : '${v.label} $pastSpentSubject ($evidenceLabel)';
     final resetPassedWithoutCurrentEvidence =
         evidenceLabel != null && v.resetsAt != null && v.resetsAt! <= now;
     final availability = v.resetsAt == null
@@ -6852,7 +6808,11 @@ class ProviderTile extends StatelessWidget {
         : evidenceLabel == null && !requestsBlocked
         ? 'available ${backLabel(v.resetsAt, now)}'
         : 'reset ${backLabel(v.resetsAt, now)}';
-    final stateColor = evidenceLabel == 'last trusted' ? muted : red;
+    final stateColor = evidenceLabel == 'last trusted'
+        ? muted
+        : partialOpenPool
+        ? chrome.warning
+        : red;
     final statusRow = Row(
       children: [
         _Dot(stateColor),
@@ -7849,6 +7809,72 @@ class PStatus {
   const PStatus(this.color, this.hasData, this.blocked);
 }
 
+/// Short status label and color for the desktop settings provider list.
+@visibleForTesting
+(String, Color) desktopProviderStateChip(
+  ProviderQuota q,
+  int now, {
+  required AppChromeTheme chrome,
+  required Color errorColor,
+}) {
+  final green = chrome.success;
+  final amber = chrome.warning;
+  final grey = chrome.muted;
+  final blue = chrome.info;
+  if (q.sourceClassViolation != null) {
+    return ('invalid evidence', errorColor);
+  }
+  if (q.isLocal) {
+    if (!q.ok || q.error != null) {
+      return ('error', errorColor);
+    }
+    if (q.stale) return ('cached', amber);
+    if (q.asOf <= 0 || q.asOf > now + kQuotaEvidenceClockSkewSeconds) {
+      return ('unverified', amber);
+    }
+    if (!isLocalRuntimeReachableAt(q, now) || q.error != null) {
+      return ('unavailable', grey);
+    }
+    final ready = isLocalRuntimeAvailableAt(q, now);
+    if (ready && q.localGenerationReadiness == 'loaded') {
+      return ('loaded', green);
+    }
+    return ready && q.localGenerationReadiness == 'cold'
+        ? ('ready', blue)
+        : ('reachable', blue);
+  }
+  if (q.driftReason != null) return ('provider drift', errorColor);
+  if (!q.ok) {
+    if (q.pipeHealth == providerPipeHealthThrottled) {
+      return (q.httpStatus == 429 ? 'rate limited' : 'provider slow', amber);
+    }
+    if (q.pipeHealth == providerPipeHealthDegraded) {
+      return ('provider error', amber);
+    }
+    return ('no live data', grey);
+  }
+  if (q.stale) return ('cached', amber);
+  if (q.suspect != null) return ('review', amber);
+  if (q.asOf <= 0 || q.asOf > now + kQuotaEvidenceClockSkewSeconds) {
+    return ('unverified', amber);
+  }
+  if (q.windows.isEmpty && (q.status ?? '').isNotEmpty) {
+    return q.sourceClass == ProviderSourceClass.statusOnly
+        ? ('metadata', blue)
+        : ('no live data', grey);
+  }
+  if (q.windows.isEmpty) return ('no live data', grey);
+  if (!isTrustedQuotaEvidenceAt(q, now)) return ('unverified', amber);
+  final h = providerHeadroom(q, now);
+  if (h == null) return ('unverified', amber);
+  if (h <= kSpentHeadroomFloor) {
+    return openDisagreementPoolHeadroom(q, now) != null
+        ? ('partial', amber)
+        : ('spent', errorColor);
+  }
+  return (q.sharedFromCaptureAt == q.asOf ? 'live shared' : 'live', green);
+}
+
 PStatus providerStatus(ProviderQuota q, int now, {AppChromeTheme? chrome}) {
   final theme = chrome ?? AppChromeTheme.forSpec(Brightness.dark, appThemeDark);
   // A running local runtime is available, so it reads green like a healthy
@@ -7862,6 +7888,9 @@ PStatus providerStatus(ProviderQuota q, int now, {AppChromeTheme? chrome}) {
   if (h == null) {
     return PStatus(theme.muted, false, false);
   }
+  final partialOpenPool =
+      h <= kSpentHeadroomFloor && openDisagreementPoolHeadroom(q, now) != null;
+  final healthColor = partialOpenPool ? theme.warning : _availColor(h, theme);
   if (!isTrustedQuotaEvidenceAt(q, now)) {
     if (q.suspect != null && q.driftReason == null) {
       return PStatus(theme.warning, true, false);
@@ -7871,11 +7900,11 @@ PStatus providerStatus(ProviderQuota q, int now, {AppChromeTheme? chrome}) {
     }
     // Last-known remaining still paints the headroom scale. A 6% weekly
     // pool is red even when the live read is deferred.
-    return PStatus(_availColor(h, theme), true, h <= kSpentHeadroomFloor);
+    return PStatus(healthColor, true, h <= kSpentHeadroomFloor);
   }
   if (q.requestAdmission.blocksRequests) {
     // Keep measured windows visible. An access denial is not a spent balance.
     return PStatus(theme.muted, true, false);
   }
-  return PStatus(_availColor(h, theme), true, h <= kSpentHeadroomFloor);
+  return PStatus(healthColor, true, h <= kSpentHeadroomFloor);
 }

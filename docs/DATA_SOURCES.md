@@ -15,7 +15,7 @@ are a stable additive contract:
 | Authoritative | `authoritative_live` | Claude live OAuth; live Codex; live Grok; live Antigravity | Eligible while fresh and its binding quota is usable | The provider registry permits the class; `quotabot verify` checks its account-wide shape, time, bounds, resets, drift, and provider-owned cross-check target | Preserve the last trusted snapshot as stale evidence; reject implausible changes and never call stale cloud quota available |
 | This-machine fallback | `this_machine_fallback` | Claude desktop history; Antigravity local state | Eligible only under normal freshness and binding rules; routing confidence is multiplied by `0.7`, and machine scope stays visible | The registry permits the fallback path; a successful measured window must carry `per_machine: true`, then passes the normal time, bounds, reset, and drift checks | State that another device can make the value incomplete |
 | Passive local | `passive_local_evidence` | Cursor; Windsurf/Devin; Kiro | A measured normalized window can participate with routing confidence multiplied by `0.7` only while its source row carries a current provider-owned timestamp; detection-only, unproven-time, or stale state cannot | The registry and sanitized parser fixture pin the source; a successful measured window must carry `per_machine: true`, preserve row-owned capture time, and pass normal age and shape checks | Show unverified or stale local evidence instead of inventing freshness; ask the user to refresh the provider usage view |
-| Local runtime | `local_runtime` | Ollama; LM Studio; Lemonade | Admits reachable runtime-classified entries; runtime-declared cloud routes are flagged `cloud_offloaded` and excluded from local-only and free budgets | The registry requires `kind: "local"`, no quota windows, live loopback reachability, and no cached availability | Never cache availability; keep a cloud-offloaded local model out of any local-only or free budget promise |
+| Local runtime | `local_runtime` | Ollama; LM Studio; Lemonade; llama.cpp | Admits reachable runtime-classified entries; runtime-declared cloud routes are flagged `cloud_offloaded` and excluded from local-only and free budgets | The registry requires `kind: "local"`, no quota windows, live loopback reachability, and no cached availability | Never cache availability; keep a cloud-offloaded local model out of any local-only or free budget promise |
 | Status only | `status_only` | NVIDIA NIM catalog reachability | Visible for discovery diagnostics, never a model-budget route without measured quota | The registry requires a subscription observation with no quota windows; `verify` rejects quota or provider-drift claims on this class | Show catalog reachability with account access and numeric quota unverified |
 | Manual | `manual` | User-defined entries | Visible with the existing `0.35` self-reported confidence factor; excluded by `budget=quota` | The entry must carry both `source_class: "manual"` and the legacy `source: "manual"` marker; it cannot claim local-runtime, machine-scoped, or drift evidence | Never refresh or reinterpret what the user entered |
 
@@ -846,7 +846,19 @@ format overhead can differ from the estimate.
   Complete non-cloud components preserve the existing runtime classification;
   they do not prove physical on-device execution.
 
-All three runtime adapters disable redirects and cap each metadata response at
+- llama.cpp (`llamacpp`, `llama-server`): `GET /v1/models` and optional
+  `GET /props`. Uses `LLAMACPP_HOST` and `LLAMACPP_PORT` (defaulting to
+  `http://127.0.0.1:8080`, strictly loopback-enforced), strips any directory
+  prefix from `model_path` to retain only its filename, treats router-mode
+  `status.value` (`loaded` / `unloaded`) accurately, and leaves omitted
+  residency unknown rather than inventing loaded state.
+- Optional `fitr` benchmark evidence: reads existing
+  `~/.fitr/results/*.quotabot.json` (`fitr.quotabot.evidence.v1`) read-only,
+  refuses symlinks, caps file size at 64 KiB and scan count at 64 files, and
+  fails closed on stale, future, or runtime/digest/device/task mismatches
+  without invoking `fitr` or mutating `~/.fitr`.
+
+All four runtime adapters disable redirects and cap each metadata response at
 4 MiB during streaming. The shared HTTP client aborts headers and response-body
 reads at each request's two-second deadline. Lemonade uses this same client and
 cannot create a new pool after process shutdown retires it. Caller-injected
@@ -929,7 +941,7 @@ not starve later models. `/api/show` returns the model's manifest and
 never loads or runs it, so the read remains metadata-only and zero-token like
 every other quotabot read.
 
-All three host overrides must resolve syntactically to `localhost`, an IPv4
+All four host overrides must resolve syntactically to `localhost`, an IPv4
 loopback address, or `::1`. Credential-bearing, LAN, and public destinations
 are not contacted and are retained only as non-routable configuration errors.
 - Other runtimes: anything exposing an OpenAI-style `/v1/models` endpoint (Jan,

@@ -966,4 +966,93 @@ void main() {
     expect(id, isNot(contains('=')));
     expect(RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id), isTrue);
   });
+
+  test(
+      'in-memory and file lease stores renew active leases and reject stale/invalid ids',
+      () {
+    const noop = NoopRouteLeaseStore();
+    expect(
+      noop.renew(leaseId: 'lease-0001', now: 100, leaseSeconds: 120).reason,
+      'lease store unavailable',
+    );
+
+    var seq = 0;
+    String validLeaseId() => 'lease-${(++seq).toString().padLeft(4, '0')}';
+
+    final memory = InMemoryRouteLeaseStore(idFactory: validLeaseId);
+    final reserved = memory.reserve(
+      provider: 'claude',
+      account: 'work@example.com',
+      now: 100,
+      leaseSeconds: 60,
+      weightPercent: 20,
+      client: 'opencode',
+      idempotencyKey: 'retry-key-0001',
+    );
+    expect(reserved.reserved, isTrue);
+    final leaseId = reserved.lease!.id;
+
+    final invalidSeconds = memory.renew(
+      leaseId: leaseId,
+      now: 120,
+      leaseSeconds: 5,
+    );
+    expect(invalidSeconds.renewed, isFalse);
+    expect(invalidSeconds.reason, contains('lease_seconds'));
+
+    final renewed = memory.renew(
+      leaseId: leaseId,
+      now: 130,
+      leaseSeconds: 120,
+    );
+    expect(renewed.renewed, isTrue);
+    expect(renewed.lease!.createdAt, 100);
+    expect(renewed.lease!.expiresAt, 250);
+    expect(renewed.lease!.provider, 'claude');
+    expect(renewed.lease!.account, 'work@example.com');
+    expect(renewed.lease!.weightPercent, 20);
+    expect(renewed.lease!.client, 'opencode');
+    expect(renewed.lease!.idempotencyKey, 'retry-key-0001');
+
+    final afterExpiry = memory.renew(
+      leaseId: leaseId,
+      now: 250,
+      leaseSeconds: 120,
+    );
+    expect(afterExpiry.renewed, isFalse);
+    expect(afterExpiry.reason, 'lease not found');
+    expect(afterExpiry.activeLeases, isEmpty);
+
+    final dir = Directory.systemTemp.createTempSync('quotabot-lease-renew-');
+    addTearDown(() {
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    final fileStore = FileRouteLeaseStore(
+      dirFactory: () => dir,
+      idFactory: validLeaseId,
+    );
+    final fileRes = fileStore.reserve(
+      provider: 'codex',
+      account: 'personal',
+      now: 1000,
+      leaseSeconds: 45,
+      weightPercent: 15,
+    );
+    final fileRenew = fileStore.renew(
+      leaseId: fileRes.lease!.id,
+      now: 1020,
+      leaseSeconds: 180,
+    );
+    expect(fileRenew.renewed, isTrue);
+    expect(fileRenew.lease!.expiresAt, 1200);
+    expect(fileStore.active(1100).single.expiresAt, 1200);
+
+    final badId = fileStore.renew(
+      leaseId: 'short',
+      now: 1100,
+      leaseSeconds: 60,
+    );
+    expect(badId.renewed, isFalse);
+    expect(badId.reason, 'lease_id is invalid');
+  });
 }

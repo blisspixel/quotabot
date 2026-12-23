@@ -15,6 +15,7 @@ import 'dart:math' as math;
 
 import 'analysis.dart';
 import 'drift.dart';
+import 'fitr_evidence.dart';
 import 'insights.dart';
 import 'model_catalog.dart';
 import 'model_quota_matching.dart';
@@ -133,6 +134,9 @@ class ModelEntry {
   /// True when the gating provider's quota is known to be machine-local state.
   final bool perMachine;
 
+  /// Optional sealed fitr benchmark evidence verified at inspection time.
+  final FitrModelEvidence? measuredEvidence;
+
   const ModelEntry({
     required this.model,
     required this.provider,
@@ -152,6 +156,7 @@ class ModelEntry {
     required this.perMachine,
     this.driftReason,
     this.driftObservedAt,
+    this.measuredEvidence,
   });
 
   String? get localReadiness =>
@@ -179,6 +184,8 @@ class ModelEntry {
         if (headroomPercent != null) 'headroom_percent': headroomPercent,
         if (resetsAt != null) 'resets_at': resetsAt,
         if (gatingWindow != null) 'gating_window': gatingWindow,
+        if (measuredEvidence != null)
+          'measured_evidence': measuredEvidence!.toJson(),
       };
 }
 
@@ -533,6 +540,9 @@ Map<String, LocalRouteModelAdvice> localRouteModelAdvice(
   List<ProviderQuota> snapshot,
   int now, {
   ModelRequirements? requirements,
+  Map<String, FitrModelEvidence> fitrEvidence = const {},
+  String? expectedDeviceClass,
+  String? requestedTask,
 }) {
   final needs =
       requirements ?? const ModelRequirements(minContextTokens: 32768);
@@ -543,6 +553,9 @@ Map<String, LocalRouteModelAdvice> localRouteModelAdvice(
     requirements:
         const ModelRequirements(budgetPolicy: ModelBudgetPolicy.local),
     fitContextTokens: needs.minContextTokens,
+    fitrEvidence: fitrEvidence,
+    expectedDeviceClass: expectedDeviceClass,
+    requestedTask: requestedTask,
   );
   final result = <String, LocalRouteModelAdvice>{};
   for (final quota in snapshot.where((q) => q.isLocal)) {
@@ -817,6 +830,10 @@ List<ModelEntry> buildModelRegistry(
   Map<String, List<ModelInfo>> catalog = const {},
   ModelRequirements requirements = const ModelRequirements(),
   int? fitContextTokens,
+  Map<String, FitrModelEvidence> fitrEvidence = const {},
+  Map<String, String> modelDigestsByKey = const {},
+  String? expectedDeviceClass,
+  String? requestedTask,
 }) {
   final entries = <ModelEntry>[];
   for (final q in snapshot) {
@@ -852,6 +869,21 @@ List<ModelEntry> buildModelRegistry(
           _modelPlanIsIncludedQuota(q, m, now) &&
           (!requiresLiveScopedQuota ||
               (sparseScopedQuota != null && isTrustedQuotaEvidenceAt(q, now)));
+      final fitrEval = q.isLocal &&
+              !m.hasLocalExecutionVeto &&
+              fitrEvidence.isNotEmpty
+          ? matchFitrEvidenceForModel(
+              fitrEvidence,
+              runtime: q.provider,
+              model: m.id,
+              modelDigest: modelDigestsByKey[fitrEvidenceKey(q.provider, m.id)],
+              expectedDeviceClass: expectedDeviceClass,
+              requestedTask: requestedTask,
+              now: now,
+            )
+          : null;
+      final measuredEvidence =
+          fitrEval != null && fitrEval.isUsablePass ? fitrEval.evidence : null;
       entries.add(ModelEntry(
         model: m,
         provider: q.provider,
@@ -885,6 +917,7 @@ List<ModelEntry> buildModelRegistry(
         driftObservedAt: q.driftObservedAt,
         asOf: q.asOf,
         perMachine: q.perMachine,
+        measuredEvidence: measuredEvidence,
       ));
     }
   }
@@ -1260,9 +1293,14 @@ String _recommendReason(
     };
     final evidence = _localModelEvidence(e.model);
     final fit = _localHardwareFitReason(e.hardwareFit);
+    final measured = e.measuredEvidence == null
+        ? ''
+        : e.measuredEvidence!.measuredTokensPerSecond != null
+            ? '; measured pass via fitr (${e.measuredEvidence!.measuredTokensPerSecond!.toStringAsFixed(0)} tok/s)'
+            : '; measured pass via fitr';
     return '${e.model.id} (local-runtime entry) is $readiness'
         '${evidence.isEmpty ? '' : ' (${evidence.join(', ')})'}'
-        '${fit == null ? '' : '; $fit'} '
+        '${fit == null ? '' : '; $fit'}$measured '
         'and has no tracked subscription window; verify execution location and '
         'cost separately.';
   }

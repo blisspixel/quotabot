@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quotabot_collector/adapters/lemonade.dart';
+import 'package:quotabot_collector/adapters/llamacpp.dart';
 import 'package:quotabot_collector/adapters/lmstudio.dart';
 import 'package:quotabot_collector/adapters/ollama.dart';
 import 'package:quotabot_collector/analysis.dart';
@@ -26,16 +27,21 @@ final _collectors = <String, _CollectRuntime>{
         client: client,
         environment: const {},
       ).collect(),
+  'llamacpp': (client) => LlamacppAdapter(
+        client: client,
+        environment: const {},
+      ).collect(),
 };
 
 const _inventoryPaths = <String, List<String>>{
   'ollama': ['/api/tags'],
   'lmstudio': ['/api/v1/models', '/api/v0/models', '/v1/models'],
   'lemonade': ['/api/v1/models', '/v1/models'],
+  'llamacpp': ['/v1/models'],
 };
 
 http.Response _emptyInventory(String runtime) => http.Response(
-      jsonEncode(runtime == 'lemonade'
+      jsonEncode(runtime == 'lemonade' || runtime == 'llamacpp'
           ? {'data': <Object?>[]}
           : {'models': <Object?>[]}),
       200,
@@ -149,7 +155,7 @@ void main() {
       }
     });
 
-    if (runtime.key == 'ollama') continue;
+    if (runtime.key == 'ollama' || runtime.key == 'llamacpp') continue;
     for (final earlier in const [
       (
         status: 401,

@@ -159,6 +159,63 @@ void main() {
     );
   });
 
+  test(
+      'doctor marks Antigravity PARTIAL when one named pool is open and OUT OF QUOTA when all pools are spent',
+      () {
+    const now = 1782046566;
+    final partial = ProviderQuota(
+      provider: antigravityProviderId,
+      displayName: antigravityProviderName,
+      account: 'default',
+      asOf: now,
+      windows: [
+        QuotaWindow(
+            label: 'weekly', usedPercent: 100, resetsAt: now + 3 * 86400),
+      ],
+      modelQuotas: const [
+        ModelQuota(
+          model: 'Claude and GPT models',
+          usedPercent: 100,
+          resetsAt: now + 3 * 86400,
+          windowLabel: 'weekly',
+        ),
+        ModelQuota(
+          model: 'Gemini Models',
+          usedPercent: 79,
+          resetsAt: now + 5 * 86400,
+          windowLabel: 'weekly',
+        ),
+      ],
+    );
+    final allSpent = ProviderQuota(
+      provider: antigravityProviderId,
+      displayName: antigravityProviderName,
+      account: 'default',
+      asOf: now,
+      windows: [
+        QuotaWindow(
+            label: 'weekly', usedPercent: 100, resetsAt: now + 3 * 86400),
+      ],
+      modelQuotas: const [
+        ModelQuota(
+          model: 'Claude and GPT models',
+          usedPercent: 100,
+          resetsAt: now + 3 * 86400,
+          windowLabel: 'weekly',
+        ),
+        ModelQuota(
+          model: 'Gemini Models',
+          usedPercent: 100,
+          resetsAt: now + 5 * 86400,
+          windowLabel: 'weekly',
+        ),
+      ],
+    );
+
+    expect(cli.doctorProviderState(partial, now), 'PARTIAL');
+    expect(cli.doctorProviderState(allSpent, now), 'OUT OF QUOTA');
+  });
+
   test('analytics storage diagnostics stay scoped and identity safe', () {
     final affected = ProviderQuota(
       provider: codexProviderId,

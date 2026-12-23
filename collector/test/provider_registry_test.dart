@@ -35,6 +35,7 @@ void main() {
           grokProviderId,
           kiroProviderId,
           lemonadeProviderId,
+          llamacppProviderId,
           lmStudioProviderId,
           nvidiaProviderId,
           ollamaProviderId,
@@ -92,7 +93,8 @@ void main() {
       for (final id in [
         ollamaProviderId,
         lmStudioProviderId,
-        lemonadeProviderId
+        lemonadeProviderId,
+        llamacppProviderId,
       ]) {
         expect(classes(id), {ProviderSourceClass.localRuntime});
       }
@@ -192,6 +194,7 @@ void main() {
         ollamaProviderId,
         lmStudioProviderId,
         lemonadeProviderId,
+        llamacppProviderId,
         nvidiaProviderId,
         grokProviderId,
         antigravityProviderId,
@@ -216,6 +219,7 @@ void main() {
           ollamaProviderId,
           lmStudioProviderId,
           lemonadeProviderId,
+          llamacppProviderId,
           nvidiaProviderId
         ],
       );

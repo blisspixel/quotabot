@@ -94,13 +94,24 @@ by being correct, quiet, and predictable, not by being large.
 
 ### December release waves
 
-Version 0.12.0 (pending publication) adds deadline-bounded cache
-revalidation, early Codex reset confirmation, uncapped horizon calibration
-grading with a causal shadow week-hour profile, `quotabot wait` /
-`capacity_restored` alerts, content-free `report-outcome` harness ingestion,
-local-model comparison views in `top` and desktop, HTTP/MCP/symlink/ACL
-hardening, and updated LiteLLM (`1.115.0`), Agent Plugins (`1.1.0`), and MCP
-TypeScript (`1.32.3`) dependencies.
+Version 0.13.0 (pending publication, building on 0.12.0) adds read-only
+`quotabot connect` harness setup and MCP self-verification, consistent
+active pipe-penalty surfacing across CLI and desktop surfaces, a bounded
+loopback `llama.cpp` (`llamacpp`) local runtime adapter, an opt-in
+fail-closed `fitr.quotabot.evidence.v1` reader for measured local-model
+evidence ([#238](https://github.com/blisspixel/quotabot/issues/238)
+quotabot side; producer export stays in `blisspixel/fitr`), cross-agent
+lease renewal (`renew_lease` MCP, `POST /leases/renew`, and `quotabot lease`
+CLI), and typed `FailureCategory` (`failure_category`) plus plain-English
+drift explanations in `doctor` and `top`.
+
+Version 0.12.0 added deadline-bounded cache revalidation, early Codex reset
+confirmation, uncapped horizon calibration grading with a causal shadow
+week-hour profile, `quotabot wait` / `capacity_restored` alerts,
+content-free `report-outcome` harness ingestion, local-model comparison
+views in `top` and desktop, HTTP/MCP/symlink/ACL hardening, and updated
+LiteLLM (`1.115.0`), Agent Plugins (`1.1.0`), and MCP TypeScript (`1.32.3`)
+dependencies.
 
 The [0.11.28 release](#release-evidence-for-01128) keeps Gemini's reset
 visible when you switch to Opus and names each spent Antigravity pool's
