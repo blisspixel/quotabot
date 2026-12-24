@@ -4,21 +4,23 @@ Start with the shortest path for what you need.
 
 ## Project status
 
-The current verified stable release is 0.11.28.
+The current verified stable release is 0.13.0.
 
-Version 0.11.28 shows when Gemini returns after you switch to Opus.
-The CLI lists each spent Antigravity pool's reset. In the desktop app,
-open Settings from the tray, restore hidden cards in Cards, or right-click
-a card to change visibility and alerts.
-[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.11.28)
+Version 0.13.0 adds read-only `quotabot connect` harness configuration and MCP
+self-checks, active pipe-penalty surfacing, bounded loopback `llama.cpp`
+(`llamacpp`) local runtime support, opt-in fail-closed
+`fitr.quotabot.evidence.v1` benchmark evidence loading, `renew_lease` /
+`quotabot lease`, typed `FailureCategory` diagnostics, and partial-pool display
+when one Antigravity pool stays open.
+[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.13.0)
 
-The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/50564822249),
-[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/50569165559), and
-[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/50576296909).
+The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/51466548954),
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/51474312060), and
+[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/51485916406).
 The immutable fourteen-asset set contains four CLI and three desktop
 archive/checksum pairs. Publication verified exact workflow provenance and
 fresh downloads. Unpinned Latest smoke covers clean install, upgrade from
-0.11.27, persistent state, source setup, and stable-channel resolution on
+0.11.28, persistent state, source setup, and stable-channel resolution on
 Windows, macOS, and Linux. Desktop checks verify Windows/Linux startup and
 the installed macOS bundle.
 

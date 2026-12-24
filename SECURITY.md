@@ -31,16 +31,16 @@ reads and writes helps scope any report:
   provenance. Repository rules block updates and deletion of `v*` tags, and
   GitHub release immutability locks an audited release's tag and assets when the
   draft is published.
-  The current audited release is [v0.11.28](https://github.com/blisspixel/quotabot/releases/tag/v0.11.28).
-  Its [Release workflow](https://github.com/blisspixel/quotabot/actions/runs/50569165559) enforces the exact immutable 14-asset
-  contract. Its [three-OS Install smoke](https://github.com/blisspixel/quotabot/actions/runs/50576296909) covers exact-tag
-  installation, upgrade from 0.11.27, persistent state, source setup,
+  The current audited release is [v0.13.0](https://github.com/blisspixel/quotabot/releases/tag/v0.13.0).
+  Its [Release workflow](https://github.com/blisspixel/quotabot/actions/runs/51474312060) enforces the exact immutable 14-asset
+  contract. Its [three-OS Install smoke](https://github.com/blisspixel/quotabot/actions/runs/51485916406) covers exact-tag
+  installation, upgrade from 0.11.28, persistent state, source setup,
   stable-channel resolution, and canonical unversioned acquisition.
   Desktop checks cover Windows/Linux startup and the installed macOS bundle.
-  The preceding v0.10.2
-  [release run](https://github.com/blisspixel/quotabot/actions/runs/33595583014)
-  and [install smoke](https://github.com/blisspixel/quotabot/actions/runs/33598880949)
-  remain the prior audited lifecycle record.
+  The preceding v0.11.28
+  [release run](https://github.com/blisspixel/quotabot/actions/runs/50569165559)
+  and [install smoke](https://github.com/blisspixel/quotabot/actions/runs/50576296909)
+  remain a prior audited lifecycle record.
   Immutability is prospective from July 18, 2026; v0.9.2 and earlier releases
   were not changed retroactively.
 - Any OAuth grant you create with `quotabot login` is stored separately from the
