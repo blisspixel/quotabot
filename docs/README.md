@@ -4,24 +4,23 @@ Start with the shortest path for what you need.
 
 ## Project status
 
-The current verified stable release is 0.14.0.
+The current verified stable release is 0.14.1.
 
-Version 0.14.0 fixes Antigravity `agy usage --json` minor refill overshoot,
-untouched pool preservation, and partial-pool availability parity, separates
-`llamacpp` training context from loaded runtime context, aligns Claude Code
-outcome hooks and auth guidance, fixes Windsurf pool reset precedence and Grok
-proto3 zero-used handling, wires `fitr.quotabot.evidence.v1` loading across
-CLI, MCP, HTTP, and desktop routing edges, hardens theme, storage, loopback
-HTTP, and OAuth controls, and updates pinned CI Python to 3.15.3.
-[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.14.0)
+Version 0.14.1 surface-polishes partial Antigravity pools by preserving each
+open pool's secondary active bucket (`weekly` or `5h`) across parsing, CLI
+summaries, and collapsed desktop cards, prepending open-pool headroom to
+`PARTIAL` CLI rows, and showing open-pool headroom and amber indicators
+instead of `0% free` across partial cards, compact chips, sorting, and Fleet
+views.
+[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.14.1)
 
-The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/51718666273),
-[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/51743937101), and
-[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/51764396262).
+The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/51820509442),
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/51833518902), and
+[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/51849784535).
 The immutable fourteen-asset set contains four CLI and three desktop
 archive/checksum pairs. Publication verified exact workflow provenance and
 fresh downloads. Unpinned Latest smoke covers clean install, upgrade from
-0.13.0, persistent state, source setup, and stable-channel resolution on
+0.14.0, persistent state, source setup, and stable-channel resolution on
 Windows, macOS, and Linux. Desktop checks verify Windows/Linux startup and
 the installed macOS bundle.
 
