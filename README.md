@@ -47,8 +47,7 @@ Quota reads make no generation calls and never modify host credentials or
 application configs. Failed or drifted reads fail closed on availability and hold
 the last trusted reading visibly stale until verified recovery.
 
-> **Current stable:** 0.13.0.
-> **Pending publication:** 0.14.0.
+> **Current stable:** 0.14.0.
 
 ## What it looks like
 
@@ -237,10 +236,10 @@ quota integration, and native publisher signing remain 1.0 release gates (see
 [roadmap Next](ROADMAP.md#next), [documentation index](docs/README.md), and
 [signing readiness](docs/RELEASE-SIGNING.md)).
 
-Current verified stable release: [v0.13.0](https://github.com/blisspixel/quotabot/releases/tag/v0.13.0)
-([main CI](https://github.com/blisspixel/quotabot/actions/runs/51466548954),
-[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/51474312060),
-[Install smoke](https://github.com/blisspixel/quotabot/actions/runs/51485916406)).
+Current verified stable release: [v0.14.0](https://github.com/blisspixel/quotabot/releases/tag/v0.14.0)
+([main CI](https://github.com/blisspixel/quotabot/actions/runs/51718666273),
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/51743937101),
+[Install smoke](https://github.com/blisspixel/quotabot/actions/runs/51764396262)).
 Full release history is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Disclaimer

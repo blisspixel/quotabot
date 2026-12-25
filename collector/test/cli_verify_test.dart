@@ -901,7 +901,13 @@ void main() {
         '--outcome=rate_limit',
       ]);
       expectExitCode(reportBad, 64);
+    },
+    timeout: Timeout.factor(2),
+  );
 
+  test(
+    'connect CLI verifies MCP stdio server and rejects unknown harnesses',
+    () async {
       final connectOk = await runCli([
         'connect',
         'claude',
@@ -918,7 +924,13 @@ void main() {
 
       final connectBad = await runCli(['connect', 'unknown-harness']);
       expectExitCode(connectBad, 64);
+    },
+    timeout: Timeout.factor(2),
+  );
 
+  test(
+    'lease CLI reserves, lists, renews, and releases provider leases',
+    () async {
       final reserve = await runCli([
         'lease',
         'reserve',
@@ -964,7 +976,13 @@ void main() {
           jsonDecode(released.stdout as String) as Map<String, dynamic>;
       expect(releaseJson['schema'], 'quotabot.release.v1');
       expect(releaseJson['released'], isTrue);
+    },
+    timeout: Timeout.factor(2),
+  );
 
+  test(
+    'doctor CLI surfaces provider_drift failure_category in JSON',
+    () async {
       final doctorDrift = await runCli([
         'doctor',
         '--mock-provider=claude',
