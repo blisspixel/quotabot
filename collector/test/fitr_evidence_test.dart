@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:quotabot_collector/fitr_evidence.dart';
 import 'package:quotabot_collector/models.dart';
 import 'package:quotabot_collector/registry.dart';
+import 'package:quotabot_collector/routing_context.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -245,6 +246,65 @@ void main() {
       requestedTask: 'standard',
     );
     expect(wrongDigestEntries.single.measuredEvidence, isNull);
+  });
+
+  test(
+      'modelRegistryJson, suggestModel, and providerRouteDecisionContext surface loaded fitr evidence',
+      () {
+    final tmp = Directory.systemTemp.createTempSync('quotabot_fitr_wiring_');
+    addTearDown(() {
+      setFitrDirOverrideForTesting(null);
+      if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+    });
+    final doc = validDoc()..remove('digest');
+    File('${tmp.path}/qwen.quotabot.json').writeAsStringSync(jsonEncode(doc));
+    setFitrDirOverrideForTesting(tmp);
+    final loaded = loadFitrEvidenceMap(now: now);
+    final snapshot = [
+      ProviderQuota(
+        provider: 'ollama',
+        displayName: 'Ollama',
+        account: 'local',
+        kind: ProviderQuotaKind.local,
+        asOf: now,
+        models: const [
+          ModelInfo(
+            id: 'qwen2.5-coder:7b',
+            local: true,
+            loaded: true,
+            loadedStateKnown: true,
+            contextTokens: 32768,
+            tools: true,
+          ),
+        ],
+      ),
+    ];
+
+    final registryJson = modelRegistryJson(
+      snapshot,
+      now,
+      fitrEvidence: loaded,
+    );
+    final modelJson =
+        (registryJson['models'] as List).single as Map<String, dynamic>;
+    expect(modelJson['measured_evidence'], isA<Map<String, dynamic>>());
+
+    final suggestion = suggestModel(
+      snapshot,
+      now,
+      fitrEvidence: loaded,
+    );
+    expect(suggestion.recommended?.measuredEvidence, isNotNull);
+
+    final ctx = providerRouteDecisionContext(
+      snapshot,
+      now,
+      fitrEvidence: loaded,
+    );
+    expect(
+      ctx.localModelAdviceByQuotaKey.values.single.reason,
+      contains('measured pass via fitr (48 tok/s)'),
+    );
   });
 }
 

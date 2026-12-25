@@ -186,10 +186,11 @@ class QuotaHealthReport {
       '# quotabot weekly quota health',
       '',
       'Generated: ${_iso(generatedAt)}',
-      'Recommendation: $recommendationTarget - $recommendationReason',
-      'Fallback: $fallbackKind',
-      'Decision: ${receipt.decisionId}',
-      'Evidence source: ${receipt.snapshot.source}',
+      'Recommendation: ${_inlineText(recommendationTarget)} - '
+          '${_inlineText(recommendationReason)}',
+      'Fallback: ${_inlineText(fallbackKind)}',
+      'Decision: ${_inlineText(receipt.decisionId)}',
+      'Evidence source: ${_inlineText(receipt.snapshot.source)}',
       'Accounts: ${includeAccounts ? 'included by explicit request' : 'anonymized'}',
       '',
       '## Providers',
@@ -326,22 +327,30 @@ QuotaHealthProviderLine _providerLine(
   Insights? insights,
   Duration tzOffset,
 ) {
-  final headroom = provider.isLocal ? null : providerHeadroom(provider, now);
+  final check =
+      provider.isLocal ? null : providerCheckAvailability(provider, now);
+  final headroom = check?.headroom;
   final binding = provider.isLocal ? null : bindingWindow(provider, now);
-  final state = _state(provider, headroom, now);
+  final resetsAt = check?.resetsAt ?? binding?.resetsAt;
+  final state = _state(
+    provider,
+    headroom,
+    now,
+    partialPool: check?.partialPool ?? false,
+  );
   final scheduleHint = provider.isLocal || insights == null
       ? null
       : weekHourScheduleHint(
           insights.bestTimeWindows,
           now,
-          resetsAt: binding?.resetsAt,
+          resetsAt: resetsAt,
           tzOffset: tzOffset,
         );
   final pace = provider.isLocal || insights == null
       ? null
       : computePace(
           headroom: headroom ?? 0,
-          resetsAt: binding?.resetsAt,
+          resetsAt: resetsAt,
           burnPerHour: insights.burnPerHour,
           now: now,
         )?.verdict;
@@ -368,7 +377,7 @@ QuotaHealthProviderLine _providerLine(
     httpStatus: provider.httpStatus,
     retryAfterSeconds: provider.retryAfterSeconds,
     headroomPercent: headroom,
-    resetsAt: binding?.resetsAt,
+    resetsAt: resetsAt,
     p50Free: insights?.p50,
     reliability: insights?.reliability,
     sampledDays: insights?.sampledDays,
@@ -411,7 +420,12 @@ bool _reportAccountNeedsRedaction(QuotaHealthProviderLine provider) {
   return provider.account != 'simulated';
 }
 
-String _state(ProviderQuota provider, double? headroom, int now) {
+String _state(
+  ProviderQuota provider,
+  double? headroom,
+  int now, {
+  bool partialPool = false,
+}) {
   // Drift is the top-priority read state, as it is in `top` and the desktop app:
   // a provider whose live read disagreed with its trusted history is showing a
   // held snapshot, and that must not be mislabeled as an ordinary live/cached
@@ -435,6 +449,7 @@ String _state(ProviderQuota provider, double? headroom, int now) {
   }
   if (provider.stale) return 'cached';
   if (headroom == null) return 'unknown';
+  if (partialPool) return 'partial';
   if (headroom <= kSpentHeadroomFloor) return 'spent';
   if (headroom < 15) return 'tight';
   return 'available';
@@ -503,5 +518,7 @@ String _streak(QuotaHealthProviderLine provider) {
 String _bestWindows(List<WeekHourWindow> windows) =>
     windows.map((window) => window.summary).join('; ');
 
-String _cell(String value) =>
-    value.replaceAll('|', '\\|').replaceAll('\n', ' ');
+String _inlineText(String value) =>
+    stripTerminalControl(value.replaceAll(RegExp(r'[\r\n]+'), ' ')).trim();
+
+String _cell(String value) => _inlineText(value).replaceAll('|', '\\|');

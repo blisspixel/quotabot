@@ -2802,6 +2802,11 @@ class _DashboardState extends State<Dashboard>
           ? () => unawaited(_connectAndValidate(q.provider, account: q.account))
           : null,
       showAccounts: _shouldShowAccount(q, counts),
+      fitrEvidence: (widget._demoModeOverride ?? _demoMode)
+          ? const {}
+          : loadFitrEvidenceMap(
+              now: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+            ),
     );
   }
 
@@ -3118,6 +3123,9 @@ class _DashboardState extends State<Dashboard>
       pipePenaltyByProvider: _routeSummary.pipePenaltyByProvider(now: now),
       catalog: kModelCatalog,
       preferenceOrder: _activeProfile.preferenceOrder,
+      fitrEvidence: (widget._demoModeOverride ?? _demoMode)
+          ? const {}
+          : loadFitrEvidenceMap(now: now),
       quotaStretch:
           _activeProfile.routingPolicy == ProfileRoutingPolicy.quotaStretch,
     ),
@@ -5904,6 +5912,7 @@ class ProviderTile extends StatelessWidget {
   final VoidCallback? onConnect;
   final bool showAccounts;
   final int? nowEpochSeconds;
+  final Map<String, FitrModelEvidence> fitrEvidence;
   const ProviderTile({
     super.key,
     required this.quota,
@@ -5917,6 +5926,7 @@ class ProviderTile extends StatelessWidget {
     this.onConnect,
     this.showAccounts = true,
     this.nowEpochSeconds,
+    this.fitrEvidence = const {},
   });
 
   @override
@@ -6343,7 +6353,11 @@ class ProviderTile extends StatelessWidget {
               if (quota.isLocal && showDetail)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
-                  child: LocalModelDetailsButton(quota: quota, now: now),
+                  child: LocalModelDetailsButton(
+                    quota: quota,
+                    now: now,
+                    fitrEvidence: fitrEvidence,
+                  ),
                 ),
               // Retained quota is the useful primary signal. A spent window
               // already names the spend and its reset, so a generic "last

@@ -579,4 +579,76 @@ void main() {
           '| Ollama | installed | unavailable | error, local runtime, captured just now |'),
     );
   });
+
+  test('partial open pool reports partial state and open headroom', () {
+    final antigravity = ProviderQuota(
+      provider: 'antigravity',
+      displayName: 'Antigravity',
+      account: 'work@example.com',
+      asOf: _now,
+      windows: [
+        QuotaWindow(label: '5h', usedPercent: 2, resetsAt: _now + 3600),
+        QuotaWindow(
+          label: 'weekly',
+          usedPercent: 100,
+          resetsAt: _now + 5 * 86400,
+        ),
+      ],
+      modelQuotas: const [
+        ModelQuota(
+          model: 'Claude and GPT models',
+          usedPercent: 100,
+          resetsAt: _now + 5 * 86400,
+          windowLabel: 'weekly',
+        ),
+        ModelQuota(
+          model: 'Gemini Models',
+          usedPercent: 2,
+          resetsAt: _now + 3600,
+          windowLabel: '5h',
+        ),
+      ],
+    );
+    final report = buildQuotaHealthReport(
+      [antigravity],
+      _now,
+      suggestRoute([antigravity], _now),
+    );
+    expect(report.providers.single.state, 'partial');
+    expect(report.providers.single.headroomPercent, 98);
+    expect(report.providers.single.resetsAt, _now + 3600);
+    expect(report.toMarkdown(),
+        contains('| Antigravity | account | partial | live, authoritative'));
+  });
+
+  test('markdown report strips terminal control and OSC sequences', () {
+    final evil = ProviderQuota(
+      provider: 'claude',
+      displayName: 'Claude\x1b]52;c;c2VjcmV0\x07',
+      account: 'acct\x1b[31m@example.com',
+      asOf: _now,
+      windows: [QuotaWindow(label: 'weekly', usedPercent: 10)],
+    );
+    final base = buildQuotaHealthReport(
+      [evil],
+      _now,
+      suggestRoute([evil], _now),
+    );
+    final report = QuotaHealthReport(
+      generatedAt: base.generatedAt,
+      recommendedProvider: base.recommendedProvider,
+      recommendedAccount: base.recommendedAccount,
+      recommendationReason: 'best\x1b[31m headroom\nnext',
+      fallbackKind: 'local\x1b[31m fallback',
+      decisionCode: base.decisionCode,
+      receipt: base.receipt,
+      providers: base.providers,
+    );
+    final md = report.toMarkdown(includeAccounts: true);
+    expect(md, isNot(contains('\x1b')));
+    expect(md, isNot(contains('\x07')));
+    expect(md, contains('Recommendation: claude'));
+    expect(md, contains('best[31m headroom next'));
+    expect(md, contains('Fallback: local[31m fallback'));
+  });
 }

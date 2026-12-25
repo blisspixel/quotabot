@@ -1,7 +1,7 @@
 name: quotabot
 description: "Glanceable AI quota tracker desktop widget."
 publish_to: 'none'
-version: 0.13.0+85
+version: 0.14.0+86
 
 environment:
   sdk: ^3.14.0

@@ -500,7 +500,12 @@ String verifyState(ProviderQuota q, int now) {
   if (!isTrustedQuotaEvidenceAt(q, now)) return 'error';
   final headroom = providerHeadroom(q, now);
   if (headroom == null) return 'error';
-  return headroom <= kSpentHeadroomFloor ? 'out_of_quota' : 'live';
+  if (headroom <= kSpentHeadroomFloor) {
+    return openDisagreementPoolHeadroom(q, now) != null
+        ? 'live'
+        : 'out_of_quota';
+  }
+  return 'live';
 }
 
 VerifyCheck _identityCheck(ProviderQuota q) {

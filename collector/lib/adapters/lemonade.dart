@@ -78,7 +78,7 @@ class LemonadeAdapter {
   }
 
   Future<http.Response> _get(String path) => sendMetadataRequest(
-        _injectedClient ?? sharedHttpClient,
+        _injectedClient ?? sharedLoopbackHttpClient,
         Uri.parse('${baseUrl(environment: _environment)}$path'),
         followRedirects: false,
         maxResponseBytes: localRuntimeMetadataMaxResponseBytes,

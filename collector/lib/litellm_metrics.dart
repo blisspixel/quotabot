@@ -89,6 +89,7 @@ enum HarnessSourceKind {
   static HarnessSourceKind? fromWire(Object? value) {
     if (value is! String) return null;
     final normalized = value.trim().toLowerCase().replaceAll('-', '_');
+    if (normalized == 'claude') return claudeCode;
     for (final kind in values) {
       if (kind.wireName == normalized) return kind;
     }
@@ -665,7 +666,11 @@ HarnessOutcomeWriteResult recordHarnessOutcome({
   final normalizedProvider =
       normalizeProviderId(provider) ?? provider.trim().toLowerCase();
   if (!kCurrentProviderIds.contains(normalizedProvider)) {
-    return invalid('unknown provider: ${provider.trim()}');
+    final cleanProvider = stripTerminalControl(provider.trim());
+    final boundedProvider = cleanProvider.length <= 64
+        ? cleanProvider
+        : cleanProvider.substring(0, 64);
+    return invalid('unknown provider: $boundedProvider');
   }
   if (providerAdapterById(normalizedProvider)?.localRuntime == true) {
     return invalid('local runtimes do not support outcome penalties');
@@ -775,6 +780,9 @@ HarnessOutcomeWriteResult recordHarnessOutcome({
         targetLockType != FileSystemEntityType.notFound) {
       return invalid('invalid outcome lock file');
     }
+    if (targetLockType == FileSystemEntityType.file) {
+      enforceOwnerOnlyFile(lockFile);
+    }
     final guard = acquireInterprocessFileGuardSync(
       lockFile,
       hardenClaim: enforceOwnerOnlyFile,
@@ -783,10 +791,12 @@ HarnessOutcomeWriteResult recordHarnessOutcome({
     try {
       final existingType =
           FileSystemEntity.typeSync(target.path, followLinks: false);
-      if (existingType != FileSystemEntityType.file &&
-          existingType != FileSystemEntityType.notFound) {
+      if (existingType == FileSystemEntityType.notFound) {
+        target.createSync(exclusive: true);
+      } else if (existingType != FileSystemEntityType.file) {
         return invalid('outcome storage path is not a regular file');
       }
+      enforceOwnerOnlyFile(target);
       final sink = target.openSync(mode: FileMode.append);
       try {
         sink.writeStringSync('${jsonEncode(record.toJson())}\n');
@@ -794,7 +804,6 @@ HarnessOutcomeWriteResult recordHarnessOutcome({
       } finally {
         sink.closeSync();
       }
-      enforceOwnerOnlyFile(target);
       if (target.lengthSync() > harnessOutcomesMaxBytes) {
         _trimHarnessOutcomesUnlocked(target);
       }
@@ -832,21 +841,12 @@ void _trimHarnessOutcomesUnlocked(File target) {
   final kept = lines.length <= harnessOutcomesKeepTailLines
       ? lines
       : lines.sublist(lines.length - harnessOutcomesKeepTailLines);
-  final tmp = File('${target.path}.$pid.tmp');
-  tmp.createSync(exclusive: true);
-  try {
-    enforceOwnerOnlyFile(tmp);
-    tmp.writeAsStringSync(
-      kept.isEmpty ? '' : '${kept.join('\n')}\n',
-      flush: true,
-    );
-    tmp.renameSync(target.path);
-  } finally {
-    if (FileSystemEntity.typeSync(tmp.path, followLinks: false) ==
-        FileSystemEntityType.file) {
-      tmp.deleteSync();
-    }
-  }
+  writeAtomicOwnerOnlyString(
+    target,
+    kept.isEmpty ? '' : '${kept.join('\n')}\n',
+    hardenFile: enforceOwnerOnlyFile,
+    hardenDirectory: enforceOwnerOnlyDirectory,
+  );
 }
 
 LiteLlmRouteMetric? parseLiteLlmRouteMetric(String line) {

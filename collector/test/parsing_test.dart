@@ -2777,6 +2777,150 @@ void main() {
       );
     });
 
+    test('clamps minor refill overshoot in summary and agy usage json', () {
+      final agySummary = antigravityQuotaSummaryFromAgyUsageJson({
+        'status': 'SUCCESS',
+        'num_turns': 0,
+        'usage': {'total_tokens': 0},
+        'command': {
+          'name': 'usage',
+          'data': {
+            'groups': [
+              {
+                'name': 'Gemini Models',
+                'buckets': [
+                  {
+                    'id': 'gemini-weekly',
+                    'window': 'weekly',
+                    'remaining_fraction': 1.0053825378417969,
+                    'reset_time': '2026-12-28T17:34:05Z',
+                  },
+                  {
+                    'id': 'gemini-5h',
+                    'window': '5h',
+                    'remaining_fraction': 0.9755,
+                    'reset_time': '2026-12-25T04:09:32Z',
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      });
+      expect(agySummary, isNotNull);
+      final agyWindows = antigravityQuotaSummaryWindows(agySummary, now: now);
+      expect(agyWindows, isNotNull);
+      expect(agyWindows!.map((w) => w.label), ['5h', 'weekly']);
+      expect(agyWindows.last.usedPercent, 0.0);
+
+      // Clearly malformed (> 1.05) still fails closed.
+      expect(
+        antigravityQuotaSummaryWindows({
+          'groups': [
+            {
+              'displayName': 'Gemini Models',
+              'buckets': [
+                {
+                  'window': 'weekly',
+                  'remainingFraction': 1.1,
+                  'resetTime': now + 86400,
+                },
+              ],
+            },
+          ],
+        }, now: now),
+        isNull,
+      );
+    });
+
+    test('model-quota summary tie-breaks equal spent or open buckets safely',
+        () {
+      final shortReset = now + 3600;
+      final longReset = now + 5 * 86400;
+      final pools = antigravityQuotaSummaryModelQuotas({
+        'groups': [
+          {
+            'displayName': 'Gemini Models',
+            'buckets': [
+              {
+                'window': '5h',
+                'remainingFraction': 0.0,
+                'resetTime': shortReset,
+              },
+              {
+                'window': 'weekly',
+                'remainingFraction': 0.0,
+                'resetTime': longReset,
+              },
+            ],
+          },
+          {
+            'displayName': 'Claude and GPT models',
+            'buckets': [
+              {
+                'window': '5h',
+                'remainingFraction': 1.0,
+                'resetTime': shortReset,
+              },
+              {
+                'window': 'weekly',
+                'remainingFraction': 1.0,
+                'resetTime': longReset,
+              },
+            ],
+          },
+        ],
+      });
+      final gemini = pools.firstWhere((p) => p.model == 'Gemini Models');
+      final claude =
+          pools.firstWhere((p) => p.model == 'Claude and GPT models');
+      expect(gemini.windowLabel, 'weekly');
+      expect(gemini.resetsAt, longReset);
+      expect(claude.windowLabel, 'weekly');
+      expect(claude.resetsAt, longReset);
+    });
+
+    test('untouched-only named pools emit 0% windows only when requested', () {
+      final untouched = antigravityQuotaSummaryFromAgyUsageJson({
+        'status': 'SUCCESS',
+        'num_turns': 0,
+        'usage': {'total_tokens': 0},
+        'command': {
+          'name': 'usage',
+          'data': {
+            'groups': [
+              {
+                'name': 'Gemini Models',
+                'buckets': [
+                  {
+                    'id': 'gemini-weekly',
+                    'window': 'weekly',
+                    'remaining_fraction': 1.0,
+                    'reset_time': '1970-01-01T00:00:00Z',
+                  },
+                  {
+                    'id': 'gemini-5h',
+                    'window': '5h',
+                    'remaining_fraction': 1.0,
+                    'reset_time': '1970-01-01T00:00:00Z',
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      });
+      expect(antigravityQuotaSummaryWindows(untouched, now: now), isEmpty);
+      final windows = antigravityQuotaSummaryWindows(
+        untouched,
+        now: now,
+        includeUntouchedNamedPools: true,
+      );
+      expect(windows, isNotNull);
+      expect(windows!.map((w) => w.label), ['5h', 'weekly']);
+      expect(windows.every((w) => w.usedPercent == 0), isTrue);
+    });
+
     test('surfaces the most-constrained binding limit as one weekly window',
         () {
       // The endpoint reports each model's single binding limit with no window
@@ -3544,6 +3688,32 @@ void main() {
       expect(w!.usedPercent, 41);
     });
 
+    test('grokWindow treats omitted proto3 field 1 with windowEnd as 0% used',
+        () {
+      const now = 1782000000;
+      final config = <int>[
+        ..._messageField(4, _varintField(1, now - 3600)),
+        ..._messageField(5, _varintField(1, now + 7200)),
+        ..._messageField(7, [..._varintField(1, 5), ..._float32Field(2, 0.0)]),
+      ];
+      final w = grokWindow(_messageField(1, config), now);
+      expect(w, isNotNull);
+      expect(w!.label, 'weekly');
+      expect(w.usedPercent, 0.0);
+      expect(w.resetsAt, now + 7200);
+    });
+
+    test(
+        'grokWindow fails closed when field 1 is omitted but field 7 has '
+        'nonzero breakdown', () {
+      const now = 1782000000;
+      final config = <int>[
+        ..._messageField(5, _varintField(1, now + 7200)),
+        ..._messageField(7, [..._varintField(1, 5), ..._float32Field(2, 42)]),
+      ];
+      expect(grokWindow(_messageField(1, config), now), isNull);
+    });
+
     test('ProtoScan walks nested messages', () {
       // field 1 (len-delimited) wrapping a float field
       final inner = _grokMessage(7.5, 1782000001);
@@ -3722,6 +3892,66 @@ void main() {
       }, now);
       expect(windows.single.label, 'daily');
       expect(windows.single.usedPercent, 85);
+    });
+
+    test('windsurf prefers pool-specific reset keys over generic root resets',
+        () {
+      final windows = windsurfWindows({
+        'resetAt': '2026-06-21T01:00:00.000Z',
+        'dailyUsedPercent': 20,
+        'dailyResetAt': '2026-06-21T06:00:00.000Z',
+        'weeklyUsedPercent': 40,
+        'weeklyResetAt': '2026-06-28T00:00:00.000Z',
+      }, now);
+      final byLabel = {for (final w in windows) w.label: w};
+      expect(
+        byLabel['daily']!.resetsAt,
+        DateTime.parse('2026-06-21T06:00:00.000Z').millisecondsSinceEpoch ~/
+            1000,
+      );
+      expect(
+        byLabel['weekly']!.resetsAt,
+        DateTime.parse('2026-06-28T00:00:00.000Z').millisecondsSinceEpoch ~/
+            1000,
+      );
+    });
+
+    test('windsurf nested pool reset beats root pool and generic keys', () {
+      final windows = windsurfWindows({
+        'resetAt': '2026-06-21T01:00:00.000Z',
+        'weeklyResetAt': '2026-06-27T00:00:00.000Z',
+        'quotaUsage': {
+          'weekly': {
+            'usedPercent': 30,
+            'resetsAt': '2026-06-29T12:00:00.000Z',
+          },
+        },
+      }, now);
+      expect(
+        windows.single.resetsAt,
+        DateTime.parse('2026-06-29T12:00:00.000Z').millisecondsSinceEpoch ~/
+            1000,
+      );
+    });
+
+    test('windsurf breakdown fallback preserves resetDate', () {
+      final windows = windsurfWindows({
+        'usageBreakdowns': [
+          {
+            'displayName': 'Credits',
+            'currentUsage': 12,
+            'usageLimit': 50,
+            'resetDate': '2026-07-01T00:00:00.000Z',
+          },
+        ],
+      }, now);
+      expect(windows.single.label, 'credits');
+      expect(windows.single.usedPercent, closeTo(24, 0.1));
+      expect(
+        windows.single.resetsAt,
+        DateTime.parse('2026-07-01T00:00:00.000Z').millisecondsSinceEpoch ~/
+            1000,
+      );
     });
   });
 

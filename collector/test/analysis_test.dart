@@ -1,6 +1,7 @@
 import 'package:quotabot_collector/analysis.dart';
 import 'package:quotabot_collector/drift.dart';
 import 'package:quotabot_collector/models.dart';
+import 'package:quotabot_collector/provider_ids.dart';
 import 'package:test/test.dart';
 
 const _now = 1782000000;
@@ -705,6 +706,48 @@ void main() {
     final a = providerAvailability(_q('grok', const []), _now);
     expect(a.available, isFalse);
     expect(a.headroom, isNull);
+  });
+
+  test(
+      'providerCheckAvailability exposes open partial pool without breaking strict availability',
+      () {
+    final partial = ProviderQuota(
+      provider: antigravityProviderId,
+      displayName: 'Antigravity',
+      account: 'a@example.com',
+      asOf: _now,
+      windows: [
+        QuotaWindow(label: '5h', usedPercent: 2, resetsAt: _now + 3600),
+        QuotaWindow(
+          label: 'weekly',
+          usedPercent: 100,
+          resetsAt: _now + 3 * 86400,
+        ),
+      ],
+      modelQuotas: const [
+        ModelQuota(
+          model: 'Claude and GPT models',
+          usedPercent: 100,
+          resetsAt: _now + 3 * 86400,
+          windowLabel: 'weekly',
+        ),
+        ModelQuota(
+          model: 'Gemini Models',
+          usedPercent: 2,
+          resetsAt: _now + 3600,
+          windowLabel: '5h',
+        ),
+      ],
+    );
+
+    expect(providerAvailability(partial, _now).available, isFalse);
+    final check = providerCheckAvailability(partial, _now);
+    expect(check.available, isTrue);
+    expect(check.partialPool, isTrue);
+    expect(check.headroom, 98.0);
+    expect(check.resetsAt, _now + 3600);
+    expect(providerWithMostHeadroom([partial], _now)?.provider, 'antigravity');
+    expect(anyProviderUsable([partial], _now), isTrue);
   });
 
   group('bestProviderAccountForCheck', () {

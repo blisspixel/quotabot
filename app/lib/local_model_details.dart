@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quotabot_collector/analysis.dart';
+import 'package:quotabot_collector/fitr_evidence.dart';
 import 'package:quotabot_collector/labels.dart';
 import 'package:quotabot_collector/models.dart';
 import 'package:quotabot_collector/registry.dart';
@@ -13,11 +14,13 @@ import 'typography.dart';
 class LocalModelDetailsButton extends StatefulWidget {
   final ProviderQuota quota;
   final int now;
+  final Map<String, FitrModelEvidence> fitrEvidence;
 
   const LocalModelDetailsButton({
     super.key,
     required this.quota,
     required this.now,
+    this.fitrEvidence = const {},
   });
 
   @override
@@ -37,9 +40,14 @@ class _LocalModelDetailsButtonState extends State<LocalModelDetailsButton> {
   Future<void> _showDetails() async {
     final quota = widget.quota;
     final now = widget.now;
+    final fitrEvidence = widget.fitrEvidence;
     await showDialog<void>(
       context: context,
-      builder: (_) => LocalModelDetailsDialog(quota: quota, now: now),
+      builder: (_) => LocalModelDetailsDialog(
+        quota: quota,
+        now: now,
+        fitrEvidence: fitrEvidence,
+      ),
     );
     if (mounted) _focusNode.requestFocus();
   }
@@ -68,11 +76,13 @@ class _LocalModelDetailsButtonState extends State<LocalModelDetailsButton> {
 class LocalModelDetailsDialog extends StatefulWidget {
   final ProviderQuota quota;
   final int now;
+  final Map<String, FitrModelEvidence> fitrEvidence;
 
   const LocalModelDetailsDialog({
     super.key,
     required this.quota,
     required this.now,
+    this.fitrEvidence = const {},
   });
 
   @override
@@ -84,7 +94,11 @@ class _LocalModelDetailsDialogState extends State<LocalModelDetailsDialog> {
   final _scroll = ScrollController();
   final _search = TextEditingController();
   final _searchFocus = FocusNode(debugLabel: 'Find model');
-  late final _entries = buildModelRegistry([widget.quota], widget.now);
+  late final _entries = buildModelRegistry(
+    [widget.quota],
+    widget.now,
+    fitrEvidence: widget.fitrEvidence,
+  );
   String _query = '';
   bool _compareMode = false;
   final List<String> _compareIds = <String>[];

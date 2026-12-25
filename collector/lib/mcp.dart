@@ -26,6 +26,7 @@ import 'analysis.dart';
 import 'bounded_snapshot.dart';
 import 'decision.dart';
 import 'expiring_single_flight.dart';
+import 'fitr_evidence.dart';
 import 'identifiers.dart';
 import 'leases.dart';
 import 'litellm_metrics.dart';
@@ -50,7 +51,7 @@ export 'bounded_snapshot.dart'
 export 'expiring_single_flight.dart' show SnapshotAnswerSource;
 
 const quotabotMcpName = 'quotabot';
-const quotabotMcpVersion = '0.13.0';
+const quotabotMcpVersion = '0.14.0';
 const quotasCurrentResourceUri = 'quotas://current';
 const quotasAlertsResourceUri = 'quotas://alerts';
 
@@ -91,7 +92,7 @@ Map<String, dynamic> mostHeadroomResponse(
       'reason': 'no live quota available',
     };
   }
-  final a = providerAvailability(best, now);
+  final a = providerCheckAvailability(best, now);
   return {
     'schema': quotabotHeadroomV1SchemaId,
     'as_of': now,
@@ -123,6 +124,7 @@ Map<String, dynamic> suggestResponse(
   Map<String, List<ModelInfo>> catalog = kModelCatalog,
   ModelRequirements? routeRequirements,
   List<String> preferenceOrder = const [],
+  Map<String, FitrModelEvidence> fitrEvidence = const {},
   String snapshotSource = 'live',
   int? snapshotAsOf,
   bool? snapshotStale,
@@ -144,6 +146,7 @@ Map<String, dynamic> suggestResponse(
       catalog: catalog,
       routeRequirements: routeRequirements,
       preferenceOrder: preferenceOrder,
+      fitrEvidence: fitrEvidence,
       snapshotSource: snapshotSource,
       snapshotAsOf: snapshotAsOf,
       snapshotStale: snapshotStale,
@@ -195,6 +198,7 @@ Map<String, dynamic> decideNowResponse(
   Map<String, List<ModelInfo>> catalog = kModelCatalog,
   ModelRequirements? routeRequirements,
   List<String> preferenceOrder = const [],
+  Map<String, FitrModelEvidence> fitrEvidence = const {},
 }) {
   final age = cached.asOf == null
       ? null
@@ -228,6 +232,7 @@ Map<String, dynamic> decideNowResponse(
       catalog: catalog,
       routeRequirements: routeRequirements,
       preferenceOrder: preferenceOrder,
+      fitrEvidence: fitrEvidence,
       snapshotSource: cached.source,
       snapshotAsOf: cached.asOf,
       snapshotStale: stale,
@@ -448,7 +453,7 @@ Map<String, dynamic> availabilityResponse(
           account == null ? 'unknown provider' : 'unknown provider/account',
     };
   }
-  final a = providerAvailability(q, now);
+  final a = providerCheckAvailability(q, now);
   return {
     'schema': quotabotCheckV1SchemaId,
     'as_of': now,
@@ -456,6 +461,7 @@ Map<String, dynamic> availabilityResponse(
     'account': q.account,
     'source_class': q.sourceClass.wireName,
     'available': q.isLocal ? isLocalRuntimeAvailableAt(q, now) : a.available,
+    if (!q.isLocal && a.partialPool) 'partial_pool': true,
     if (q.requestAdmission != RequestAdmission.notReported)
       'request_admission': q.requestAdmission.wireName,
     'headroom_percent': a.headroom,
@@ -1518,6 +1524,10 @@ final availabilityOutputSchema = JsonSchema.object(
     'account': JsonSchema.string(),
     'source_class': _sourceClassSchema,
     'available': JsonSchema.boolean(),
+    'partial_pool': JsonSchema.boolean(
+      description: 'True when an account-level window is spent while '
+          'another named model pool remains open.',
+    ),
     'headroom_percent': _nullable(JsonSchema.number()),
     'resets_at': _nullable(JsonSchema.integer()),
     'stale': JsonSchema.boolean(),
@@ -2122,6 +2132,7 @@ class QuotaResourceSubscriptionHub {
           pipePenaltyByProvider:
               loadRoutedRequestSummary().pipePenaltyByProvider(now: n),
           catalog: catalog,
+          fitrEvidence: loadFitrEvidenceMap(now: n),
         ),
       ).route;
       final alerts = computeAlerts(
@@ -2318,6 +2329,7 @@ RouteCandidate? _explicitReserveTarget(
   bool preferLocal = false,
   bool quotaStretch = false,
   double quotaStretchThreshold = kDefaultQuotaStretchThreshold,
+  Map<String, FitrModelEvidence> fitrEvidence = const {},
 }) {
   final matches = providers.where((provider) {
     if (provider.provider != requestedProvider) return false;
@@ -2341,6 +2353,7 @@ RouteCandidate? _explicitReserveTarget(
       preferLocal: preferLocal,
       quotaStretch: quotaStretch,
       quotaStretchThreshold: quotaStretchThreshold,
+      fitrEvidence: fitrEvidence,
     ),
   ).route.ranked;
   return ranked.isEmpty ? null : ranked.first;
@@ -2584,6 +2597,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
               catalog: catalog,
               routeRequirements: routeRequirements.requirements,
               preferenceOrder: profiled.preferenceOrder,
+              fitrEvidence: loadFitrEvidenceMap(now: n),
               snapshotSource: resolved.bounded == null
                   ? 'live'
                   : resolved.bounded!.answeredFrom.wireName,
@@ -2748,6 +2762,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
                 loadRoutedRequestSummary().pipePenaltyByProvider(now: n),
             catalog: catalog,
             preferenceOrder: profiled.preferenceOrder,
+            fitrEvidence: loadFitrEvidenceMap(now: n),
             routeRequirements: routeRequirements.requirements,
           ),
           profiled,
@@ -2880,6 +2895,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
       final explicit = requestedProvider != null;
       final idempotencyKey = idempotencySelection.value;
       final preferLocal = args['local_first'] == true;
+      final fitrEvidence = loadFitrEvidenceMap(now: n);
 
       if (!explicit) {
         final reservation = leaseStore.selectAndReserve(
@@ -2898,6 +2914,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
                 preferLocal: preferLocal,
                 quotaStretch: resolvedStretchPolicy.enabled,
                 quotaStretchThreshold: resolvedStretchPolicy.threshold,
+                fitrEvidence: fitrEvidence,
               ),
             ).route.recommended;
             if (target == null) {
@@ -2954,6 +2971,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
             preferLocal: preferLocal,
             quotaStretch: resolvedStretchPolicy.enabled,
             quotaStretchThreshold: resolvedStretchPolicy.threshold,
+            fitrEvidence: fitrEvidence,
           );
           if (target == null) {
             return const RouteLeaseSelection.unavailable(
@@ -3222,6 +3240,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
               n,
               catalog: catalog,
               requirements: requirements.requirements,
+              fitrEvidence: loadFitrEvidenceMap(now: n),
             ),
           },
           resolved.profiled,
@@ -3291,6 +3310,7 @@ QuotaResourceSubscriptionHub registerQuotabotTools(
                       burnStatsByProvider: burnStats,
                     )
                   : const <String, ExpiringQuotaSignal>{},
+              fitrEvidence: loadFitrEvidenceMap(now: n),
             ).toJson(n),
           },
           resolved.profiled,

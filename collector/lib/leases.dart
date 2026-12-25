@@ -909,7 +909,6 @@ void _writeUnlocked(File file, List<RouteLease> leases) {
       flush: true,
     );
     tmp.renameSync(file.path);
-    restrictOwnerOnlyFile(file);
   } finally {
     try {
       if (tmp.existsSync()) tmp.deleteSync();

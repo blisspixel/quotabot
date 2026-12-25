@@ -24,7 +24,7 @@ For security issues, do not open a public issue; see [SECURITY.md](SECURITY.md).
 ## Development setup
 
 Use Flutter 3.50.0 with Dart 3.14.0, matching CI and release builds. Python
-3.15.2 is the default. Python 3.11 through 3.15.2 are tested for LiteLLM.
+3.15.3 is the default. Python 3.11 through 3.15.3 are tested for LiteLLM.
 Confirm that
 `flutter`, `dart`, and a supported `python` resolve in the current shell before
 running gates. See [Building from source](docs/BUILDING.md).
@@ -124,7 +124,7 @@ npm ci
 npm run typecheck
 python -m unittest test_mcp_client_snippets.py
 
-# LiteLLM router, with Python 3.11 through 3.15.2
+# LiteLLM router, with Python 3.11 through 3.15.3
 cd ../litellm
 python -m pip install --require-hashes -r requirements.txt
 QUOTABOT_RUN_LITELLM_PROXY_TEST=1 python -m unittest \

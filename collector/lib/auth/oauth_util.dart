@@ -207,6 +207,18 @@ Future<LoopbackCodeCapture> startLoopbackCodeCapture({
   }
 
   Future<void> handle(HttpRequest req) async {
+    if (req.method != 'GET') {
+      req.response
+        ..statusCode = HttpStatus.methodNotAllowed
+        ..headers.set(HttpHeaders.allowHeader, 'GET');
+      await req.response.close();
+      return;
+    }
+    if (!_isLoopbackHostHeader(req.headers.value(HttpHeaders.hostHeader))) {
+      req.response.statusCode = HttpStatus.badRequest;
+      await req.response.close();
+      return;
+    }
     if (req.uri.path != path) {
       req.response.statusCode = 404;
       await req.response.close();
@@ -218,7 +230,7 @@ Future<LoopbackCodeCapture> startLoopbackCodeCapture({
     // A provider error (for example the user denying consent) echoes state per
     // RFC 6749, so surface it at once instead of waiting out the full timeout.
     // The error code is not secret.
-    if (error != null && state == expectedState) {
+    if (error != null && _constantTimeEquals(state, expectedState)) {
       req.response
         ..statusCode = 400
         ..headers.contentType = ContentType.html
@@ -236,7 +248,7 @@ Future<LoopbackCodeCapture> startLoopbackCodeCapture({
       }
       return;
     }
-    final ok = code != null && state == expectedState;
+    final ok = code != null && _constantTimeEquals(state, expectedState);
     req.response
       ..statusCode = ok ? 200 : 400
       ..headers.contentType = ContentType.html
@@ -261,4 +273,40 @@ Future<LoopbackCodeCapture> startLoopbackCodeCapture({
       .timeout(const Duration(minutes: 5))
       .whenComplete(closeOnce);
   return (code: code, close: cancel);
+}
+
+bool _constantTimeEquals(String? provided, String expected) {
+  if (provided == null) return false;
+  final a = utf8.encode(provided);
+  final b = utf8.encode(expected);
+  var diff = a.length ^ b.length;
+  final limit = a.length < b.length ? a.length : b.length;
+  for (var i = 0; i < limit; i++) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff == 0;
+}
+
+bool _isLoopbackHostHeader(String? rawHost) {
+  if (rawHost == null || rawHost.trim().isEmpty) return true;
+  final trimmed = rawHost.trim().toLowerCase();
+  if (trimmed.startsWith('[')) {
+    final end = trimmed.indexOf(']');
+    if (end < 0) return false;
+    final host = trimmed.substring(1, end);
+    final rest = trimmed.substring(end + 1);
+    if (rest.isNotEmpty && !RegExp(r'^:[0-9]+$').hasMatch(rest)) return false;
+    return host == '::1';
+  }
+  final firstColon = trimmed.indexOf(':');
+  final lastColon = trimmed.lastIndexOf(':');
+  if (firstColon != lastColon) {
+    return trimmed == '::1';
+  }
+  final host = firstColon >= 0 ? trimmed.substring(0, firstColon) : trimmed;
+  if (firstColon >= 0 &&
+      !RegExp(r'^[0-9]+$').hasMatch(trimmed.substring(firstColon + 1))) {
+    return false;
+  }
+  return host == 'localhost' || host == '127.0.0.1';
 }

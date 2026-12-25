@@ -7,8 +7,12 @@ library;
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'models.dart' show stripTerminalControl;
+
 /// Hard cap for one theme file. Larger bodies are refused before parsing.
 const maxThemeFileBytes = 16 * 1024;
+const maxThemeNameLength = 80;
+const maxThemeMetaLength = 120;
 
 /// Euclidean distance in 8-bit sRGB. Success and error closer than this are
 /// refused: a shift of about 48 in one channel, or the same amount shared
@@ -313,7 +317,12 @@ bool forbiddenChartColor(ThemeRgb color) {
 }
 
 String _oneLine(String value) =>
-    value.replaceAll(RegExp(r'[\r\n\t]+'), ' ').trim();
+    stripTerminalControl(value.replaceAll(RegExp(r'[\r\n\t]+'), ' ')).trim();
+
+String _boundedLine(String value, int maxLength) {
+  final clean = _oneLine(value);
+  return clean.length <= maxLength ? clean : clean.substring(0, maxLength);
+}
 
 ThemeParseResult _refuse(
   String? name,
@@ -321,12 +330,16 @@ ThemeParseResult _refuse(
   String reason,
   String report,
 ) {
-  final label = _oneLine(name ?? '').isEmpty ? null : _oneLine(name!);
+  final label = _oneLine(name ?? '').isEmpty
+      ? null
+      : _boundedLine(name!, maxThemeNameLength);
+  final cleanSlug =
+      slug == null || _oneLine(slug).isEmpty ? null : _oneLine(slug);
   final lead = label == null ? 'Theme not loaded' : 'Theme "$label" not loaded';
   return ThemeParseResult(
-    slug: slug,
+    slug: cleanSlug,
     refusal: '$lead: ${_oneLine(reason)}',
-    report: report,
+    report: _oneLine(report),
   );
 }
 
@@ -354,7 +367,7 @@ _ParsedFields? _scan(String source, List<String> errors) {
       }
       section = line.substring(1, line.length - 1).trim().toLowerCase();
       if (section != 'colors') {
-        fields.ignored.add(section);
+        fields.ignored.add(_boundedLine(section, maxThemeMetaLength));
       }
       continue;
     }
@@ -364,21 +377,24 @@ _ParsedFields? _scan(String source, List<String> errors) {
       return null;
     }
     final key = line.substring(0, eq).trim().toLowerCase();
+    final safeKey = _boundedLine(key, maxThemeMetaLength);
     final value = _parseString(line.substring(eq + 1).trim());
     if (value == null) {
-      errors.add('$key is not a string');
+      errors.add('$safeKey is not a string');
       return null;
     }
     if (section.isEmpty) {
       if (_knownTopKeys.contains(key)) {
         fields.top[key] = value;
       } else {
-        fields.ignored.add(key);
+        fields.ignored.add(safeKey);
       }
     } else if (section == 'colors') {
       fields.colors[key] = value;
     } else {
-      fields.ignored.add('$section.$key');
+      fields.ignored.add(
+        _boundedLine('$section.$key', maxThemeMetaLength),
+      );
     }
   }
   return fields;
@@ -424,7 +440,10 @@ String? _parseString(String raw) {
       }
       continue;
     }
-    if (char == '\n' || char == '\r') return null;
+    final code = char.codeUnitAt(0);
+    if (code < 0x20 || code == 0x7F || (code >= 0x80 && code <= 0x9F)) {
+      return null;
+    }
     out.write(char);
   }
   return out.toString();
@@ -444,7 +463,8 @@ ThemeRgb? _parseHex(String raw) {
 /// A non-hex color, a slug that fails the pattern, or body text that still
 /// misses 4.5:1 on bg after one repair is refused.
 ThemeParseResult parseUserTheme(String source, {String? fallbackSlug}) {
-  final slugHint = fallbackSlug?.trim().toLowerCase();
+  final slugHint =
+      fallbackSlug == null ? null : _oneLine(fallbackSlug).toLowerCase();
   if (utf8.encode(source).length > maxThemeFileBytes) {
     return _refuse(null, slugHint, 'file is over 16 KB.', '');
   }
@@ -456,8 +476,8 @@ ThemeParseResult parseUserTheme(String source, {String? fallbackSlug}) {
   final ignored = List<String>.of(scanned.ignored);
   final reportIgnored =
       ignored.isEmpty ? '' : 'ignored keys: ${ignored.join(', ')}';
-  final name = _oneLine(scanned.top['name'] ?? '');
-  final slug = (scanned.top['slug'] ?? slugHint ?? '').trim().toLowerCase();
+  final name = _boundedLine(scanned.top['name'] ?? '', maxThemeNameLength);
+  final slug = _oneLine(scanned.top['slug'] ?? slugHint ?? '').toLowerCase();
   final variant = (scanned.top['variant'] ?? '').trim().toLowerCase();
   if (name.isEmpty) {
     return _refuse(
@@ -493,7 +513,9 @@ ThemeParseResult parseUserTheme(String source, {String? fallbackSlug}) {
     for (var i = 1; i <= 6; i++) 'chart-$i',
   };
   for (final key in scanned.colors.keys) {
-    if (!knownColorKeys.contains(key)) ignored.add('colors.$key');
+    if (!knownColorKeys.contains(key)) {
+      ignored.add(_boundedLine('colors.$key', maxThemeMetaLength));
+    }
   }
 
   final repairs = <String>[];
@@ -613,9 +635,9 @@ ThemeParseResult parseUserTheme(String source, {String? fallbackSlug}) {
       name: name,
       slug: slug,
       variant: variant,
-      author: scanned.top['author']?.trim() ?? '',
-      source: scanned.top['source']?.trim() ?? '',
-      license: scanned.top['license']?.trim() ?? '',
+      author: _boundedLine(scanned.top['author'] ?? '', maxThemeMetaLength),
+      source: _boundedLine(scanned.top['source'] ?? '', maxThemeMetaLength),
+      license: _boundedLine(scanned.top['license'] ?? '', maxThemeMetaLength),
       bg: bg,
       surface: surface,
       text: text,

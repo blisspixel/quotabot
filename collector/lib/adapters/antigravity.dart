@@ -804,8 +804,15 @@ class AntigravityAdapter {
       if (access == null || load == null) {
         if (allowDefaultGrant || source.useCliToken) {
           final agySummary = await _agyUsageSummary();
-          final agyWindows =
+          var agyWindows =
               antigravityQuotaSummaryWindows(agySummary, now: asOf);
+          if (agySummary != null && agyWindows != null && agyWindows.isEmpty) {
+            agyWindows = antigravityQuotaSummaryWindows(
+              agySummary,
+              now: asOf,
+              includeUntouchedNamedPools: true,
+            );
+          }
           if (agySummary != null &&
               agyWindows != null &&
               agyWindows.isNotEmpty) {
@@ -945,6 +952,8 @@ class AntigravityAdapter {
         final baselineSummary = withOmittedPool ?? summary!;
         final expected = antigravityQuotaSummaryModelQuotas(baselineSummary);
         final reported = antigravityQuotaSummaryModelQuotas(agySummary);
+        bool sameReset(int? a, int? b) =>
+            a == b || (a != null && b != null && (a - b).abs() <= 60);
         if (agySummary != null &&
             agyWindows != null &&
             agyWindows.isNotEmpty &&
@@ -952,7 +961,7 @@ class AntigravityAdapter {
                 row.model.toLowerCase() == pool.model.toLowerCase() &&
                 (pool.usedPercent != 100 ||
                     (row.usedPercent == 100 &&
-                        row.resetsAt == pool.resetsAt))))) {
+                        sameReset(row.resetsAt, pool.resetsAt)))))) {
           effectiveSummary = agySummary;
           effectiveSummaryWindows = agyWindows;
           quotaSource = 'agy_usage_cli';
@@ -973,6 +982,7 @@ class AntigravityAdapter {
       // that omits the Gemini pool), consult the first-party zero-token
       // `agy usage --json` CLI command for this host's active login before
       // falling back to per-model quota windows.
+      Map<String, dynamic>? untouchedAgySummary;
       if ((effectiveSummary == null || effectiveSummaryWindows!.isEmpty) &&
           (allowDefaultGrant || source.useCliToken)) {
         final agySummary = await _agyUsageSummary();
@@ -982,25 +992,50 @@ class AntigravityAdapter {
           effectiveSummary = agySummary;
           effectiveSummaryWindows = agyWindows;
           quotaSource = 'agy_usage_cli';
+        } else if (agySummary != null &&
+            agyWindows != null &&
+            agyWindows.isEmpty) {
+          untouchedAgySummary = agySummary;
         }
       }
       // Grouped weekly and five-hour buckets from retrieveUserQuotaSummary (or
       // first-party `agy usage --json`) are the pool agy spends. Fall back to
-      // the live model table when the summary returned no metered windows.
-      final windows =
+      // the live model table when the summary returned no metered windows, and
+      // accept untouched 100%-free `agy usage --json` pools when neither path
+      // reports an active reset.
+      var windows =
           (effectiveSummary == null || effectiveSummaryWindows!.isEmpty)
               ? antigravityWindows(models, asOf)
               : effectiveSummaryWindows;
+      if (windows.isEmpty && untouchedAgySummary != null) {
+        final untouchedWindows = antigravityQuotaSummaryWindows(
+          untouchedAgySummary,
+          now: asOf,
+          includeUntouchedNamedPools: true,
+        );
+        if (untouchedWindows != null && untouchedWindows.isNotEmpty) {
+          effectiveSummary = untouchedAgySummary;
+          effectiveSummaryWindows = untouchedWindows;
+          windows = untouchedWindows;
+          quotaSource = 'agy_usage_cli';
+        }
+      }
       // Authoritative live quota from the Cloud Code endpoint. The local
       // userStatus cache is this-machine state, so it is only used by the
       // offline path and must not override a successful live read.
-      var liveModelQuotas =
-          quotaSource == 'agy_usage_cli' || withOmittedPool != null
-              ? antigravityQuotaSummaryModelQuotas(effectiveSummary)
-              : antigravityModelQuotasFromLive(
-                  models,
-                  windows: windows,
-                );
+      final tableModelQuotas = antigravityModelQuotasFromLive(
+        models,
+        windows: windows,
+      );
+      var liveModelQuotas = quotaSource == 'agy_usage_cli' ||
+              withOmittedPool != null ||
+              antigravitySummaryPrefersNamedPools(
+                effectiveSummary,
+                tableModelQuotas,
+                asOf,
+              )
+          ? antigravityQuotaSummaryModelQuotas(effectiveSummary)
+          : tableModelQuotas;
       if (liveModelQuotas.isEmpty) {
         liveModelQuotas = antigravityQuotaSummaryModelQuotas(effectiveSummary);
       }

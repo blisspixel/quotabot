@@ -14,6 +14,18 @@ const _maxReleaseDiscoveryBytes = 2 * 1024 * 1024;
 const _releasePageSize = 5;
 const _maxReleasePages = 4;
 
+bool _isValidGitHubRepository(String repository) {
+  if (!RegExp(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$').hasMatch(repository)) {
+    return false;
+  }
+  final parts = repository.split('/');
+  if (parts.length != 2) return false;
+  return parts[0] != '.' &&
+      parts[0] != '..' &&
+      parts[1] != '.' &&
+      parts[1] != '..';
+}
+
 enum UpdateChannel { stable, preview }
 
 final class QuotabotVersion implements Comparable<QuotabotVersion> {
@@ -233,7 +245,7 @@ Future<QuotabotUpdateCheck> checkForQuotabotUpdate({
       'the installed quotabot version is not a supported release version',
     );
   }
-  if (!RegExp(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$').hasMatch(repository)) {
+  if (!_isValidGitHubRepository(repository)) {
     throw const QuotabotUpdateException('the release repository is invalid');
   }
   final requested =

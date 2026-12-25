@@ -71,7 +71,14 @@ class LlamacppAdapter {
         installed.add(merged);
         if (row.explicitLoaded == true) {
           hasExplicitLoadState = true;
-          loaded.add(merged);
+          loaded.add(
+            _mergePropsIntoModel(
+              row.model,
+              props,
+              singleModel: rows.length == 1,
+              includeTrainContext: false,
+            ),
+          );
         } else if (row.explicitLoaded == false) {
           hasExplicitLoadState = true;
         } else if (props != null &&
@@ -80,7 +87,14 @@ class LlamacppAdapter {
                     props.modelAlias!.toLowerCase() ==
                         merged.name.toLowerCase()))) {
           hasExplicitLoadState = true;
-          loaded.add(merged);
+          loaded.add(
+            _mergePropsIntoModel(
+              row.model,
+              props,
+              singleModel: rows.length == 1,
+              includeTrainContext: false,
+            ),
+          );
         } else if (rows.length > 1) {
           unknownLoad.add(merged.name);
         }
@@ -100,7 +114,7 @@ class LlamacppAdapter {
   }
 
   Future<http.Response> _get(String path) => sendMetadataRequest(
-        _injectedClient ?? sharedHttpClient,
+        _injectedClient ?? sharedLoopbackHttpClient,
         Uri.parse('${baseUrl(environment: _environment)}$path'),
         followRedirects: false,
         maxResponseBytes: localRuntimeMetadataMaxResponseBytes,
@@ -155,12 +169,33 @@ LocalModel _mergePropsIntoModel(
   LocalModel model,
   LlamacppPropsObservation? props, {
   required bool singleModel,
+  bool includeTrainContext = true,
 }) {
-  if (props == null) return model;
-  final matchesAlias = singleModel ||
-      (props.modelAlias != null &&
-          props.modelAlias!.toLowerCase() == model.name.toLowerCase());
-  if (!matchesAlias) return model;
+  final matchesAlias = props != null &&
+      (singleModel ||
+          (props.modelAlias != null &&
+              props.modelAlias!.toLowerCase() == model.name.toLowerCase()));
+  if (!matchesAlias) {
+    if (includeTrainContext) return model;
+    return (
+      name: model.name,
+      bytes: model.bytes,
+      param: model.param,
+      quant: model.quant,
+      vramBytes: model.vramBytes,
+      expiresAt: model.expiresAt,
+      context: null,
+      cloud: model.cloud,
+      upstreamRouting: model.upstreamRouting,
+      tools: model.tools,
+      vision: model.vision,
+      reasoning: model.reasoning,
+      embedding: model.embedding,
+      textGeneration: model.textGeneration,
+      digest: model.digest,
+      kvBytesPerToken: model.kvBytesPerToken,
+    );
+  }
   return (
     name: model.name,
     bytes: model.bytes,
@@ -168,7 +203,8 @@ LocalModel _mergePropsIntoModel(
     quant: model.quant,
     vramBytes: model.vramBytes,
     expiresAt: model.expiresAt,
-    context: props.runningContext ?? model.context,
+    context:
+        props.runningContext ?? (includeTrainContext ? model.context : null),
     cloud: model.cloud,
     upstreamRouting: model.upstreamRouting,
     tools: model.tools,

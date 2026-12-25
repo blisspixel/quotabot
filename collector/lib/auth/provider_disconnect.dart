@@ -154,7 +154,7 @@ class ProviderDisconnectStore {
           lockFile.path,
         );
       }
-      if (created) enforceOwnerOnlyFile(lockFile);
+      enforceOwnerOnlyFile(lockFile);
     } catch (_) {
       if (created) {
         try {

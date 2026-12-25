@@ -195,6 +195,9 @@ class TokenStore {
       if (type != FileSystemEntityType.file) {
         throw FileSystemException('invalid credential file', f.path);
       }
+      if (!Platform.isWindows && (f.statSync().mode & 0x3f) != 0) {
+        enforceOwnerOnlyFile(f);
+      }
       final raw = readBoundedLocalFile(
         f,
         maxBytes: _maxTokenBytes,

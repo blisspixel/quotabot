@@ -647,5 +647,35 @@ void main() {
         FailureCategory.quotaExhausted,
       );
     });
+
+    test('authRequired guidance tells claude users to re-run claude', () {
+      const now = 1782000000;
+      final claudeAuth = ProviderQuota.error(
+        'claude',
+        'Claude',
+        'HTTP 401',
+        now,
+        httpStatus: 401,
+      );
+      expect(
+        classifyProviderFailure(claudeAuth, now: now),
+        FailureCategory.authRequired,
+      );
+      expect(
+        plainFailureCause(claudeAuth, now: now),
+        'Claude Code sign-in needs attention; re-run claude to refresh.',
+      );
+      final codexAuth = ProviderQuota.error(
+        'codex',
+        'Codex',
+        'HTTP 401',
+        now,
+        httpStatus: 401,
+      );
+      expect(
+        plainFailureCause(codexAuth, now: now),
+        'Provider sign-in needs attention; run quotabot login codex.',
+      );
+    });
   });
 }

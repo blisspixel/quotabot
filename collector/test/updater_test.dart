@@ -742,4 +742,20 @@ void main() {
       );
     });
   });
+
+  test('checkForQuotabotUpdate rejects dot segments in repository', () async {
+    final client = MockClient((_) async => http.Response('[]', 200));
+    addTearDown(client.close);
+    for (final repo in ['./quotabot', '../quotabot', 'owner/.', 'owner/..']) {
+      await expectLater(
+        checkForQuotabotUpdate(
+          currentVersion: '0.13.0',
+          channel: UpdateChannel.stable,
+          client: client,
+          repository: repo,
+        ),
+        throwsA(isA<QuotabotUpdateException>()),
+      );
+    }
+  });
 }

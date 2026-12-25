@@ -20,7 +20,7 @@ function Resolve-FlutterBin {
     $cmd = Get-Command $name -ErrorAction SilentlyContinue
     if ($cmd) { return Split-Path -Parent $cmd.Source }
   }
-  foreach ($c in @("$env:LOCALAPPDATA\flutter\bin", "C:\flutter\bin", "$env:USERPROFILE\flutter\bin")) {
+  foreach ($c in @("$env:LOCALAPPDATA\flutter\bin", "$env:USERPROFILE\flutter\bin")) {
     if (Test-Path (Join-Path $c "dart.bat")) { return $c }
   }
   throw "Flutter/Dart not found. Install Flutter and ensure 'flutter' is on PATH, then re-run."
@@ -59,8 +59,8 @@ $guiPs1 = @'
 # quotabot-gui.ps1 template output
 $ErrorActionPreference = 'Continue'
 $binDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$root = '__ROOT__'
-$flutterBin = '__FLUTTERBIN__'
+$root = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__ROOT_B64__'))
+$flutterBin = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__FLUTTERBIN_B64__'))
 $appDir = Join-Path $root 'app'
 
 $env:Path = "$binDir;$flutterBin;$env:Path"
@@ -114,15 +114,15 @@ foreach ($p in $paths) { Remove-WorkspaceItem $p }
 Write-Host "Launching lib\main.dart on Windows in debug mode..."
 & "$flutterBin\flutter.bat" run -d windows
 '@
-$rootLiteral = $root.Replace("'", "''")
-$flutterLiteral = $flutterBin.Replace("'", "''")
-$guiPs1 = $guiPs1.Replace('__ROOT__', $rootLiteral).Replace('__FLUTTERBIN__', $flutterLiteral)
+$rootB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($root))
+$flutterB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($flutterBin))
+$guiPs1 = $guiPs1.Replace('__ROOT_B64__', $rootB64).Replace('__FLUTTERBIN_B64__', $flutterB64)
 Set-Content "$installDir\quotabot-gui.ps1" -Value $guiPs1 -Encoding UTF8
 
 $guiCmd = @"
 @echo off
 setlocal
-powershell -NoProfile -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\quotabot\bin\quotabot-gui.ps1"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\quotabot\bin\quotabot-gui.ps1"
 endlocal
 "@
 Set-Content "$installDir\quotabot-gui.cmd" -Value $guiCmd -Encoding ASCII

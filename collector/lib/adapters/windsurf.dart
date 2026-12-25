@@ -414,6 +414,10 @@ const Set<String> _windsurfBreakdownScalarKeys = {
   'usageLimit',
   'percentageUsed',
   'displayName',
+  'resetDate',
+  'resetsAt',
+  'resetAt',
+  'periodEnd',
 };
 
 const Set<String> _passiveCaptureTimeKeys = {

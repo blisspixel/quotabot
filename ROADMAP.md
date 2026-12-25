@@ -94,6 +94,21 @@ by being correct, quiet, and predictable, not by being large.
 
 ### December release waves
 
+Version 0.14.0 (pending publication, building on [0.13.0](#release-evidence-for-0130))
+fixes Antigravity `agy usage --json` minor refill overshoot (> 1.0 up to 1.05),
+restores untouched-only `agy usage` pools and partial-pool availability parity
+across `check`, `report`, `verify`, `alerts`, and MCP tools, separates
+`llamacpp` installed training context from loaded runtime context, aligns Claude
+Code outcome hooks (`--harness=claude_code` and `claude` wire alias) and
+auth-refresh guidance, fixes Windsurf pool-specific reset precedence and
+breakdown resets plus Grok proto3 zero-used omission handling, wires passive
+`loadFitrEvidenceMap` loading across CLI, MCP, HTTP, and desktop routing edges
+([#238](https://github.com/blisspixel/quotabot/issues/238) reader wiring complete;
+producer export remains in `blisspixel/fitr`), hardens theme control
+stripping, loopback `DIRECT` HTTP probing, installer TLS/rollback guards,
+token/cache/outcome storage locks, and OAuth loopback checks, and bumps pinned
+CI Python to 3.15.3.
+
 The [0.13.0 release](#release-evidence-for-0130) (building on 0.12.0) adds read-only
 `quotabot connect` harness setup and MCP self-verification, consistent
 active pipe-penalty surfacing across CLI and desktop surfaces, a bounded

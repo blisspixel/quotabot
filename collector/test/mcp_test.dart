@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:mcp_dart/mcp_dart.dart';
 import 'package:quotabot_collector/bounded_snapshot.dart';
 import 'package:quotabot_collector/expiring_single_flight.dart';
+import 'package:quotabot_collector/fitr_evidence.dart';
 import 'package:quotabot_collector/identifiers.dart';
 import 'package:quotabot_collector/leases.dart';
 import 'package:quotabot_collector/litellm_metrics.dart';
@@ -516,6 +517,49 @@ void main() {
       expect(r['account'], 'spent');
       expect(r['available'], isFalse);
       expect(r['headroom_percent'], 0);
+    });
+
+    test(
+        'availabilityResponse and mostHeadroomResponse surface open partial pool',
+        () {
+      final partial = ProviderQuota(
+        provider: 'antigravity',
+        displayName: 'Antigravity',
+        account: 'user@example.com',
+        asOf: _now,
+        windows: [
+          QuotaWindow(label: '5h', usedPercent: 2, resetsAt: _now + 3600),
+          QuotaWindow(
+            label: 'weekly',
+            usedPercent: 100,
+            resetsAt: _now + 3 * 86400,
+          ),
+        ],
+        modelQuotas: const [
+          ModelQuota(
+            model: 'Claude and GPT models',
+            usedPercent: 100,
+            resetsAt: _now + 3 * 86400,
+            windowLabel: 'weekly',
+          ),
+          ModelQuota(
+            model: 'Gemini Models',
+            usedPercent: 2,
+            resetsAt: _now + 3600,
+            windowLabel: '5h',
+          ),
+        ],
+      );
+      final check = availabilityResponse([partial], _now, 'antigravity', null);
+      expect(check['available'], isTrue);
+      expect(check['partial_pool'], isTrue);
+      expect(check['headroom_percent'], 98);
+      expect(check['resets_at'], _now + 3600);
+
+      final top = mostHeadroomResponse([partial], _now);
+      expect(top['provider'], 'antigravity');
+      expect(top['headroom_percent'], 98);
+      expect(top['resets_at'], _now + 3600);
     });
 
     test('availabilityResponse does not treat stale quota as available', () {
@@ -3589,6 +3633,83 @@ void main() {
       expect(persisted, isNot(contains('error_details')));
       expect(persisted, isNot(contains('transcript_path')));
       expect(persisted, isNot(contains('model error text')));
+    });
+
+    test('list_models and suggest_model load fitr evidence at MCP edge',
+        () async {
+      final fitrDir = Directory.systemTemp.createTempSync('quotabot_mcp_fitr_');
+      addTearDown(() {
+        setFitrDirOverrideForTesting(null);
+        if (fitrDir.existsSync()) fitrDir.deleteSync(recursive: true);
+      });
+      File('${fitrDir.path}/qwen.quotabot.json').writeAsStringSync(
+        jsonEncode({
+          'schema': fitrEvidenceSchema,
+          'model': 'qwen2.5-coder:7b',
+          'runtime': 'ollama',
+          'verdict': 'pass',
+          'measured_at': _now - 600,
+          'valid_until': _now + 3600,
+          'tasks': ['simple', 'standard'],
+          'context_tokens': 32768,
+          'measured_tokens_per_second': 48.4,
+        }),
+      );
+      setFitrDirOverrideForTesting(fitrDir);
+
+      final server = buildQuotabotMcpServer(
+        snapshot: () async => [
+          ProviderQuota(
+            provider: 'ollama',
+            displayName: 'Ollama',
+            account: 'local',
+            kind: ProviderQuotaKind.local,
+            asOf: _now,
+            models: const [
+              ModelInfo(
+                id: 'qwen2.5-coder:7b',
+                local: true,
+                loaded: true,
+                loadedStateKnown: true,
+                contextTokens: 32768,
+                tools: true,
+              ),
+            ],
+          ),
+        ],
+        burnByProvider: (_, __) => const {},
+        enableSubscriptionTimers: false,
+        now: () => _now,
+      );
+      final a = _PairedTransport();
+      final b = _PairedTransport();
+      a.peer = b;
+      b.peer = a;
+      final testClient = McpClient(
+        const Implementation(name: 'fitr-mcp-test', version: '1.0'),
+      );
+      await server.connect(b);
+      await testClient.connect(a);
+      addTearDown(() async {
+        await testClient.close();
+        await server.close();
+      });
+
+      final listed = await testClient.callTool(
+        const CallToolRequest(name: 'list_models', arguments: {}),
+      );
+      expect(listed.isError, isNot(true));
+      final listedModels = listed.structuredContent?['models'] as List<dynamic>;
+      final entry = listedModels.single as Map<String, dynamic>;
+      expect(entry['measured_evidence'], isA<Map<String, dynamic>>());
+
+      final suggested = await testClient.callTool(
+        const CallToolRequest(name: 'suggest_model', arguments: {}),
+      );
+      expect(suggested.isError, isNot(true));
+      final rec =
+          suggested.structuredContent?['recommended'] as Map<String, dynamic>?;
+      expect(rec?['measured_evidence'], isA<Map<String, dynamic>>());
     });
   });
 }

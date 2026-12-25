@@ -280,6 +280,8 @@ void main() {
         suggestion: suggestion,
         now: _now,
       ).fired;
+      expect(fired.where((item) => item.provider == antigravityProviderId),
+          isEmpty);
       final alert = fired.singleWhere((item) => item.provider == 'codex');
 
       expect(suggestion.recommended?.bindingPool, 'model_budget');

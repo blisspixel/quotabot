@@ -43,6 +43,7 @@ class DecisionContext {
   final Set<String>? capabilityAvailableQuotaKeys;
   final Map<String, int> capabilityBudgetResetByQuotaKey;
   final Map<String, double> capabilityHeadroomByQuotaKey;
+  final Map<String, int> capabilityHeadroomResetByQuotaKey;
   final Map<String, RequestAdmission> capabilityRequestAdmissionByQuotaKey;
 
   /// Apply an explicit model profile to local routes as well as subscriptions.
@@ -80,6 +81,7 @@ class DecisionContext {
     this.capabilityAvailableQuotaKeys,
     this.capabilityBudgetResetByQuotaKey = const {},
     this.capabilityHeadroomByQuotaKey = const {},
+    this.capabilityHeadroomResetByQuotaKey = const {},
     this.capabilityRequestAdmissionByQuotaKey = const {},
     this.gateLocalCapabilities = false,
     this.capabilityLocalReadinessByQuotaKey = const {},
@@ -164,6 +166,8 @@ Decision decide(
         capabilityBudgetResetByQuotaKey:
             context.capabilityBudgetResetByQuotaKey,
         capabilityHeadroomByQuotaKey: context.capabilityHeadroomByQuotaKey,
+        capabilityHeadroomResetByQuotaKey:
+            context.capabilityHeadroomResetByQuotaKey,
         capabilityRequestAdmissionByQuotaKey:
             context.capabilityRequestAdmissionByQuotaKey,
         gateLocalCapabilities: context.gateLocalCapabilities,

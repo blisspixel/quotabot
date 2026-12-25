@@ -84,8 +84,8 @@ Future<MemoryPoolSample?> _readSystemMemory() async {
         return null;
       }
     case 'windows':
-      final root = Platform.environment['SystemRoot'];
-      if (root == null || root.isEmpty) return null;
+      final root = _windowsEnvRoot('SystemRoot');
+      if (root == null) return null;
       final executable =
           '$root\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
       if (!File(executable).existsSync()) return null;
@@ -162,8 +162,8 @@ Future<GpuMemorySample?> _readGpuMemory() async {
 }
 
 Future<GpuMemorySample?> _readWindowsGpu() async {
-  final root = Platform.environment['SystemRoot'];
-  if (root == null || root.isEmpty) return null;
+  final root = _windowsEnvRoot('SystemRoot');
+  if (root == null) return null;
   final executable = '$root\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
   if (!File(executable).existsSync()) return null;
   return readWindowsGpuMetadata(executable, _runBounded);
@@ -199,13 +199,29 @@ Future<GpuMemorySample?> readWindowsGpuMetadata(
   }
 }
 
+String? _windowsEnvRoot(String key) {
+  final target = key.toLowerCase();
+  for (final entry in Platform.environment.entries) {
+    if (entry.key.toLowerCase() != target) continue;
+    final trimmed = entry.value.trim();
+    if (trimmed.isEmpty ||
+        !RegExp(r'^[A-Za-z]:\\').hasMatch(trimmed) ||
+        trimmed.contains('..')) {
+      return null;
+    }
+    return trimmed;
+  }
+  return null;
+}
+
 String? _nvidiaSmiPath() {
+  final sysRoot = Platform.isWindows ? _windowsEnvRoot('SystemRoot') : null;
+  final progFiles = Platform.isWindows ? _windowsEnvRoot('ProgramFiles') : null;
   final candidates = switch (Platform.operatingSystem) {
     'windows' => [
-        if ((Platform.environment['SystemRoot'] ?? '').isNotEmpty)
-          '${Platform.environment['SystemRoot']}\\System32\\nvidia-smi.exe',
-        if ((Platform.environment['ProgramFiles'] ?? '').isNotEmpty)
-          '${Platform.environment['ProgramFiles']}\\NVIDIA Corporation\\NVSMI\\nvidia-smi.exe',
+        if (sysRoot != null) '$sysRoot\\System32\\nvidia-smi.exe',
+        if (progFiles != null)
+          '$progFiles\\NVIDIA Corporation\\NVSMI\\nvidia-smi.exe',
       ],
     'linux' => const ['/usr/bin/nvidia-smi'],
     _ => const <String>[],

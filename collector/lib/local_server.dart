@@ -649,6 +649,7 @@ Future<HttpServer> startLocalQuotabotServer({
     }
 
     final burnStats = recentBurnStatsByQuota(candidates, current);
+    final fitrEvidence = loadFitrEvidenceMap(now: current);
     final admissionGates = providerRouteCapabilityGates(
       candidates,
       current,
@@ -668,6 +669,7 @@ Future<HttpServer> startLocalQuotabotServer({
             activeLeases: activeLeases,
             pipePenaltyByProvider: pipePenalties,
             catalog: catalog,
+            fitrEvidence: fitrEvidence,
           ),
         );
 
@@ -1206,6 +1208,7 @@ Future<HttpServer> startLocalQuotabotServer({
             ),
             catalog: catalog,
             routeRequirements: routeRequirements.requirements,
+            fitrEvidence: loadFitrEvidenceMap(now: current),
             snapshotSource:
                 bounded == null ? 'live' : bounded.answeredFrom.wireName,
             snapshotAsOf: boundedMeta['snapshot_as_of'] as int?,

@@ -4,12 +4,12 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows-build-prereqs.ps1')
 
 Assert-QuotabotGateVersions `
-  -FlutterVersion '3.50.0' -DartVersion '3.14.0' -PythonVersion '3.15.2'
+  -FlutterVersion '3.50.0' -DartVersion '3.14.0' -PythonVersion '3.15.3'
 Assert-QuotabotGateVersions `
   -FlutterVersion '3.50.0' -DartVersion '3.14.0' -PythonVersion '3.15.0'
 foreach ($versions in @(
-    @('3.44.5', '3.14.0', '3.15.2'),
-    @('3.50.0', '3.12.1', '3.15.2'),
+    @('3.44.5', '3.14.0', '3.15.3'),
+    @('3.50.0', '3.12.1', '3.15.3'),
     @('3.50.0', '3.14.0', '3.13.15'),
     @('3.50.0', '3.14.0', '3.14.7'),
     @('3.50.0', '3.14.0', '3.16.0'),

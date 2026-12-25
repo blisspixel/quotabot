@@ -104,6 +104,40 @@ void main() {
         'error',
         reason: 'invalid headroom must not default to a live 100 percent',
       );
+      expect(
+        verifyState(
+          ProviderQuota(
+            provider: 'antigravity',
+            displayName: 'Antigravity',
+            account: 'user@example.com',
+            asOf: now,
+            windows: [
+              QuotaWindow(label: '5h', usedPercent: 2, resetsAt: now + 3600),
+              QuotaWindow(
+                label: 'weekly',
+                usedPercent: 100,
+                resetsAt: now + 3 * 86400,
+              ),
+            ],
+            modelQuotas: const [
+              ModelQuota(
+                model: 'Claude and GPT models',
+                usedPercent: 100,
+                resetsAt: now + 3 * 86400,
+                windowLabel: 'weekly',
+              ),
+              ModelQuota(
+                model: 'Gemini Models',
+                usedPercent: 2,
+                resetsAt: now + 3600,
+                windowLabel: '5h',
+              ),
+            ],
+          ),
+          now,
+        ),
+        'live',
+      );
     });
   });
 

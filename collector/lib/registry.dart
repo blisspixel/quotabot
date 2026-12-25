@@ -705,6 +705,11 @@ class ModelCapabilityGates {
   /// Callers may use it instead of that summary for a capability-scoped route.
   final Map<String, double> headroomByQuotaKey;
 
+  /// Unambiguous non-null reset epoch for an overridden capability headroom
+  /// gate, populated only when every eligible available model row shares one
+  /// reset timestamp.
+  final Map<String, int> headroomResetByQuotaKey;
+
   /// Admission veto when every matching capability alternative is blocked.
   /// One denied model never blocks another eligible alternative.
   final Map<String, RequestAdmission> requestAdmissionByQuotaKey;
@@ -717,6 +722,7 @@ class ModelCapabilityGates {
     required this.availableQuotaKeys,
     this.budgetResetByQuotaKey = const {},
     this.headroomByQuotaKey = const {},
+    this.headroomResetByQuotaKey = const {},
     this.requestAdmissionByQuotaKey = const {},
     this.localReadinessByQuotaKey = const {},
   });
@@ -733,6 +739,7 @@ ModelCapabilityGates modelCapabilityGates(
   final available = <String>{};
   final budgetResets = <String, int>{};
   final routeHeadroom = <String, double>{};
+  final availableResetsByKey = <String, Set<int?>>{};
   final admissions = <String, List<RequestAdmission>>{};
   final localReadiness = <String, String>{};
   final unknownLocalReadiness = <String>{};
@@ -770,6 +777,9 @@ ModelCapabilityGates modelCapabilityGates(
           (previous) => math.min(previous, headroom),
           ifAbsent: () => headroom,
         );
+        availableResetsByKey
+            .putIfAbsent(key, () => <int?>{})
+            .add(entry.resetsAt);
       }
     } else {
       final reset = entry.resetsAt;
@@ -787,11 +797,19 @@ ModelCapabilityGates modelCapabilityGates(
   for (final key in unknownLocalReadiness) {
     if (localReadiness[key] != 'loaded') localReadiness.remove(key);
   }
+  final routeHeadroomResets = <String, int>{};
+  for (final key in routeHeadroom.keys) {
+    final resets = availableResetsByKey[key];
+    if (resets != null && resets.length == 1 && resets.single != null) {
+      routeHeadroomResets[key] = resets.single!;
+    }
+  }
   return ModelCapabilityGates(
     knownQuotaKeys: known,
     availableQuotaKeys: available,
     budgetResetByQuotaKey: budgetResets,
     headroomByQuotaKey: routeHeadroom,
+    headroomResetByQuotaKey: routeHeadroomResets,
     requestAdmissionByQuotaKey: {
       for (final entry in admissions.entries)
         if (entry.value.every((admission) => admission.blocksRequests))
@@ -1198,16 +1216,20 @@ Map<String, dynamic> modelRegistryJson(
   int now, {
   Map<String, List<ModelInfo>> catalog = const {},
   ModelRequirements requirements = const ModelRequirements(),
+  Map<String, FitrModelEvidence> fitrEvidence = const {},
 }) =>
     {
       'schema': 'quotabot.models.v1',
       'generated_at': now,
       'catalog_updated': kCatalogUpdated,
       'budget_policy': requirements.budgetPolicy.wireName,
-      'models': buildModelRegistry(providers, now,
-              catalog: catalog, requirements: requirements)
-          .map((e) => e.toJson())
-          .toList(),
+      'models': buildModelRegistry(
+        providers,
+        now,
+        catalog: catalog,
+        requirements: requirements,
+        fitrEvidence: fitrEvidence,
+      ).map((e) => e.toJson()).toList(),
     };
 
 ExpiringQuotaSignal? _entryExpiringSignal(
@@ -1459,14 +1481,19 @@ ModelSuggestion suggestModel(
   Map<String, ExpiringQuotaSignal> expiringQuotaByProvider = const {},
   double expiringQuotaThresholdPercent = kDefaultExpiringQuotaWasteThreshold,
   int expiringQuotaMaxHours = kDefaultExpiringQuotaMaxHours,
+  Map<String, FitrModelEvidence> fitrEvidence = const {},
 }) {
-  final matched = buildModelRegistry(snapshot, now,
-      catalog: catalog, requirements: requirements)
-    ..sort((a, b) => _recommendCompare(
-          a,
-          b,
-          expiringQuotaByProvider: expiringQuotaByProvider,
-        ));
+  final matched = buildModelRegistry(
+    snapshot,
+    now,
+    catalog: catalog,
+    requirements: requirements,
+    fitrEvidence: fitrEvidence,
+  )..sort((a, b) => _recommendCompare(
+        a,
+        b,
+        expiringQuotaByProvider: expiringQuotaByProvider,
+      ));
   // A model the source declares as non-text cannot serve a generation
   // request, so it is never a routing candidate. It stays visible in listings,
   // which are inspection rather than a recommendation. An undeclared kind is

@@ -164,7 +164,7 @@ class OllamaAdapter {
   }) =>
       (diagnostics ?? LocalRuntimeInventoryDiagnostics()).read(
         () => sendMetadataRequest(
-          _http ?? sharedHttpClient,
+          _http ?? sharedLoopbackHttpClient,
           Uri.parse('${baseUrl(environment: _environment)}$path'),
           followRedirects: false,
           maxResponseBytes: localRuntimeMetadataMaxResponseBytes,
@@ -245,7 +245,7 @@ class OllamaAdapter {
   ) async {
     try {
       final resp = await sendMetadataRequest(
-        _http ?? sharedHttpClient,
+        _http ?? sharedLoopbackHttpClient,
         Uri.parse('${baseUrl(environment: _environment)}/api/show'),
         method: 'POST',
         headers: const {'Content-Type': 'application/json'},

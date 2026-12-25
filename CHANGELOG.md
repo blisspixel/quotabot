@@ -4,6 +4,45 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+## 0.14.0 - 2026-12-24
+
+- Normalize minor Antigravity refill overshoot above 1.0 (up to 1.05) in
+  grouped summary and `agy usage --json` parsers, fix equal-fraction bucket
+  tie-breaking, restore untouched-only `agy usage` pools, preserve better
+  named pools alongside model rows, and tolerate minor reset jitter.
+- Align partial-pool exhaustion across `quotabot check` (`available: true`,
+  `"partial_pool": true`, exit 0 when an open pool remains), MCP availability
+  and most-headroom tools, `quotabot report`, `quotabot verify`, alert
+  grading, and `headroomResetByQuotaKey` routing resets when eligible open pools
+  share one reset.
+- Keep `llamacpp` `n_ctx_train` strictly in installed model metadata rather
+  than active loaded context when `/props` is absent or unmatched, emit
+  `--harness=claude_code` from `quotabot connect claude` while accepting `claude`
+  as a wire alias in outcome ingestion, and update Claude `auth_required`
+  guidance to suggest re-running `claude`.
+- Fix Windsurf pool-specific reset precedence and breakdown `resetDate`
+  retention in local state parsing and projection, and handle proto3
+  zero-percent omitted pool totals in Grok billing responses while failing
+  closed on inconsistent breakdowns.
+- Wire read-only `loadFitrEvidenceMap` loading (`fitr.quotabot.evidence.v1`)
+  across CLI, MCP, loopback HTTP, and desktop routing and model-inspection
+  surfaces while skipping demo and simulation modes.
+- Harden runtime, storage, and setup boundaries: strip terminal controls and
+  bound lengths in user themes and markdown reports; randomize theme staging
+  directories; route loopback runtime probes through `sharedLoopbackHttpClient`
+  (`DIRECT` proxy); reject shell metacharacters and quote spaced executables in
+  `quotabot connect` outcome hooks with categorical self-check errors; enforce
+  owner-only permissions, symlink-safe reads, and atomic writes across outcome
+  logs, cache scans, digest/disconnect locks, POSIX token reads, and
+  `secret-tool` lookup; harden OAuth loopback capture (`GET`-only, loopback
+  `Host`, constant-time state comparison); Base64-encode generated Windows
+  launcher paths and resolve `%SystemRoot%` PowerShell in `tools/local-setup.ps1`;
+  fix `install.sh` desktop rollback link restoration; enforce TLS 1.2+ and
+  dot-segment repository validation across installers and `updater.dart`; and
+  validate Windows system roots in local hardware probes.
+- Update pinned CI, release, signing rehearsal, and LiteLLM Python versions
+  from 3.15.2 to 3.15.3.
+
 ## 0.13.0 - 2026-12-23
 
 - Add read-only `quotabot connect [<harness>] [--transport=stdio|http] [--verify] [--json]`
