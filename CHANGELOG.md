@@ -4,6 +4,21 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+## 0.14.1 - 2026-12-25
+
+- Retain the secondary active window (`weekly` or `5h`) on open named
+  Antigravity pools (`ModelQuota.note`) in `antigravityQuotaSummaryModelQuotas`
+  and surface it in `disagreementPoolSummary` and collapsed desktop
+  `ProviderTile` cards so Gemini weekly headroom stays visible when the 5-hour
+  bucket is tighter.
+- Prepend `<N>% open; ` to `PARTIAL` Antigravity lines in `quotabot` /
+  `quotabot doctor` via `doctorProviderDetail`.
+- Render partial Antigravity cards with `<N>% open - <window> pool spent`,
+  amber status indicators, `spent pool resets ...` copy, open pools ordered
+  above spent pools, `spent` labels instead of `0% free` on spent named
+  pools, and open-pool headroom in compact chips, `FleetScreen`,
+  `trustedPoolHeadroom`, and `orderProvidersForDisplay`.
+
 ## 0.14.0 - 2026-12-24
 
 - Normalize minor Antigravity refill overshoot above 1.0 (up to 1.05) in

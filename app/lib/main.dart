@@ -3072,7 +3072,7 @@ class _DashboardState extends State<Dashboard>
   Widget _compactChip(ProviderQuota q, int now, Color fg) {
     final chrome = AppChromeTheme.of(context);
     final st = providerStatus(q, now, chrome: chrome);
-    final headroom = providerHeadroom(q, now);
+    final headroom = desktopProviderDisplayHeadroom(q, now).headroom;
     final percent = headroom == null ? null : '${headroom.round()}';
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -5601,10 +5601,10 @@ List<ProviderQuota> orderProvidersForDisplay(
         final blockedB = b.requestAdmission.blocksRequests;
         if (blockedA != blockedB) return blockedA ? 1 : -1;
         final ha = isTrustedQuotaEvidenceAt(a, now)
-            ? providerHeadroom(a, now) ?? -1.0
+            ? desktopProviderDisplayHeadroom(a, now).headroom ?? -1.0
             : -1.0;
         final hb = isTrustedQuotaEvidenceAt(b, now)
-            ? providerHeadroom(b, now) ?? -1.0
+            ? desktopProviderDisplayHeadroom(b, now).headroom ?? -1.0
             : -1.0;
         final byHeadroom = hb.compareTo(ha); // highest headroom first
         return byHeadroom != 0 ? byHeadroom : tieBreak(a, b);
@@ -5615,10 +5615,10 @@ List<ProviderQuota> orderProvidersForDisplay(
         // Untrusted and unmeasured rows keep the 101 sentinel so they sink
         // below every real reading rather than posing as fully consumed.
         final ha = isTrustedQuotaEvidenceAt(a, now)
-            ? providerHeadroom(a, now) ?? 101.0
+            ? desktopProviderDisplayHeadroom(a, now).headroom ?? 101.0
             : 101.0;
         final hb = isTrustedQuotaEvidenceAt(b, now)
-            ? providerHeadroom(b, now) ?? 101.0
+            ? desktopProviderDisplayHeadroom(b, now).headroom ?? 101.0
             : 101.0;
         final byHeadroom = ha.compareTo(hb); // lowest headroom (most used)
         return byHeadroom != 0 ? byHeadroom : tieBreak(a, b);
@@ -5965,6 +5965,10 @@ class ProviderTile extends StatelessWidget {
     final localLoaded =
         localReady && quota.localGenerationReadiness == 'loaded';
     final blocked = binding != null && binding.exhausted;
+    final openPoolHeadroom = blocked
+        ? openDisagreementPoolHeadroom(quota, now)
+        : null;
+    final partialOpenPool = openPoolHeadroom != null;
     // When a spent short window blocks the card, a longer window that still has
     // room is the constraint the user faces after the short one resets - show it
     // instead of hiding it behind the "spent" line.
@@ -5984,6 +5988,8 @@ class ProviderTile extends StatelessWidget {
         ? muted
         : binding == null
         ? muted
+        : partialOpenPool
+        ? chrome.warning
         : quota.pipeHealth == providerPipeHealthThrottled &&
               quota.stale &&
               binding.remaining >= 50
@@ -6300,8 +6306,7 @@ class ProviderTile extends StatelessWidget {
                   chrome,
                   evidenceLabel: evidenceLabel,
                   requestsBlocked: quota.requestAdmission.blocksRequests,
-                  partialOpenPool:
-                      openDisagreementPoolHeadroom(quota, now) != null,
+                  openPoolHeadroom: openPoolHeadroom,
                   largeText: MediaQuery.textScalerOf(context).scale(10) > 14,
                 ),
                 if (secondaryWin != null)
@@ -6398,33 +6403,40 @@ class ProviderTile extends StatelessWidget {
                   quota.provider == antigravityProviderId
                       ? _namedPoolHeading(muted)
                       : _scopedQuotaHeading(quota, muted),
-                ...scopedModelQuotas.map((modelQuota) {
-                  final spendEvidence = claudeFableSpendEvidenceAt(
-                    quota,
-                    modelQuota.model,
-                    now,
-                  );
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: _scopedModelQuotaRow(
-                      modelQuota,
-                      muted: muted,
-                      fg: fg,
-                      spendEvidence: showDetail ? spendEvidence : null,
-                      evidenceLabel: desktopScopedModelEvidenceLabel(
+                ...(quota.provider == antigravityProviderId
+                        ? [
+                            ...scopedModelQuotas.where((m) => !m.exhausted),
+                            ...scopedModelQuotas.where((m) => m.exhausted),
+                          ]
+                        : scopedModelQuotas)
+                    .map((modelQuota) {
+                      final spendEvidence = claudeFableSpendEvidenceAt(
                         quota,
-                        modelQuota,
+                        modelQuota.model,
                         now,
-                      ),
-                      rateLimited:
-                          quota.pipeHealth == providerPipeHealthThrottled &&
-                          quota.stale,
-                      showMeter: hasDisplayableStaleMeterAt(quota, now),
-                      showCaption: showDetail,
-                      qualifyWindow: quota.provider == antigravityProviderId,
-                    ),
-                  );
-                }),
+                      );
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: _scopedModelQuotaRow(
+                          modelQuota,
+                          muted: muted,
+                          fg: fg,
+                          spendEvidence: showDetail ? spendEvidence : null,
+                          evidenceLabel: desktopScopedModelEvidenceLabel(
+                            quota,
+                            modelQuota,
+                            now,
+                          ),
+                          rateLimited:
+                              quota.pipeHealth == providerPipeHealthThrottled &&
+                              quota.stale,
+                          showMeter: hasDisplayableStaleMeterAt(quota, now),
+                          showCaption: showDetail,
+                          qualifyWindow:
+                              quota.provider == antigravityProviderId,
+                        ),
+                      );
+                    }),
               ],
               if (showDetail && forecast != null)
                 _forecastRow(forecast, muted, chrome),
@@ -6551,6 +6563,7 @@ class ProviderTile extends StatelessWidget {
   }) {
     final model = modelQuota.model.trim();
     final modelLabel = model.isEmpty ? 'Unnamed model' : model;
+    final secondaryNote = qualifyWindow ? modelQuota.note?.trim() : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -6583,7 +6596,22 @@ class ProviderTile extends StatelessWidget {
           evidenceLabel: evidenceLabel,
           rateLimited: rateLimited,
           showMeter: showMeter,
+          labelSpentAsText: qualifyWindow,
         ),
+        if (secondaryNote != null && secondaryNote.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              secondaryNote,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: AppType.caption,
+                fontWeight: FontWeight.w500,
+                color: muted,
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -6795,10 +6823,11 @@ class ProviderTile extends StatelessWidget {
     AppChromeTheme chrome, {
     String? evidenceLabel,
     bool requestsBlocked = false,
-    bool partialOpenPool = false,
+    double? openPoolHeadroom,
     required bool largeText,
   }) {
     final red = chrome.error;
+    final partialOpenPool = openPoolHeadroom != null;
     // Cached spend with the reset still ahead uses the same present-tense
     // line as a live spend. The day and time (or a near countdown) is the
     // second fact. Last-known and a failed refresh are not stacked on it.
@@ -6808,7 +6837,9 @@ class ProviderTile extends StatelessWidget {
         v.resetsAt! > now;
     final spentSubject = partialOpenPool ? 'pool spent' : 'spent';
     final pastSpentSubject = partialOpenPool ? 'pool was spent' : 'was spent';
-    final status = evidenceLabel == null || knownSpend
+    final status = partialOpenPool && (evidenceLabel == null || knownSpend)
+        ? '${openPoolHeadroom.round()}% open - ${v.label} pool spent'
+        : evidenceLabel == null || knownSpend
         ? '${v.label} $spentSubject'
         : '${v.label} $pastSpentSubject ($evidenceLabel)';
     final resetPassedWithoutCurrentEvidence =
@@ -6820,7 +6851,9 @@ class ProviderTile extends StatelessWidget {
         : knownSpend
         ? resetsLabel(v.resetsAt, now)
         : evidenceLabel == null && !requestsBlocked
-        ? 'available ${backLabel(v.resetsAt, now)}'
+        ? partialOpenPool
+              ? 'spent pool resets ${backLabel(v.resetsAt, now)}'
+              : 'available ${backLabel(v.resetsAt, now)}'
         : 'reset ${backLabel(v.resetsAt, now)}';
     final stateColor = evidenceLabel == 'last trusted'
         ? muted
@@ -7205,6 +7238,9 @@ class WindowBar extends StatelessWidget {
   /// filled track would assert a currency it cannot support. See
   /// [hasDisplayableStaleMeterAt]; `top` withdraws the same bar.
   final bool showMeter;
+
+  /// Whether a spent row labels itself `spent` instead of `0% free`.
+  final bool labelSpentAsText;
   const WindowBar({
     super.key,
     required this.view,
@@ -7214,6 +7250,7 @@ class WindowBar extends StatelessWidget {
     this.requestsBlocked = false,
     this.rateLimited = false,
     this.showMeter = true,
+    this.labelSpentAsText = false,
   });
 
   @override
@@ -7229,6 +7266,9 @@ class WindowBar extends StatelessWidget {
     final largeText = MediaQuery.textScalerOf(context).scale(10) > 14;
     final showsReset =
         evidenceLabel == null && !view.rolledOver && view.resetsAt != null;
+    final levelText = labelSpentAsText && view.exhausted
+        ? 'spent'
+        : '${remaining.round()}% free';
     final value = evidenceLabel != null
         ? view.rolledOver
               ? 'reset passed ($evidenceLabel)'
@@ -7237,9 +7277,9 @@ class WindowBar extends StatelessWidget {
         ? 'ready'
         : showsReset
         ? largeText
-              ? '${remaining.round()}% free\n${resetsLabel(view.resetsAt, now)}'
-              : '${remaining.round()}% free  ${resetsLabel(view.resetsAt, now)}'
-        : '${remaining.round()}% free';
+              ? '$levelText\n${resetsLabel(view.resetsAt, now)}'
+              : '$levelText  ${resetsLabel(view.resetsAt, now)}'
+        : levelText;
 
     final label = _WindowBarText(
       text: view.label,

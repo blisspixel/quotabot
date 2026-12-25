@@ -970,8 +970,10 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('weekly pool spent'), findsOneWidget);
+    expect(find.text('100% open - weekly pool spent'), findsOneWidget);
     expect(find.text('weekly spent'), findsNothing);
+    expect(find.textContaining(RegExp(r'(^|\s)0% free')), findsNothing);
+    expect(find.textContaining('spent  resets'), findsOneWidget);
     expect(find.text('Named pools'), findsOneWidget);
     expect(find.text('Model-specific quota (separate)'), findsNothing);
     expect(
@@ -1024,6 +1026,78 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'collapsed partial Antigravity tile shows open pool first, spent text, amber dot, and secondary note',
+    (tester) async {
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final quota = ProviderQuota(
+        provider: antigravityProviderId,
+        displayName: antigravityProviderName,
+        account: 'blisspixel@gmail.com',
+        asOf: now,
+        windows: [
+          QuotaWindow(label: '5h', usedPercent: 30.9, resetsAt: now + 1800),
+          QuotaWindow(label: 'weekly', usedPercent: 100, resetsAt: now + 86400),
+        ],
+        modelQuotas: [
+          ModelQuota(
+            model: 'Claude and GPT models',
+            usedPercent: 100,
+            resetsAt: now + 86400,
+            windowLabel: 'weekly',
+          ),
+          ModelQuota(
+            model: 'Gemini Models',
+            usedPercent: 30.9,
+            resetsAt: now + 1800,
+            windowLabel: '5h',
+            note: 'weekly 79% left',
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        _wrap(
+          SizedBox(
+            width: 360,
+            child: ProviderTile(
+              quota: quota,
+              cardColor: const Color(0xFF1A1A1A),
+              expanded: false,
+              onToggle: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final chrome = AppChromeTheme.of(
+        tester.element(find.byType(ProviderTile)),
+      );
+      expect(find.text('69% open - weekly pool spent'), findsOneWidget);
+      expect(find.text('weekly 79% left'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'(^|\s)0% free')), findsNothing);
+      expect(find.textContaining('spent  resets'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Gemini Models 5h')).dy,
+        lessThan(
+          tester.getTopLeft(find.text('Claude and GPT models weekly')).dy,
+        ),
+      );
+      final warningDots = tester.widgetList<Container>(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Container &&
+              w.decoration is BoxDecoration &&
+              (w.decoration as BoxDecoration).shape == BoxShape.circle &&
+              (w.decoration as BoxDecoration).color == chrome.warning,
+        ),
+      );
+      expect(warningDots.length, greaterThanOrEqualTo(2));
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('shows a redeemable reset as a prominent green banner', (
     tester,
@@ -2756,4 +2830,43 @@ void _orderingTests() {
       'b@example.com',
     ]);
   });
+
+  test(
+    'most available ranks partial Antigravity by its open pool headroom',
+    () {
+      final partialAg = ProviderQuota(
+        provider: antigravityProviderId,
+        displayName: antigravityProviderName,
+        account: 'blisspixel@gmail.com',
+        asOf: now,
+        windows: [
+          QuotaWindow(label: 'weekly', usedPercent: 100, resetsAt: now + 86400),
+        ],
+        modelQuotas: [
+          ModelQuota(
+            model: 'Gemini Models',
+            usedPercent: 30.9,
+            resetsAt: now + 1800,
+            windowLabel: '5h',
+          ),
+          ModelQuota(
+            model: 'Claude and GPT models',
+            usedPercent: 100,
+            resetsAt: now + 86400,
+            windowLabel: 'weekly',
+          ),
+        ],
+      );
+      final ordered = orderProvidersForDisplay(
+        [
+          row('codex', 'Codex', used: 100), // 0% spent
+          row('claude', 'Claude', used: 50), // 50% left
+          partialAg, // 69% open pool
+        ],
+        ProviderSort.mostAvailable,
+        now,
+      );
+      expect(namesOf(ordered), ['Antigravity', 'Claude', 'Codex']);
+    },
+  );
 }

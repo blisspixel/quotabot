@@ -184,7 +184,9 @@ String disagreementPoolSummary(List<ModelQuota> rows,
         }
         return '$name: spent';
       }
-      return '$name: ${remaining.round()}% left';
+      final note = row.note?.trim();
+      final suffix = note != null && note.isNotEmpty ? ' ($note)' : '';
+      return '$name: ${remaining.round()}% left$suffix';
     }).join('; ');
 
 String _cappedPoolNames(List<String> names) {
