@@ -1,6 +1,6 @@
 # Roadmap
 
-Updated 2026-12-24. This file is the forward plan. It records brief shipped
+Updated 2026-12-25. This file is the forward plan. It records brief shipped
 prerequisites only where remaining work depends on them; full shipped work
 belongs in [CHANGELOG.md](CHANGELOG.md), implementation detail belongs in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the product reasoning behind
@@ -93,6 +93,13 @@ by being correct, quiet, and predictable, not by being large.
 ## Next
 
 ### December release waves
+
+Version 0.14.1 (pending publication, building on [0.14.0](#release-evidence-for-0140))
+surface-polishes partial Antigravity pools by preserving each open pool's
+secondary active bucket (`weekly` or `5h`) across parsing, CLI summaries, and
+collapsed desktop cards, prepending open-pool headroom to `PARTIAL` CLI rows,
+and showing open-pool headroom instead of `0% free` across partial cards,
+compact chips, sorting, and Fleet views.
 
 The [0.14.0 release](#release-evidence-for-0140) (building on [0.13.0](#release-evidence-for-0130))
 fixes Antigravity `agy usage --json` minor refill overshoot (> 1.0 up to 1.05),

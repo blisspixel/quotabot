@@ -2626,6 +2626,66 @@ void main() {
       ]);
       expect(models.first.usedPercent, closeTo(60, 0.01));
       expect(models.first.windowLabel, '5h');
+      expect(models.first.note, 'weekly 90% left');
+      expect(models.last.note, '5h 100% left');
+    });
+
+    test(
+        'quota summary group rows keep secondary weekly note on open pool and omit note on spent pool',
+        () {
+      final summary = antigravityQuotaSummaryFromAgyUsageJson({
+        'status': 'SUCCESS',
+        'num_turns': 0,
+        'usage': {'total_tokens': 0},
+        'command': {
+          'name': 'usage',
+          'data': {
+            'groups': [
+              {
+                'name': 'Gemini Models',
+                'buckets': [
+                  {
+                    'window': 'weekly',
+                    'remaining_fraction': 0.789174,
+                    'reset_time': '2026-12-28T17:34:05Z',
+                  },
+                  {
+                    'window': '5h',
+                    'remaining_fraction': 0.691039,
+                    'reset_time': '2026-12-25T14:09:32Z',
+                  },
+                ],
+              },
+              {
+                'name': 'Claude and GPT models',
+                'buckets': [
+                  {
+                    'window': 'weekly',
+                    'remaining_fraction': 0,
+                    'reset_time': '2026-12-26T18:12:14Z',
+                  },
+                  {
+                    'window': '5h',
+                    'disabled': true,
+                    'remaining_fraction': 1,
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      });
+      final pools = antigravityQuotaSummaryModelQuotas(summary);
+      final gemini =
+          pools.firstWhere((quota) => quota.model == 'Gemini Models');
+      final claude =
+          pools.firstWhere((quota) => quota.model == 'Claude and GPT models');
+      expect(gemini.windowLabel, '5h');
+      expect(gemini.remainingPercent, closeTo(69.1039, 0.01));
+      expect(gemini.note, 'weekly 79% left');
+      expect(claude.windowLabel, 'weekly');
+      expect(claude.remainingPercent, closeTo(0, 0.01));
+      expect(claude.note, isNull);
     });
 
     test('parses zero-token agy usage --json and preserves untouched pools',

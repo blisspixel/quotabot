@@ -188,6 +188,26 @@ void main() {
         ),
         isEmpty,
       );
+      final noted = split(modelQuotas: const [
+        ModelQuota(
+          model: 'Gemini Models',
+          usedPercent: 30.9,
+          resetsAt: _now + 1800,
+          windowLabel: '5h',
+          note: 'weekly 79% left',
+        ),
+        ModelQuota(
+          model: 'Claude and GPT models',
+          usedPercent: 100,
+          resetsAt: _now + 3600,
+          windowLabel: 'weekly',
+          note: 'ignored spent note',
+        ),
+      ]);
+      expect(
+        disagreementPoolSummary(disagreementModelQuotas(noted, _now)),
+        'Claude and GPT models weekly: spent; Gemini Models 5h: 69% left (weekly 79% left)',
+      );
       expect(
         disagreementModelQuotas(
           ProviderQuota(

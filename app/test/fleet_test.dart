@@ -600,6 +600,49 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets(
+    'partial Antigravity uses open pool headroom in free-now analytics',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(520, 820));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final partialAg = ProviderQuota(
+        provider: antigravityProviderId,
+        displayName: antigravityProviderName,
+        account: 'blisspixel@gmail.com',
+        asOf: now,
+        windows: [
+          QuotaWindow(label: '5h', usedPercent: 30.9, resetsAt: now + 1800),
+          QuotaWindow(label: 'weekly', usedPercent: 100, resetsAt: now + 86400),
+        ],
+        modelQuotas: [
+          ModelQuota(
+            model: 'Gemini Models',
+            usedPercent: 30.9,
+            resetsAt: now + 1800,
+            windowLabel: '5h',
+          ),
+          ModelQuota(
+            model: 'Claude and GPT models',
+            usedPercent: 100,
+            resetsAt: now + 86400,
+            windowLabel: 'weekly',
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        _wrap(FleetScreen(data: [partialAg], buckets: const {}, dark: true)),
+      );
+      await tester.pump();
+
+      expect(find.text('Antigravity (partial)'), findsOneWidget);
+      expect(find.text('69%'), findsOneWidget);
+      expect(find.text('0%'), findsNothing);
+      expect(find.text('most headroom (69%)'), findsOneWidget);
+    },
+  );
+
   testWidgets('stale evidence stays out of free-now analytics', (tester) async {
     await tester.binding.setSurfaceSize(const Size(520, 820));
     addTearDown(() => tester.binding.setSurfaceSize(null));

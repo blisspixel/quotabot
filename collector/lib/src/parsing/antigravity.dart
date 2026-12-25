@@ -162,7 +162,7 @@ List<ModelQuota> antigravityQuotaSummaryModelQuotas(
     includeUntouchedNamedPools: true,
   );
   if (buckets == null || buckets.isEmpty) return const [];
-  final byGroup = <String, _AntigravitySummaryBucket>{};
+  final byGroup = <String, List<_AntigravitySummaryBucket>>{};
   final perModel = <String, _AntigravitySummaryBucket>{};
   for (final bucket in buckets) {
     if (bucket.model != null) {
@@ -173,19 +173,44 @@ List<ModelQuota> antigravityQuotaSummaryModelQuotas(
       }
       continue;
     }
-    final current = byGroup[bucket.group];
-    if (current == null || _preferAntigravityGroupBucket(bucket, current)) {
-      byGroup[bucket.group] = bucket;
-    }
+    byGroup.putIfAbsent(bucket.group, () => []).add(bucket);
   }
+  const spentFractionFloor = kSpentHeadroomFloor / 100.0;
   return [
-    for (final bucket in byGroup.values)
-      ModelQuota(
-        model: bucket.group,
-        usedPercent: ((1 - bucket.remainingFraction) * 100).toDouble(),
-        resetsAt: bucket.resetsAt,
-        windowLabel: bucket.label,
-      ),
+    for (final entry in byGroup.entries)
+      () {
+        final groupBuckets = entry.value;
+        var primary = groupBuckets.first;
+        for (final candidate in groupBuckets.skip(1)) {
+          if (_preferAntigravityGroupBucket(candidate, primary)) {
+            primary = candidate;
+          }
+        }
+        String? note;
+        if (primary.remainingFraction > spentFractionFloor) {
+          _AntigravitySummaryBucket? secondary;
+          for (final candidate in groupBuckets) {
+            if (candidate.label == null || candidate.label == primary.label) {
+              continue;
+            }
+            if (secondary == null ||
+                _preferAntigravityGroupBucket(candidate, secondary)) {
+              secondary = candidate;
+            }
+          }
+          if (secondary != null) {
+            final pct = (secondary.remainingFraction * 100).round();
+            note = '${secondary.label} $pct% left';
+          }
+        }
+        return ModelQuota(
+          model: primary.group,
+          usedPercent: ((1 - primary.remainingFraction) * 100).toDouble(),
+          resetsAt: primary.resetsAt,
+          windowLabel: primary.label,
+          note: note,
+        );
+      }(),
     for (final bucket in perModel.values)
       ModelQuota(
         model: bucket.model!,

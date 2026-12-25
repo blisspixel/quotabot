@@ -502,6 +502,30 @@ void main() {
       trustedPoolHeadroom([stale, drifted, missingTime, future], now),
       isNull,
     );
+    final partialAg = ProviderQuota(
+      provider: antigravityProviderId,
+      displayName: antigravityProviderName,
+      account: 'blisspixel@gmail.com',
+      asOf: now,
+      windows: [
+        QuotaWindow(label: 'weekly', usedPercent: 100, resetsAt: now + 86400),
+      ],
+      modelQuotas: [
+        ModelQuota(
+          model: 'Gemini Models',
+          usedPercent: 30.9,
+          resetsAt: now + 1800,
+          windowLabel: '5h',
+        ),
+        ModelQuota(
+          model: 'Claude and GPT models',
+          usedPercent: 100,
+          resetsAt: now + 86400,
+          windowLabel: 'weekly',
+        ),
+      ],
+    );
+    expect(trustedPoolHeadroom([partialAg], now), closeTo(69.1, 0.01));
   });
 
   test('preference load warnings preserve the actual failure class', () {
@@ -1575,6 +1599,61 @@ void main() {
     expect(tester.takeException(), isNull);
     semantics.dispose();
   });
+
+  testWidgets(
+    'compact chip displays open pool headroom for partial Antigravity',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 200);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final partialAg = ProviderQuota(
+        provider: antigravityProviderId,
+        displayName: antigravityProviderName,
+        account: 'blisspixel@gmail.com',
+        asOf: now,
+        windows: [
+          QuotaWindow(label: '5h', usedPercent: 30.9, resetsAt: now + 1800),
+          QuotaWindow(label: 'weekly', usedPercent: 100, resetsAt: now + 86400),
+        ],
+        modelQuotas: [
+          ModelQuota(
+            model: 'Gemini Models',
+            usedPercent: 30.9,
+            resetsAt: now + 1800,
+            windowLabel: '5h',
+          ),
+          ModelQuota(
+            model: 'Claude and GPT models',
+            usedPercent: 100,
+            resetsAt: now + 86400,
+            windowLabel: 'weekly',
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        _wrap(
+          Dashboard.test(
+            prefs: const Prefs(
+              compact: true,
+              enableNotifications: false,
+              setupDone: true,
+            ),
+            demoMode: false,
+            collector: () async => [partialAg],
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('69'), findsOneWidget);
+      expect(find.text('0'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('compact auto width keeps a visible route at 2x text', (
     tester,

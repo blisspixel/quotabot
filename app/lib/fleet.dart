@@ -13,6 +13,7 @@ import 'profile_ui.dart'
         distinctProviderAccountCounts,
         quotaDisplayKey,
         quotaShouldShowAccountLabel;
+import 'provider_display.dart' show desktopProviderDisplayHeadroom;
 import 'theme_spec.dart';
 import 'typography.dart';
 
@@ -162,13 +163,15 @@ class _FleetScreenState extends State<FleetScreen> {
     final nodes = <_Node>[];
     for (final q in widget.data) {
       if (q.isLocal || !isTrustedQuotaEvidenceAt(q, now)) continue;
-      final h = providerHeadroom(q, now);
+      final display = desktopProviderDisplayHeadroom(q, now);
+      final h = display.headroom;
       if (h == null) continue;
+      final baseLabel = _providerLabel(q, providerCounts);
       nodes.add(
         _Node(
-          _providerLabel(q, providerCounts),
+          display.partialPool ? '$baseLabel (partial)' : baseLabel,
           h,
-          bindingWindow(q, now)?.resetsAt,
+          display.resetsAt,
         ),
       );
     }

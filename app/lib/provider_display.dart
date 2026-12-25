@@ -488,12 +488,27 @@ String webhookDeliveryStatus(WebhookResult result) {
       : 'Last delivery failed (HTTP $statusCode)';
 }
 
+/// Effective display headroom for a provider, resolving an open named pool when
+/// a multi-pool provider (such as Antigravity) has a spent binding window
+/// alongside an available pool.
+({double? headroom, int? resetsAt, bool partialPool})
+desktopProviderDisplayHeadroom(ProviderQuota quota, int now) {
+  final avail = providerCheckAvailability(quota, now);
+  return (
+    headroom: avail.partialPool ? avail.headroom : providerHeadroom(quota, now),
+    resetsAt: avail.partialPool
+        ? avail.resetsAt
+        : bindingWindow(quota, now)?.resetsAt,
+    partialPool: avail.partialPool,
+  );
+}
+
 double? trustedPoolHeadroom(Iterable<ProviderQuota> quotas, int now) {
   double sum = 0;
   int count = 0;
   for (final quota in quotas) {
     if (!isTrustedQuotaEvidenceAt(quota, now)) continue;
-    final headroom = providerHeadroom(quota, now);
+    final headroom = desktopProviderDisplayHeadroom(quota, now).headroom;
     if (headroom == null) continue;
     sum += headroom;
     count++;

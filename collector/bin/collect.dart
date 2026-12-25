@@ -46,7 +46,7 @@ import 'package:quotabot_collector/webhook.dart';
 /// Live reads may contact provider metadata endpoints and refresh bounded local
 /// state.
 
-const _version = '0.14.0';
+const _version = '0.14.1';
 
 /// Documented, stable CLI exit codes a shell or agent can branch on:
 /// 0 success; 64 usage error (bad arguments or an unknown provider); 65 a
@@ -5028,6 +5028,34 @@ String doctorProviderState(ProviderQuota q, int now) {
   return q.sharedFromCaptureAt == q.asOf ? 'live shared' : 'live';
 }
 
+String doctorProviderDetail(ProviderQuota q, int now, String state) {
+  final base = q.isLocal
+      ? (isLocalRuntimeReachableAt(q, now) && q.error == null
+          ? q.status ?? 'ready'
+          : q.error ?? 'unreachable')
+      : q.windows.isEmpty
+          // A no-window row shows its status if it has one (a setup or
+          // availability state), otherwise its error. A real failure sets
+          // error, not status, so an ERROR row still shows the failure.
+          ? (q.status ?? q.error ?? '')
+          : doctorVisibleWindows(q, now)
+              .map(
+                (w) => doctorWindowDetail(
+                  w,
+                  now,
+                  state,
+                  manual: q.isManual,
+                ),
+              )
+              .join(', ');
+  final openPool =
+      state == 'PARTIAL' ? openDisagreementPoolHeadroom(q, now) : null;
+  if (openPool == null) return base;
+  return base.isEmpty
+      ? '${openPool.round()}% open'
+      : '${openPool.round()}% open; $base';
+}
+
 /// Add doctor readiness without rewriting the normalized failure evidence.
 Map<String, dynamic> doctorProviderJson(
   ProviderQuota q,
@@ -5148,25 +5176,7 @@ void _printDoctor(
   final indent = ' '.padRight(nameWidth);
   for (final q in orderProvidersForHumanStatus(results)) {
     final state = doctorProviderState(q, now);
-    final detail = q.isLocal
-        ? (isLocalRuntimeReachableAt(q, now) && q.error == null
-            ? q.status ?? 'ready'
-            : q.error ?? 'unreachable')
-        : q.windows.isEmpty
-            // A no-window row shows its status if it has one (a setup or
-            // availability state), otherwise its error. A real failure sets
-            // error, not status, so an ERROR row still shows the failure.
-            ? (q.status ?? q.error ?? '')
-            : doctorVisibleWindows(q, now)
-                .map(
-                  (w) => doctorWindowDetail(
-                    w,
-                    now,
-                    state,
-                    manual: q.isManual,
-                  ),
-                )
-                .join(', ');
+    final detail = doctorProviderDetail(q, now, state);
     final namePart =
         '${q.displayName}${_doctorAccountSuffix(q, accountCounts)}';
     final provenance = _providerProvenance(q, now, state);
