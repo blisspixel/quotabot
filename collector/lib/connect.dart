@@ -214,6 +214,11 @@ String _sanitizeCommandPath(String raw) {
       'executable path must not contain harness substitution syntax',
     );
   }
+  if (RegExp(r'''[;|&`$<>'"\r\n]''').hasMatch(trimmed)) {
+    throw const FormatException(
+      'executable path must not contain shell metacharacters',
+    );
+  }
   final lower = trimmed.toLowerCase();
   if (lower.endsWith('.bat') ||
       lower.endsWith('.cmd') ||
@@ -224,6 +229,9 @@ String _sanitizeCommandPath(String raw) {
   }
   return trimmed;
 }
+
+String _shellQuoteExecutable(String exe) =>
+    RegExp(r'[\s()]').hasMatch(exe) ? '"$exe"' : exe;
 
 Map<String, dynamic> _serverBlock({
   required String transport,
@@ -270,6 +278,7 @@ HarnessConnectionGuide renderHarnessConnection(
     );
   }
   final exe = _sanitizeCommandPath(executable);
+  final hookExe = _shellQuoteExecutable(exe);
 
   switch (normalizedTarget) {
     case 'claude':
@@ -298,7 +307,7 @@ HarnessConnectionGuide renderHarnessConnection(
         },
         outcomeHookTitle: 'StopFailure hook (content-free)',
         outcomeHookSnippet:
-            '$exe report-outcome --provider=claude --outcome=rate_limit --harness=claude',
+            '$hookExe report-outcome --provider=claude --outcome=rate_limit --harness=claude_code',
         notes: const <String>[
           'Use "quotabot claude-status" only for opt-in plan-window display; keep prompts out of outcome hooks.',
         ],
@@ -317,7 +326,7 @@ HarnessConnectionGuide renderHarnessConnection(
         configSnippet: toml,
         outcomeHookTitle: 'PostModelRequest hook (content-free)',
         outcomeHookSnippet:
-            '$exe report-outcome --provider=codex --outcome=rate_limit --harness=codex',
+            '$hookExe report-outcome --provider=codex --outcome=rate_limit --harness=codex',
         notes: const <String>[
           'Codex uses TOML config rather than JSON.',
         ],
@@ -348,7 +357,7 @@ HarnessConnectionGuide renderHarnessConnection(
         },
         outcomeHookTitle: 'Server retry hook (content-free)',
         outcomeHookSnippet:
-            '$exe report-outcome --provider=<provider> --outcome=rate_limit --harness=opencode',
+            '$hookExe report-outcome --provider=<provider> --outcome=rate_limit --harness=opencode',
         notes: const <String>[
           'Advisory-only policy keeps reserve/release/renew/report_outcome denied for untrusted prompts.',
         ],
@@ -386,7 +395,7 @@ HarnessConnectionGuide renderHarnessConnection(
         },
         outcomeHookTitle: 'Server retry hook (content-free)',
         outcomeHookSnippet:
-            '$exe report-outcome --provider=<provider> --outcome=rate_limit --harness=opencode',
+            '$hookExe report-outcome --provider=<provider> --outcome=rate_limit --harness=opencode',
         notes: const <String>[
           'Pins legacy protocol and denies mutating MCP tools under OpenCode 2.x permissions.',
         ],
@@ -472,7 +481,7 @@ HarnessConnectionGuide renderHarnessConnection(
         },
         outcomeHookTitle: 'Stop hook (content-free)',
         outcomeHookSnippet:
-            '$exe report-outcome --provider=antigravity --outcome=rate_limit --harness=antigravity',
+            '$hookExe report-outcome --provider=antigravity --outcome=rate_limit --harness=antigravity',
         notes: const <String>[
           'Use "quotabot mcp --http" before starting HTTP transport and store the generated bearer token in QUOTABOT_MCP_TOKEN.',
         ],
@@ -499,6 +508,7 @@ HarnessConnectionGuide renderHarnessConnection(
 /// provider quota or mutating local state.
 Future<McpSelfCheckResult> verifyMcpSelfCheck({
   int Function()? now,
+  Future<void> Function()? beforeListToolsForTesting,
 }) async {
   final watch = Stopwatch()..start();
   final currentNow = now ?? nowEpoch;
@@ -523,6 +533,9 @@ Future<McpSelfCheckResult> verifyMcpSelfCheck({
   try {
     await server.connect(serverTransport);
     await client.connect(clientTransport);
+    if (beforeListToolsForTesting != null) {
+      await beforeListToolsForTesting();
+    }
     final result = await client.listTools().timeout(const Duration(seconds: 5));
     final names = result.tools.map((t) => t.name).toList()..sort();
     watch.stop();
@@ -561,7 +574,7 @@ Future<McpSelfCheckResult> verifyMcpSelfCheck({
       toolCount: 0,
       toolNames: const <String>[],
       elapsedMs: watch.elapsedMilliseconds,
-      error: e.toString(),
+      error: 'MCP self-check failed (${e.runtimeType})',
     );
   } finally {
     await client.close();

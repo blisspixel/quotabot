@@ -437,7 +437,10 @@ function Install-QuotabotPayload {
 
 $repo = if ($env:QUOTABOT_REPO) { $env:QUOTABOT_REPO } else { "blisspixel/quotabot" }
 $version = if ($env:QUOTABOT_VERSION) { $env:QUOTABOT_VERSION } else { 'latest' }
-if ($repo -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') {
+$repoParts = $repo -split '/'
+if ($repo -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' -or
+    $repoParts[0] -in @('.', '..') -or
+    $repoParts[1] -in @('.', '..')) {
     Write-Error "Invalid QUOTABOT_REPO value. Expected owner/repo."
     exit 1
 }
@@ -468,6 +471,7 @@ $downloadUrl = if ($version -eq 'latest') {
 }
 
 try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     New-Item -ItemType Directory -Force -Path $workPath | Out-Null
     Write-Host "Downloading $assetName from $version"
     Invoke-WebRequest -Uri $downloadUrl -OutFile $downloadPath -UseBasicParsing

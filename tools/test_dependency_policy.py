@@ -302,12 +302,12 @@ class DependencyPolicyTest(unittest.TestCase):
         runtime = (ROOT / "integrations" / "litellm" / ".python-version").read_text(
             encoding="utf-8"
         )
-        self.assertRegex(runtime, r"^3\.15\.2\n?$")
+        self.assertRegex(runtime, r"^3\.15\.3\n?$")
 
         ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         jobs = _job_blocks(ci)
-        self.assertIn("python-version: '3.15.2'", jobs["static-quality"])
-        self.assertIn("python-version: '3.15.2'", jobs["test"])
+        self.assertIn("python-version: '3.15.3'", jobs["static-quality"])
+        self.assertIn("python-version: '3.15.3'", jobs["test"])
         self.assertIn("node-version: '26.13.1'", jobs["test"])
         self.assertIn(
             "uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1"
@@ -321,7 +321,7 @@ class DependencyPolicyTest(unittest.TestCase):
         self.assertNotIn("macos", litellm)
         self.assertNotIn("windows", litellm)
         self.assertIn(
-            "python-version: ['3.11', '3.12', '3.13', '3.14', '3.15.2']",
+            "python-version: ['3.11', '3.12', '3.13', '3.14', '3.15.3']",
             litellm,
         )
         self.assertIn(
@@ -335,8 +335,8 @@ class DependencyPolicyTest(unittest.TestCase):
         requirements = (
             ROOT / "integrations" / "litellm" / "requirements.in"
         ).read_text(encoding="utf-8")
-        self.assertIn("Python 3.15.2 is the default", requirements)
-        self.assertIn("Python 3.11 through 3.15.2 are tested", requirements)
+        self.assertIn("Python 3.15.3 is the default", requirements)
+        self.assertIn("Python 3.11 through 3.15.3 are tested", requirements)
         self.assertIn(
             "litellm 1.115.0 declares Requires-Python >=3.10,<3.16",
             requirements,
@@ -551,7 +551,7 @@ class DependencyPolicyTest(unittest.TestCase):
                     encoding="utf-8"
                 )
                 self.assertEqual(count, text.count(setup_python))
-                self.assertEqual(count, text.count("python-version: '3.15.2'"))
+                self.assertEqual(count, text.count("python-version: '3.15.3'"))
                 self.assertNotIn("python-version: '3.13'", text)
                 self.assertNotIn("python-version: '3.14'", text)
                 self.assertNotIn("python-version: '3.15'", text)
@@ -560,7 +560,7 @@ class DependencyPolicyTest(unittest.TestCase):
 
         ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertEqual(3, ci.count(setup_python))
-        self.assertEqual(2, ci.count("python-version: '3.15.2'"))
+        self.assertEqual(2, ci.count("python-version: '3.15.3'"))
         self.assertNotIn("ece7cb06caefa5fff74198d8649806c4678c61a1", ci)
         self.assertNotIn("pip-install:", ci)
         self.assertIn("dart run coverage:format_coverage", ci)

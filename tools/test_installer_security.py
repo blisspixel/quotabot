@@ -340,11 +340,29 @@ foreach ($release in @('0.11.15', '0.11.15-rc.1')) {
     def test_posix_installer_requires_checksum_sidecar(self) -> None:
         script = (ROOT / "install.sh").read_text(encoding="utf-8")
 
-        self.assertIn('curl -fsSL "${URL}.sha256" -o "$checksum_file"', script)
+        self.assertIn(
+            'curl --proto \'=https\' --tlsv1.2 -fsSL "${URL}.sha256" -o "$checksum_file"',
+            script,
+        )
         self.assertNotIn('if curl -fsSL "${URL}.sha256"', script)
+        self.assertNotIn(
+            "if curl --proto '=https' --tlsv1.2 -fsSL \"${URL}.sha256\"", script
+        )
         self.assertNotIn("continuing with HTTPS verification only", script)
         self.assertIn("| QUOTABOT_REPO=owner/quotabot bash", script)
         self.assertNotIn("QUOTABOT_REPO=owner/quotabot curl", script)
+        self.assertIn("desktop_rollback_link=", script)
+        self.assertIn(
+            'activate_install_link "$desktop_rollback_link" "$managed_desktop"',
+            script,
+        )
+        self.assertIn('"$repo_owner" == ".."', script)
+
+    def test_windows_installer_enforces_tls12_and_repo_dot_guards(self) -> None:
+        script = (ROOT / "install.ps1").read_text(encoding="utf-8")
+        self.assertIn("[Net.SecurityProtocolType]::Tls12", script)
+        self.assertIn("$repoParts[0] -in @('.', '..')", script)
+        self.assertIn("$repoParts[1] -in @('.', '..')", script)
 
     def test_posix_installers_use_versioned_atomic_activation(self) -> None:
         release = (ROOT / "install.sh").read_text(encoding="utf-8")

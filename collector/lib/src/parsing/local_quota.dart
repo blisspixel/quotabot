@@ -205,9 +205,15 @@ List<QuotaWindow> windsurfWindows(dynamic usageData, int now) {
         final pct = _boundedPercent(block['percentageUsed']);
         final label =
             (block['displayName'] ?? 'prompts').toString().toLowerCase();
+        final resetsAt = parseReset(block['resetDate']) ??
+            parseReset(block['resetsAt']) ??
+            parseReset(block['resetAt']) ??
+            parseReset(block['periodEnd']);
         final usedP = pct ?? _ratioPercent(used, limit);
         if (usedP != null) {
-          addWindow(QuotaWindow(label: label, usedPercent: usedP));
+          addWindow(
+            QuotaWindow(label: label, usedPercent: usedP, resetsAt: resetsAt),
+          );
         }
       }
     }
@@ -387,21 +393,36 @@ int? _windsurfReset(
   Map<String, dynamic> root,
 ) {
   final cap = _cap(label);
-  for (final source in [data, root]) {
-    for (final key in [
-      'resetsAt',
-      'resetAt',
-      'resetDate',
-      'periodEnd',
-      '${label}ResetAt',
-      '${label}QuotaResetAt',
-      'next${cap}ResetAt',
-      '${label}_reset_at',
-      '${label}_quota_reset_at',
-    ]) {
-      final reset = parseReset(source[key]);
+  final poolKeys = [
+    '${label}ResetAt',
+    '${label}QuotaResetAt',
+    'next${cap}ResetAt',
+    '${label}_reset_at',
+    '${label}_quota_reset_at',
+  ];
+  const genericKeys = [
+    'resetsAt',
+    'resetAt',
+    'resetDate',
+    'periodEnd',
+  ];
+  for (final key in poolKeys) {
+    final reset = parseReset(data[key]);
+    if (reset != null) return reset;
+  }
+  if (!identical(data, root)) {
+    for (final key in genericKeys) {
+      final reset = parseReset(data[key]);
       if (reset != null) return reset;
     }
+    for (final key in poolKeys) {
+      final reset = parseReset(root[key]);
+      if (reset != null) return reset;
+    }
+  }
+  for (final key in genericKeys) {
+    final reset = parseReset(root[key]);
+    if (reset != null) return reset;
   }
   return null;
 }

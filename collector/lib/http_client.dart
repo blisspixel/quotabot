@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 
 /// Cancels one metadata request, including its response body, at its deadline.
 ///
@@ -86,6 +88,7 @@ Future<http.Response> sendMetadataRequest(
 /// one-shot entrypoints close it after their final read so keep-alive sockets do
 /// not delay process exit. Adapters still accept an injected client for tests.
 http.Client? _sharedHttpClient;
+http.Client? _sharedLoopbackHttpClient;
 bool _sharedHttpClientRetired = false;
 
 http.Client get sharedHttpClient {
@@ -93,6 +96,29 @@ http.Client get sharedHttpClient {
     throw StateError('shared HTTP client has been retired');
   }
   return _sharedHttpClient ??= http.Client();
+}
+
+/// Process-wide HTTP client for loopback local-runtime probes only.
+///
+/// Forces direct connections so `HTTP_PROXY` / `HTTPS_PROXY` and OS proxy
+/// settings cannot hijack loopback Ollama, LM Studio, Lemonade, or llama.cpp
+/// metadata reads.
+http.Client get sharedLoopbackHttpClient {
+  if (_sharedHttpClientRetired) {
+    throw StateError('shared HTTP client has been retired');
+  }
+  if (!identical(Zone.current, Zone.root)) {
+    final zoned = http.Client();
+    if (zoned is! IOClient) {
+      // Preserve `http.runWithClient` test overrides (for example MockClient)
+      // without caching zone-scoped clients across separate test zones.
+      return zoned;
+    }
+    zoned.close();
+  }
+  return _sharedLoopbackHttpClient ??= IOClient(
+    HttpClient()..findProxy = (_) => 'DIRECT',
+  );
 }
 
 /// Whether [retireSharedHttpClient] has closed the pool for this isolate.
@@ -108,7 +134,10 @@ bool get isSharedHttpClientRetired => _sharedHttpClientRetired;
 void closeSharedHttpClient() {
   final client = _sharedHttpClient;
   _sharedHttpClient = null;
+  final loopback = _sharedLoopbackHttpClient;
+  _sharedLoopbackHttpClient = null;
   client?.close();
+  loopback?.close();
 }
 
 /// Closes the pooled client and refuses recreation in this isolate.

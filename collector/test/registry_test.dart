@@ -401,6 +401,7 @@ void main() {
     final key = quotaIdentityKey(antigravityProviderId, 'a');
     expect(gates.availableQuotaKeys, contains(key));
     expect(gates.headroomByQuotaKey[key], 100);
+    expect(gates.headroomResetByQuotaKey[key], _now + 6 * 86400);
   });
 
   test('Antigravity capability route uses conservative eligible headroom', () {

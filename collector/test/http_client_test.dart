@@ -282,4 +282,55 @@ void main() {
       }
     });
   }
+
+  test('sharedLoopbackHttpClient shares lifecycle and connects directly',
+      () async {
+    addTearDown(resetSharedHttpClientForTesting);
+    resetSharedHttpClientForTesting();
+
+    final first = sharedLoopbackHttpClient;
+    expect(first, same(sharedLoopbackHttpClient));
+    expect(first, isNot(same(sharedHttpClient)));
+
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final sub = server.listen((req) async {
+      req.response.write('ok');
+      await req.response.close();
+    });
+    try {
+      final resp = await sendMetadataRequest(
+        first,
+        Uri.parse('http://127.0.0.1:${server.port}/health'),
+        timeout: const Duration(seconds: 2),
+      );
+      expect(resp.body, 'ok');
+    } finally {
+      await server.close(force: true);
+      await sub.cancel();
+    }
+
+    closeSharedHttpClient();
+    final second = sharedLoopbackHttpClient;
+    expect(second, isNot(same(first)));
+
+    retireSharedHttpClient();
+    expect(isSharedHttpClientRetired, isTrue);
+    expect(() => sharedLoopbackHttpClient, throwsStateError);
+  });
+
+  test('sharedLoopbackHttpClient honors http.runWithClient zone overrides',
+      () async {
+    addTearDown(resetSharedHttpClientForTesting);
+    resetSharedHttpClientForTesting();
+
+    await http.runWithClient(() async {
+      final resp = await sendMetadataRequest(
+        sharedLoopbackHttpClient,
+        Uri.parse('http://127.0.0.1:11434/api/tags'),
+        timeout: const Duration(seconds: 2),
+      );
+      expect(resp.statusCode, 200);
+      expect(resp.body, '{"zoned":true}');
+    }, () => MockClient((_) async => http.Response('{"zoned":true}', 200)));
+  });
 }

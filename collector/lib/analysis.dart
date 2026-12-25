@@ -462,7 +462,7 @@ ProviderQuota? providerWithMostHeadroom(List<ProviderQuota> quotas, int now) {
   double bestHeadroom = -1;
   for (final q in quotas) {
     if (q.isLocal) continue;
-    final availability = providerAvailability(q, now);
+    final availability = providerCheckAvailability(q, now);
     if (!availability.available) continue;
     final h = availability.headroom;
     if (h != null && h > kSpentHeadroomFloor && h > bestHeadroom) {
@@ -494,6 +494,51 @@ ProviderQuota? providerWithMostHeadroom(List<ProviderQuota> quotas, int now) {
   );
 }
 
+/// Pool-aware availability for check, headroom, report, and MCP inspection.
+///
+/// Preserves [providerAvailability] for strict account-card semantics while
+/// recognizing when an authoritative multi-pool provider (such as Antigravity)
+/// has a spent binding window alongside an open named pool.
+({bool available, double? headroom, int? resetsAt, bool partialPool})
+    providerCheckAvailability(
+  ProviderQuota q,
+  int now,
+) {
+  final base = providerAvailability(q, now);
+  if (base.available ||
+      q.requestAdmission.blocksRequests ||
+      !isTrustedQuotaEvidenceAt(q, now)) {
+    return (
+      available: base.available,
+      headroom: base.headroom,
+      resetsAt: base.resetsAt,
+      partialPool: false,
+    );
+  }
+  final openPool = openDisagreementPoolHeadroom(q, now);
+  if (openPool == null) {
+    return (
+      available: false,
+      headroom: base.headroom,
+      resetsAt: base.resetsAt,
+      partialPool: false,
+    );
+  }
+  final openResets = <int>{};
+  for (final row in disagreementModelQuotas(q, now)) {
+    final remaining = row.remainingPercent;
+    if (remaining == null || (remaining - openPool).abs() > 0.5) continue;
+    final reset = row.resetsAt;
+    if (reset != null) openResets.add(reset);
+  }
+  return (
+    available: true,
+    headroom: openPool,
+    resetsAt: openResets.length == 1 ? openResets.single : null,
+    partialPool: true,
+  );
+}
+
 /// Selects one account for a provider-name availability check. An exact
 /// [account] keeps the caller's existing account-specific behavior. Without an
 /// account, current usable evidence wins, then current but unavailable evidence,
@@ -516,13 +561,16 @@ ProviderQuota? bestProviderAccountForCheck(
 
   bool available(ProviderQuota quota) => quota.isLocal
       ? isLocalRuntimeAvailableAt(quota, now)
-      : providerAvailability(quota, now).available;
+      : providerCheckAvailability(quota, now).available;
   bool current(ProviderQuota quota) => quota.isLocal
       ? isLocalRuntimeReachableAt(quota, now)
       : isTrustedQuotaEvidenceAt(quota, now);
   double headroom(ProviderQuota quota) => quota.isLocal && available(quota)
       ? 100
-      : providerHeadroom(quota, now) ?? -1;
+      : (quota.isLocal
+              ? null
+              : providerCheckAvailability(quota, now).headroom) ??
+          -1;
 
   candidates.sort((a, b) {
     final aAvailable = available(a);
@@ -570,7 +618,7 @@ bool anyProviderUsable(List<ProviderQuota> quotas, int now) {
   for (final q in quotas) {
     if (q.isLocal) {
       if (isLocalRuntimeAvailableAt(q, now)) return true;
-    } else if (providerAvailability(q, now).available) {
+    } else if (providerCheckAvailability(q, now).available) {
       return true;
     }
   }
@@ -1899,6 +1947,7 @@ RouteSuggestion suggestRoute(
   Set<String>? capabilityAvailableQuotaKeys,
   Map<String, int> capabilityBudgetResetByQuotaKey = const {},
   Map<String, double> capabilityHeadroomByQuotaKey = const {},
+  Map<String, int> capabilityHeadroomResetByQuotaKey = const {},
   Map<String, RequestAdmission> capabilityRequestAdmissionByQuotaKey = const {},
   bool gateLocalCapabilities = false,
   Map<String, String> capabilityLocalReadinessByQuotaKey = const {},
@@ -1970,9 +2019,11 @@ RouteSuggestion suggestRoute(
         ? a.available
         : capabilityHeadroom > kSpentHeadroomFloor;
     // The synthetic provider reset can belong to the unrelated tightest model.
-    // Until capability gates carry the selected pool's reset, omit it instead of
-    // attaching false precision to the overridden model-budget headroom.
-    final candidateResetsAt = capabilityHeadroom == null ? cap.resetsAt : null;
+    // Keep a reset only when capability gates proved a single unambiguous one
+    // for the overridden model-budget headroom.
+    final candidateResetsAt = capabilityHeadroom == null
+        ? cap.resetsAt
+        : capabilityHeadroomResetByQuotaKey[quotaKey];
     final accountStat = q.isLocal ? null : burnStatsByProvider[quotaKey];
     final providerStat = q.isLocal ? null : burnStatsByProvider[q.provider];
     final stat = q.isLocal ? null : (accountStat ?? providerStat);

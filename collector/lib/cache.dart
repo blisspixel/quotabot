@@ -1380,16 +1380,17 @@ List<ProviderQuota> loadAccountSnapshots(String provider) {
   if (!dir.existsSync()) return const [];
   final stem = _safeProviderStem(provider);
   try {
-    for (final entity in dir.listSync()) {
+    for (final entity in dir.listSync(followLinks: false)) {
       if (entity is! File || !entity.path.endsWith('.json')) continue;
       // Per-account files start with the provider stem. This prefix excludes
       // the history_/buckets_ siblings, and the parsed provider is checked
       // below before either opaque or legacy names are accepted.
       if (!entity.uri.pathSegments.last.startsWith('${stem}_')) continue;
       try {
-        if (entity.lengthSync() > _maxJsonBytes) continue;
+        final raw = readBoundedLocalFile(entity, maxBytes: _maxJsonBytes);
+        if (raw == null) continue;
         final q = _persistedQuotaFromJson(
-          jsonDecode(entity.readAsStringSync()) as Map<String, dynamic>,
+          jsonDecode(raw) as Map<String, dynamic>,
         );
         if (q.provider == provider &&
             !providerIdMigrationTierQuarantined(
@@ -1447,7 +1448,7 @@ List<ProviderQuota> loadCachedSnapshots({
   final detectedAt = now ?? nowEpoch();
   final newestAllowedAsOf = detectedAt + kQuotaEvidenceClockSkewSeconds;
   try {
-    for (final entity in dir.listSync()) {
+    for (final entity in dir.listSync(followLinks: false)) {
       if (entity is! File) continue;
       try {
         final name = entity.uri.pathSegments.last;
@@ -1460,11 +1461,14 @@ List<ProviderQuota> loadCachedSnapshots({
             name.startsWith('legacy_bucket_owner_')) {
           continue;
         }
-        final bytes =
-            measureFileBytesForTesting?.call(entity) ?? entity.lengthSync();
-        if (bytes > _maxJsonBytes) continue;
+        if (measureFileBytesForTesting != null) {
+          final bytes = measureFileBytesForTesting(entity);
+          if (bytes > _maxJsonBytes) continue;
+        }
+        final raw = readBoundedLocalFile(entity, maxBytes: _maxJsonBytes);
+        if (raw == null) continue;
         final q = _persistedQuotaFromJson(
-          jsonDecode(entity.readAsStringSync()) as Map<String, dynamic>,
+          jsonDecode(raw) as Map<String, dynamic>,
         );
         if (!_isRegisteredCacheEvidence(q)) continue;
         if (providerIdMigrationTierQuarantined(
@@ -4442,13 +4446,16 @@ T? _tryWithAnalyticsDigestLock<T>(
   try {
     final lockFile = _analyticsDigestLockFile(provider, accountDigest);
     if (_analyticsDigestLockPathIsUnsafe(lockFile)) return null;
-    restrictOwnerOnlyDirectory(lockFile.parent);
-    if (!lockFile.existsSync()) lockFile.createSync(recursive: true);
-    restrictOwnerOnlyFile(lockFile);
+    enforceOwnerOnlyDirectory(lockFile.parent);
+    if (FileSystemEntity.typeSync(lockFile.path, followLinks: false) ==
+        FileSystemEntityType.notFound) {
+      lockFile.createSync(exclusive: true);
+    }
+    enforceOwnerOnlyFile(lockFile);
     if (_analyticsDigestLockPathIsUnsafe(lockFile)) return null;
     guard = acquireInterprocessFileGuardSync(
       lockFile,
-      hardenClaim: restrictOwnerOnlyFile,
+      hardenClaim: enforceOwnerOnlyFile,
       acquisitionTimeout: const Duration(milliseconds: 500),
       reclaimSameProcessClaims: false,
     );

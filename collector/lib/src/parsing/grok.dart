@@ -149,6 +149,8 @@ List<String> grokCategoryDetails(List<int> message) {
   double? used;
   int? windowEnd;
   var invalidPoolPercent = false;
+  var invalidBreakdown = false;
+  var hasNonZeroBreakdown = false;
   final ok = _forEachProtoField(body, (field, wireType, varint, bytes) {
     if (field == 1 && wireType == 5) {
       final f = _float32(bytes);
@@ -169,11 +171,41 @@ List<String> grokCategoryDetails(List<int> message) {
           windowEnd ??= subVarint;
         }
       });
+    } else if (field == 7 && wireType == 2) {
+      final breakdownOk = _forEachProtoField(
+        bytes,
+        (subField, subWire, subVarint, subBytes) {
+          if (subField == 2 && subWire == 5) {
+            final f = _float32(subBytes);
+            if (!f.isFinite || f < 0 || f > 100) {
+              invalidBreakdown = true;
+            } else if (f > 0) {
+              hasNonZeroBreakdown = true;
+            }
+          }
+        },
+      );
+      if (!breakdownOk) invalidBreakdown = true;
     }
   });
   if (invalidPoolPercent) return (recognized: true, window: null);
   if (!ok) return (recognized: false, window: null);
-  if (used == null) return (recognized: false, window: null);
+  if (used == null) {
+    if (invalidBreakdown) return (recognized: true, window: null);
+    if (windowEnd != null) {
+      if (hasNonZeroBreakdown) return (recognized: true, window: null);
+      return (
+        recognized: true,
+        window: QuotaWindow(
+          label: 'weekly',
+          usedPercent: 0.0,
+          resetsAt: windowEnd,
+        ),
+      );
+    }
+    if (hasNonZeroBreakdown) return (recognized: true, window: null);
+    return (recognized: false, window: null);
+  }
   return (
     recognized: true,
     window: QuotaWindow(

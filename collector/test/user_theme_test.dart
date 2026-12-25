@@ -284,6 +284,58 @@ void main() {
       expect(outside.readAsStringSync(), validSource);
     },
   );
+
+  test(
+      'rejects terminal control sequences and bounds metadata in themes and refusals',
+      () async {
+    final oscPayload = 'Bad\x1b]52;c;c2VjcmV0\x07Name';
+    final parsedControlName = parseUserTheme(_theme(name: oscPayload));
+    expect(parsedControlName.ok, isFalse);
+    expect(parsedControlName.refusal, isNot(contains('\x1b')));
+    expect(parsedControlName.refusal, isNot(contains('\x07')));
+
+    final parsedC1Slug = parseUserTheme(
+      _theme(extraTop: 'author = "A"'),
+      fallbackSlug: 'bad\x9bslug',
+    );
+    expect(parsedC1Slug.ok, isTrue);
+
+    final longName = 'N' * 150;
+    final longAuthor = 'A' * 200;
+    final bounded = parseUserTheme(
+      _theme(name: longName, extraTop: 'author = "$longAuthor"'),
+    );
+    expect(bounded.ok, isTrue);
+    expect(bounded.theme!.name.length, maxThemeNameLength);
+    expect(bounded.theme!.author.length, maxThemeMetaLength);
+
+    final ignoredEsc = parseUserTheme(
+      _theme(extraTop: 'custom\x1b[31m = "value"'),
+    );
+    expect(ignoredEsc.report, isNot(contains('\x1b')));
+
+    final root = await Directory.systemTemp.createTemp('quotabot-theme-ctrl-');
+    addTearDown(() async {
+      if (root.existsSync()) root.deleteSync(recursive: true);
+    });
+    final store = UserThemeStore(root);
+    final symlinked = Link('${root.path}/linked-parent');
+    var createdLink = false;
+    try {
+      final realDir = Directory('${root.path}/real')..createSync();
+      symlinked.createSync(realDir.path);
+      createdLink = true;
+    } catch (_) {}
+    if (createdLink) {
+      final blocked = await UserThemeStore(Directory(symlinked.path))
+          .installFromGit('https://example.com/quotabot-x-theme.git');
+      expect(blocked.ok, isFalse);
+      expect(blocked.message, contains('symlink'));
+      expect(store.readAll().single.result.refusal, contains('symlink'));
+    } else {
+      expect(store.readAll(), isEmpty);
+    }
+  });
 }
 
 void _expectBody(ThemeRgb color, UserTheme theme, String role) {

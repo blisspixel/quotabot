@@ -500,9 +500,13 @@ State lives in the Antigravity globalStorage SQLite database at
   the Cloud Code summary omits active resets (for example untouched 100%
   buckets) or a pure `agy` CLI host lacks a direct Cloud Code load response,
   the adapter may consult the first-party `agy usage --json` subcommand (with a
-  strict zero-turn and zero-token check: `num_turns == 0` and
-  `usage.total_tokens == 0`, bounded timeout and byte cap) or fall back to
-  `:fetchAvailableModels`. When
+  zero-token and zero-turn check: `num_turns == 0` and
+  `usage.total_tokens == 0`, bounded timeout and byte cap), normalizing minor
+  refill fractions above `1.0` (up to `1.05`) to `100%` remaining and
+  preserving untouched-only named pools, or fall back to `:fetchAvailableModels`.
+  When a live Antigravity snapshot retains at least one open named pool,
+  `check`, MCP availability/headroom tools, `report`, `verify`, and `alerts`
+  treat that open pool as partial availability rather than full exhaustion. When
   `window` is absent, a bucket id or display name identifies the five-hour
   bar only by a bounded `5h` token, such as `gemini-5h` or "five hour". A
   model id such as `gemini-2.5h`, or an allowance id such as `15h`, is not
@@ -853,10 +857,11 @@ format overhead can differ from the estimate.
   `status.value` (`loaded` / `unloaded`) accurately, and leaves omitted
   residency unknown rather than inventing loaded state.
 - Optional `fitr` benchmark evidence: reads existing
-  `~/.fitr/results/*.quotabot.json` (`fitr.quotabot.evidence.v1`) read-only,
-  refuses symlinks, caps file size at 64 KiB and scan count at 64 files, and
-  fails closed on stale, future, or runtime/digest/device/task mismatches
-  without invoking `fitr` or mutating `~/.fitr`.
+  `~/.fitr/results/*.quotabot.json` (`fitr.quotabot.evidence.v1`) read-only on
+  live CLI, MCP, HTTP, and desktop local-model surfaces (skipping demo and
+  simulation modes), refuses symlinks, caps file size at 64 KiB and scan count
+  at 64 files, and fails closed on stale, future, or runtime/digest/device/task
+  mismatches without invoking `fitr` or mutating `~/.fitr`.
 
 All four runtime adapters disable redirects and cap each metadata response at
 4 MiB during streaming. The shared HTTP client aborts headers and response-body

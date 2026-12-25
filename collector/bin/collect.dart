@@ -46,7 +46,7 @@ import 'package:quotabot_collector/webhook.dart';
 /// Live reads may contact provider metadata endpoints and refresh bounded local
 /// state.
 
-const _version = '0.13.0';
+const _version = '0.14.0';
 
 /// Documented, stable CLI exit codes a shell or agent can branch on:
 /// 0 success; 64 usage error (bad arguments or an unknown provider); 65 a
@@ -735,6 +735,7 @@ Future<void> _runMain(List<String> rawArgs) async {
                   burnStatsByProvider: burnStats,
                 )
               : const <String, ExpiringQuotaSignal>{},
+          fitrEvidence: _fitrEvidenceFor(now),
         );
         wantsJson
             ? print(_jsonPretty(s.toJson(now)))
@@ -879,11 +880,15 @@ Future<void> _runMain(List<String> rawArgs) async {
       final now = nowEpoch();
       if (wantsJson) {
         print(_jsonPretty(modelRegistryJson(results, now,
-            catalog: kModelCatalog, requirements: reqs.requirements)));
+            catalog: kModelCatalog,
+            requirements: reqs.requirements,
+            fitrEvidence: _fitrEvidenceFor(now))));
       } else {
         printModelRegistry(
           buildModelRegistry(results, now,
-              catalog: kModelCatalog, requirements: reqs.requirements),
+              catalog: kModelCatalog,
+              requirements: reqs.requirements,
+              fitrEvidence: _fitrEvidenceFor(now)),
           now,
           filtersActive: !reqs.requirements.isEmpty,
         );
@@ -1346,6 +1351,7 @@ RouteSuggestion _suggestFor(
           catalog: kModelCatalog,
           routeRequirements: routeRequirements,
           preferenceOrder: preferenceOrder,
+          fitrEvidence: _fitrEvidenceFor(now),
           snapshotSource: _simulatedSnapshot == null ? 'live' : 'simulation',
           snapshotAsOf: now,
         ),
@@ -1402,6 +1408,13 @@ Map<String, double> _pipePenaltyFor(List<ProviderQuota> results, int now) {
     return const <String, double>{};
   }
   return loadRoutedRequestSummary().pipePenaltyByProvider(now: now);
+}
+
+Map<String, FitrModelEvidence> _fitrEvidenceFor(int now) {
+  if (Platform.environment['QUOTABOT_DEMO'] == '1' || _usingSimulation) {
+    return const <String, FitrModelEvidence>{};
+  }
+  return loadFitrEvidenceMap(now: now);
 }
 
 List<HeadroomBucket> _historyBuckets(
@@ -2995,35 +3008,41 @@ Future<void> _runTheme(List<String> args) async {
       for (final load in loads) {
         final theme = load.result.theme;
         if (theme != null) {
-          final note =
-              load.result.report.isEmpty ? '' : '  ${load.result.report}';
-          stdout.writeln('${theme.slug}  ${theme.name}$note');
+          final report = stripTerminalControl(load.result.report);
+          final note = report.isEmpty ? '' : '  $report';
+          stdout.writeln(
+            '${stripTerminalControl(theme.slug)}  ${stripTerminalControl(theme.name)}$note',
+          );
         } else if (load.result.refusal != null) {
-          stdout.writeln(load.result.refusal);
+          stdout.writeln(stripTerminalControl(load.result.refusal!));
         } else if (load.result.report.isNotEmpty) {
-          stdout.writeln(load.result.report);
+          stdout.writeln(stripTerminalControl(load.result.report));
         }
       }
     case 'install':
     case 'update':
       final result = await store.installFromGit(args[1]);
       if (!result.ok) {
-        stderr.writeln(result.message);
+        stderr.writeln(stripTerminalControl(result.message));
         exitCode = 1;
         return;
       }
       final verb = action == 'update' ? 'Updated' : 'Installed';
-      final message = result.message.replaceFirst('Installed', verb);
+      final message = stripTerminalControl(
+        result.message.replaceFirst('Installed', verb),
+      );
       stdout.writeln(message);
-      if (result.report.isNotEmpty) stdout.writeln(result.report);
+      if (result.report.isNotEmpty) {
+        stdout.writeln(stripTerminalControl(result.report));
+      }
     case 'remove':
       final result = store.remove(args[1]);
       if (!result.ok) {
-        stderr.writeln(result.message);
+        stderr.writeln(stripTerminalControl(result.message));
         exitCode = result.message.contains('slug is invalid') ? _exitUsage : 1;
         return;
       }
-      stdout.writeln(result.message);
+      stdout.writeln(stripTerminalControl(result.message));
   }
 }
 
@@ -4515,11 +4534,11 @@ Future<void> _check(
     exitCode = unavailableKnownProvider ? _exitUnavailable : _exitUsage;
     return;
   }
-  final head = providerHeadroom(q, now);
-  final binding = bindingWindow(q, now);
-  final availability = providerAvailability(q, now);
+  final check = q.isLocal ? null : providerCheckAvailability(q, now);
+  final head = q.isLocal ? null : check!.headroom;
   final available =
-      q.isLocal ? isLocalRuntimeAvailableAt(q, now) : availability.available;
+      q.isLocal ? isLocalRuntimeAvailableAt(q, now) : check!.available;
+  final partialPool = !q.isLocal && check!.partialPool;
   final trusted = !q.isLocal && isTrustedQuotaEvidenceAt(q, now);
   final matchedAccountCount =
       matches.map((match) => match.account).toSet().length;
@@ -4541,7 +4560,7 @@ Future<void> _check(
   ).providers.single;
   // Stable exit code so a script can branch on usability without parsing output.
   exitCode = available ? 0 : _exitUnavailable;
-  final reset = binding?.resetsAt;
+  final reset = q.isLocal ? null : check!.resetsAt;
   if (wantsJson) {
     print(_jsonPretty({
       'schema': quotabotCheckV1SchemaId,
@@ -4557,6 +4576,7 @@ Future<void> _check(
       'ok': q.ok,
       'live_read_succeeded': verification.liveReadSucceeded,
       'available': available,
+      if (partialPool) 'partial_pool': true,
       if (q.requestAdmission != RequestAdmission.notReported)
         'request_admission': q.requestAdmission.wireName,
       'headroom_percent': head,
@@ -4574,7 +4594,11 @@ Future<void> _check(
     }));
     return;
   }
-  final label = available ? style.green('available') : style.red('unavailable');
+  final label = partialPool
+      ? style.yellow('partial')
+      : available
+          ? style.green('available')
+          : style.red('unavailable');
   final pct = head == null
       ? ''
       : q.driftReason != null
@@ -4583,7 +4607,9 @@ Future<void> _check(
               ? '  ${style.dim(remainingHeadroomPhrase(head, 'last known'))}'
               : !trusted
                   ? '  ${style.dim(remainingHeadroomPhrase(head, 'unverified'))}'
-                  : '  ${style.health(head, remainingHeadroomPhrase(head))}';
+                  : partialPool
+                      ? '  ${style.health(head, '${head.round()}% open pool')}'
+                      : '  ${style.health(head, remainingHeadroomPhrase(head))}';
   final rs = reset == null
       ? ''
       : !trusted && reset <= now

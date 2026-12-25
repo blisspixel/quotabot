@@ -8,6 +8,7 @@ library;
 
 import 'analysis.dart';
 import 'decision.dart';
+import 'fitr_evidence.dart';
 import 'leases.dart';
 import 'model_catalog.dart';
 import 'models.dart';
@@ -34,6 +35,7 @@ DecisionContext providerRouteDecisionContext(
   Map<String, List<ModelInfo>> catalog = kModelCatalog,
   ModelRequirements? routeRequirements,
   List<String> preferenceOrder = const [],
+  Map<String, FitrModelEvidence> fitrEvidence = const {},
   String snapshotSource = 'live',
   int? snapshotAsOf,
   bool? snapshotStale,
@@ -50,6 +52,7 @@ DecisionContext providerRouteDecisionContext(
       providers,
       now,
       requirements: routeRequirements,
+      fitrEvidence: fitrEvidence,
     ),
     comfortThreshold: comfortThreshold,
     quotaStretchThreshold: quotaStretchThreshold,
@@ -71,6 +74,7 @@ DecisionContext providerRouteDecisionContext(
     capabilityAvailableQuotaKeys: gates.availableQuotaKeys,
     capabilityBudgetResetByQuotaKey: gates.budgetResetByQuotaKey,
     capabilityHeadroomByQuotaKey: gates.headroomByQuotaKey,
+    capabilityHeadroomResetByQuotaKey: gates.headroomResetByQuotaKey,
     capabilityRequestAdmissionByQuotaKey: gates.requestAdmissionByQuotaKey,
     gateLocalCapabilities: routeRequirements != null,
     capabilityLocalReadinessByQuotaKey: gates.localReadinessByQuotaKey,

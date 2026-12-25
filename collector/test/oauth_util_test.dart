@@ -342,4 +342,46 @@ void main() {
       }
     });
   });
+
+  group('startLoopbackCodeCapture HTTP guardrails', () {
+    test('rejects non-GET requests and non-loopback Host headers', () async {
+      final capture = await startLoopbackCodeCapture(
+        path: '/cb',
+        expectedState: 'secret-state',
+      );
+      try {
+        final client = HttpClient();
+        try {
+          final postReq = await client.post('127.0.0.1', capture.port, '/cb');
+          final postResp = await postReq.close();
+          await postResp.drain<void>();
+          expect(postResp.statusCode, HttpStatus.methodNotAllowed);
+          expect(postResp.headers.value(HttpHeaders.allowHeader), 'GET');
+
+          final badHostReq = await client.get(
+              '127.0.0.1', capture.port, '/cb?code=a&state=secret-state');
+          badHostReq.headers.set(HttpHeaders.hostHeader, 'evil.example:80');
+          final badHostResp = await badHostReq.close();
+          await badHostResp.drain<void>();
+          expect(badHostResp.statusCode, HttpStatus.badRequest);
+
+          final ipv6HostReq = await client.get(
+            '127.0.0.1',
+            capture.port,
+            '/cb?code=good-code&state=secret-state',
+          );
+          ipv6HostReq.headers
+              .set(HttpHeaders.hostHeader, '[::1]:${capture.port}');
+          final ipv6HostResp = await ipv6HostReq.close();
+          await ipv6HostResp.drain<void>();
+          expect(ipv6HostResp.statusCode, HttpStatus.ok);
+          expect(await capture.code, 'good-code');
+        } finally {
+          client.close(force: true);
+        }
+      } finally {
+        await capture.close();
+      }
+    });
+  });
 }

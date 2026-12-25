@@ -225,6 +225,11 @@ install_portable_desktop() {
   if [[ ! "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
     return 1
   fi
+  local repo_owner="${repo%%/*}" repo_name="${repo#*/}"
+  if [[ "$repo_owner" == "." || "$repo_owner" == ".." ||
+        "$repo_name" == "." || "$repo_name" == ".." ]]; then
+    return 1
+  fi
   if [[ "$version" != "latest" && ! "$version" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
     return 1
   fi
@@ -238,7 +243,7 @@ install_portable_desktop() {
   sum="$work/$asset.sha256"
   expanded="$work/expanded"
   step 'Installing the portable desktop app'
-  http_code="$(curl -sSL -o "$archive" -w '%{http_code}' "$url")" || http_code=000
+  http_code="$(curl --proto '=https' --tlsv1.2 -sSL -o "$archive" -w '%{http_code}' "$url")" || http_code=000
   if [ "$http_code" != 200 ]; then
     rm -rf "$work"
     if [ "$http_code" = 404 ]; then
@@ -249,7 +254,7 @@ install_portable_desktop() {
     fi
     return 1
   fi
-  if ! curl -fsSL "${url}.sha256" -o "$sum"; then
+  if ! curl --proto '=https' --tlsv1.2 -fsSL "${url}.sha256" -o "$sum"; then
     rm -rf "$work"
     warn "Portable desktop install skipped: the checksum sidecar download failed." >&2
     return 1

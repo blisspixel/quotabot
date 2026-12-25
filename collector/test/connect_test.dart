@@ -96,9 +96,49 @@ void main() {
         ),
         throwsFormatException,
       );
+      for (final bad in [
+        'quotabot;rm -rf /',
+        'quotabot|cat',
+        'quotabot&calc',
+        'quotabot`id`',
+        r'quotabot$HOME',
+        'quotabot<in',
+        'quotabot>out',
+        "quotabot'x",
+        'quotabot"x',
+        'quotabot\nid',
+        'quotabot\rid',
+      ]) {
+        expect(
+          () => renderHarnessConnection('claude', executable: bad),
+          throwsFormatException,
+        );
+      }
+      final claudeGuide = renderHarnessConnection('claude');
+      expect(claudeGuide.outcomeHookSnippet, contains('--harness=claude_code'));
+      final spacedGuide = renderHarnessConnection(
+        'claude',
+        executable: r'C:\Program Files (x86)\quotabot\quotabot.exe',
+      );
+      expect(
+        spacedGuide.outcomeHookSnippet,
+        startsWith('"C:\\Program Files (x86)\\quotabot\\quotabot.exe" '),
+      );
       expect(normalizeConnectTarget('claude-code'), 'claude');
       expect(normalizeConnectTarget('agy'), 'antigravity');
       expect(normalizeConnectTarget('unknown'), isNull);
+    });
+
+    test('verifyMcpSelfCheck returns categorical error without raw message',
+        () async {
+      final result = await verifyMcpSelfCheck(
+        now: () => 1765000000,
+        beforeListToolsForTesting: () async {
+          throw StateError('secret-token \x1b[31mleaked');
+        },
+      );
+      expect(result.ok, isFalse);
+      expect(result.error, 'MCP self-check failed (StateError)');
     });
 
     test('verifyMcpSelfCheck completes in-process without live collection',

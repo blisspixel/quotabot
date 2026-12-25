@@ -109,12 +109,13 @@ String? plainFailureCause(
             'quotabot verify to inspect or clear drift.'
         : 'Provider evidence failed integrity checks and was quarantined; '
             'quotabot refused to assume free headroom. Run quotabot verify.',
-    FailureCategory.authRequired => quota.provider == 'grok' ||
-            quota.provider == 'claude' ||
-            quota.provider == 'codex' ||
-            quota.provider == 'antigravity'
-        ? 'Provider sign-in needs attention; run quotabot login ${quota.provider}.'
-        : 'Provider credentials need attention before quota can be read.',
+    FailureCategory.authRequired => quota.provider == 'claude'
+        ? 'Claude Code sign-in needs attention; re-run claude to refresh.'
+        : quota.provider == 'grok' ||
+                quota.provider == 'codex' ||
+                quota.provider == 'antigravity'
+            ? 'Provider sign-in needs attention; run quotabot login ${quota.provider}.'
+            : 'Provider credentials need attention before quota can be read.',
     FailureCategory.rateLimited =>
       'Quota checks or harness requests hit provider throttling; routing '
           'headroom is reduced until backoff clears.',

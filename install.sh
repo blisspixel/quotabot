@@ -19,6 +19,13 @@ if [[ ! "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
   echo "Invalid QUOTABOT_REPO value. Expected owner/repo." >&2
   exit 1
 fi
+repo_owner="${REPO%%/*}"
+repo_name="${REPO#*/}"
+if [[ "$repo_owner" == "." || "$repo_owner" == ".." ||
+      "$repo_name" == "." || "$repo_name" == ".." ]]; then
+  echo "Invalid QUOTABOT_REPO value. Expected owner/repo." >&2
+  exit 1
+fi
 if [[ "$VERSION" != "latest" && ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
   echo "Invalid QUOTABOT_VERSION value. Expected vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rc.N." >&2
   exit 1
@@ -395,8 +402,8 @@ install_versioned_tree() {
   reset_transaction_state
 }
 
-curl -fsSL "$URL" -o "$tmpfile"
-curl -fsSL "${URL}.sha256" -o "$checksum_file"
+curl --proto '=https' --tlsv1.2 -fsSL "$URL" -o "$tmpfile"
+curl --proto '=https' --tlsv1.2 -fsSL "${URL}.sha256" -o "$checksum_file"
 expected=$(awk 'NR==1 {print tolower($1)}' "$checksum_file")
 if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
   echo "Invalid checksum file for ${ASSET}" >&2
@@ -520,8 +527,8 @@ download_verified_release_asset() {
   local asset_url expected actual
   asset_url="https://github.com/${REPO}/releases/download/${release_tag}/${asset}"
   mkdir -p "$destination_dir"
-  curl -fsSL "$asset_url" -o "$destination_dir/$asset"
-  curl -fsSL "${asset_url}.sha256" -o "$destination_dir/$asset.sha256"
+  curl --proto '=https' --tlsv1.2 -fsSL "$asset_url" -o "$destination_dir/$asset"
+  curl --proto '=https' --tlsv1.2 -fsSL "${asset_url}.sha256" -o "$destination_dir/$asset.sha256"
   expected=$(awk 'NR==1 {print tolower($1)}' "$destination_dir/$asset.sha256")
   if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
     echo "Invalid checksum file for ${asset}" >&2
@@ -605,6 +612,11 @@ report_hand_extracted_desktop_skew() {
     return 0
   fi
   if [[ ! "${REPO:-}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+    return 0
+  fi
+  local repo_owner="${REPO%%/*}" repo_name="${REPO#*/}"
+  if [[ "$repo_owner" == "." || "$repo_owner" == ".." ||
+        "$repo_name" == "." || "$repo_name" == ".." ]]; then
     return 0
   fi
   case "${OS:-}" in
@@ -753,8 +765,15 @@ fi
 if ! install_versioned_tree "$extract_dir" "$INSTALL_ROOT" cli; then
   if [[ -n "$managed_desktop" ]]; then
     if [[ -n "$previous_desktop_link" ]]; then
-      activate_install_link "$managed_desktop" "$previous_desktop_link" || true
-      echo "CLI activation failed; restored the previous managed desktop app." >&2
+      desktop_rollback_link="$(dirname "$managed_desktop")/.$(basename "$managed_desktop")-rollback-$$"
+      rm -f "$desktop_rollback_link"
+      if ln -s "$previous_desktop_link" "$desktop_rollback_link" &&
+         activate_install_link "$desktop_rollback_link" "$managed_desktop"; then
+        echo "CLI activation failed; restored the previous managed desktop app." >&2
+      else
+        rm -f "$desktop_rollback_link"
+        echo "CLI activation failed; could not restore the previous managed desktop app." >&2
+      fi
     else
       echo "CLI activation failed after the managed desktop app was updated." >&2
     fi

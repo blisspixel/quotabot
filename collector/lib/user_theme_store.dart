@@ -6,7 +6,9 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
+import 'models.dart' show stripTerminalControl;
 import 'user_theme.dart';
 import 'util.dart';
 
@@ -52,12 +54,13 @@ class UserThemeStore {
   }
 
   List<ThemeFileLoad> readAll() {
-    if (!root.existsSync()) return const [];
+    final rootType = FileSystemEntity.typeSync(root.path, followLinks: false);
+    if (rootType != FileSystemEntityType.directory) return const [];
     final out = <ThemeFileLoad>[];
     final entries = root.listSync(followLinks: false);
     entries.sort((a, b) => a.path.compareTo(b.path));
     for (final entity in entries) {
-      final name = _baseName(entity.path);
+      final name = stripTerminalControl(_baseName(entity.path));
       if (entity is Link || _isLink(entity.path)) {
         out.add(
           ThemeFileLoad(
@@ -102,11 +105,19 @@ class UserThemeStore {
     final repoName = themeSlugFromRepositoryName(url);
     Directory? staging;
     try {
-      if (!root.existsSync()) root.createSync(recursive: true);
-      staging = Directory(
-        '${root.path}${Platform.pathSeparator}.install-${DateTime.now().microsecondsSinceEpoch}',
-      );
-      staging.createSync(recursive: true);
+      final rootType = FileSystemEntity.typeSync(root.path, followLinks: false);
+      if (rootType == FileSystemEntityType.link) {
+        return const ThemeCommandResult(
+          ok: false,
+          message: 'Theme install failed: themes directory is a symlink.',
+        );
+      }
+      if (rootType == FileSystemEntityType.notFound) {
+        root.createSync(recursive: true);
+      }
+      enforceOwnerOnlyDirectory(root);
+      staging = _createStagingDir(root);
+      enforceOwnerOnlyDirectory(staging);
       final clone = gitClone ?? _defaultGitClone;
       await clone(url, staging);
       return _copyClonedThemes(staging, repoName);
@@ -161,7 +172,7 @@ class UserThemeStore {
   }
 
   (ThemeFileLoad, String?) _readFileWithSource(File file) {
-    final name = _baseName(file.path);
+    final name = stripTerminalControl(_baseName(file.path));
     final stem = name.toLowerCase().endsWith('.toml')
         ? name.substring(0, name.length - 5).toLowerCase()
         : name.toLowerCase();
@@ -294,7 +305,7 @@ class UserThemeStore {
     if (depth > 4 || files.length >= 32) return;
     final entries = current.listSync(followLinks: false);
     for (final entity in entries) {
-      final name = _baseName(entity.path);
+      final name = stripTerminalControl(_baseName(entity.path));
       if (name.startsWith('.')) continue;
       if (entity is Link || _isLink(entity.path)) {
         ignored.add(name);
@@ -316,7 +327,27 @@ class UserThemeStore {
 }
 
 String _oneInstallLine(String? refusal) =>
-    (refusal ?? 'Theme install failed.').trim();
+    stripTerminalControl((refusal ?? 'Theme install failed.')
+            .replaceAll(RegExp(r'[\r\n\t]+'), ' '))
+        .trim();
+
+Directory _createStagingDir(Directory root) {
+  final rng = math.Random.secure();
+  for (var attempt = 0; attempt < 16; attempt++) {
+    final suffix = List<int>.generate(8, (_) => rng.nextInt(256))
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+    final dir = Directory(
+      '${root.path}${Platform.pathSeparator}.install-${DateTime.now().microsecondsSinceEpoch}-$suffix',
+    );
+    if (FileSystemEntity.typeSync(dir.path, followLinks: false) ==
+        FileSystemEntityType.notFound) {
+      dir.createSync();
+      return dir;
+    }
+  }
+  throw const FileSystemException('unable to allocate theme staging directory');
+}
 
 bool _safeGitUrl(String url) {
   if (url.isEmpty || url.startsWith('-')) return false;

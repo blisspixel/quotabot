@@ -5,10 +5,12 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quotabot_collector/adapters/antigravity.dart';
+import 'package:quotabot_collector/analysis.dart';
 import 'package:quotabot_collector/auth/google_auth.dart';
 import 'package:quotabot_collector/auth/provider_disconnect.dart';
 import 'package:quotabot_collector/auth/tokens.dart';
 import 'package:quotabot_collector/models.dart';
+import 'package:quotabot_collector/parsing.dart';
 import 'package:quotabot_collector/provider_read_gate.dart';
 import 'package:quotabot_collector/util.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -1537,6 +1539,220 @@ void main() {
         looksInstalled: () => false,
       ).collectAccounts();
       expect(results.single.ok, isFalse);
+    });
+
+    test(
+        'preserves native named-pool split and accepts agy overshoot and reset jitter',
+        () async {
+      final claudeResetEpoch =
+          (DateTime.now().add(const Duration(days: 2)).millisecondsSinceEpoch ~/
+              1000);
+      final claudeReset =
+          DateTime.fromMillisecondsSinceEpoch(claudeResetEpoch * 1000)
+              .toUtc()
+              .toIso8601String();
+      final claudeResetJittered =
+          DateTime.fromMillisecondsSinceEpoch((claudeResetEpoch + 2) * 1000)
+              .toUtc()
+              .toIso8601String();
+      final gemini5hReset = DateTime.now()
+          .add(const Duration(hours: 4))
+          .toUtc()
+          .toIso8601String();
+      final geminiWeeklyReset =
+          DateTime.now().add(const Duration(days: 4)).toUtc().toIso8601String();
+
+      // Native Cloud Code summary with both pools preserves the named pool rows
+      // even when fetchAvailableModels returns >8 models.
+      final manyModels = {
+        'models': {
+          for (var i = 0; i < 10; i++)
+            'gemini-4-model-$i': {
+              'quotaInfo': {
+                'remainingFraction': 0.98,
+                'resetTime': gemini5hReset,
+              },
+            },
+          'claude-opus-5-5': {
+            'quotaInfo': {'resetTime': claudeReset},
+          },
+        },
+      };
+      final nativeSplit = await AntigravityAdapter(
+        accountSource: () => [candidate('native@example.com')],
+        tokenResolver: (_, __) async => 'token',
+        emailResolver: (_, __, ___) async => null,
+        loadCodeAssist: (_) async => load(project: 'p'),
+        fetchModels: (_, __) async => manyModels,
+        fetchQuotaSummary: (_, __) async => {
+          'groups': [
+            {
+              'displayName': 'Gemini Models',
+              'buckets': [
+                {
+                  'bucketId': 'gemini-weekly',
+                  'window': 'weekly',
+                  'remainingFraction': 1.0053825,
+                  'resetTime': geminiWeeklyReset,
+                },
+                {
+                  'bucketId': 'gemini-5h',
+                  'window': '5h',
+                  'remainingFraction': 0.98,
+                  'resetTime': gemini5hReset,
+                },
+              ],
+            },
+            {
+              'displayName': 'Claude and GPT models',
+              'buckets': [
+                {
+                  'bucketId': '3p-weekly',
+                  'window': 'weekly',
+                  'remainingFraction': 0.0,
+                  'resetTime': claudeReset,
+                },
+                {
+                  'bucketId': '3p-5h',
+                  'window': '5h',
+                  'disabled': true,
+                  'remainingFraction': 1.0,
+                },
+              ],
+            },
+          ],
+        },
+      ).collectAccounts();
+
+      expect(nativeSplit.single.ok, isTrue);
+      expect(
+        nativeSplit.single.modelQuotas.map((m) => m.model),
+        containsAll(['Gemini Models', 'Claude and GPT models']),
+      );
+      expect(nativeSplit.single.modelQuotas, hasLength(2));
+      expect(
+        openDisagreementPoolHeadroom(nativeSplit.single, nowEpoch()),
+        closeTo(98.0, 0.1),
+      );
+
+      // Omitted pool + 2s reset jitter accepts agy usage --json with overshoot.
+      final agyFallback = await AntigravityAdapter(
+        accountSource: () => [candidate('agy@example.com')],
+        tokenResolver: (_, __) async => 'token',
+        emailResolver: (_, __, ___) async => null,
+        loadCodeAssist: (_) async => load(project: 'p'),
+        fetchModels: (_, __) async => {
+          'models': {
+            'gemini-4-neon': {
+              'quotaInfo': {
+                'remainingFraction': 0.98,
+                'resetTime': gemini5hReset,
+              },
+            },
+            'claude-opus-5-5': {
+              'quotaInfo': {'resetTime': claudeReset},
+            },
+          },
+        },
+        fetchQuotaSummary: (_, __) async => {
+          'groups': [
+            {
+              'displayName': 'Claude and GPT models',
+              'buckets': [
+                {
+                  'bucketId': '3p-weekly',
+                  'window': 'weekly',
+                  'remainingFraction': 0.0,
+                  'resetTime': claudeReset,
+                },
+              ],
+            },
+          ],
+        },
+        fetchAgyUsage: () async => antigravityQuotaSummaryFromAgyUsageJson({
+          'status': 'SUCCESS',
+          'num_turns': 0,
+          'usage': {'total_tokens': 0},
+          'command': {
+            'name': 'usage',
+            'data': {
+              'groups': [
+                {
+                  'name': 'Gemini Models',
+                  'buckets': [
+                    {
+                      'id': 'gemini-weekly',
+                      'window': 'weekly',
+                      'remaining_fraction': 1.0053825378417969,
+                      'reset_time': geminiWeeklyReset,
+                    },
+                    {
+                      'id': 'gemini-5h',
+                      'window': '5h',
+                      'remaining_fraction': 0.9755,
+                      'reset_time': gemini5hReset,
+                    },
+                  ],
+                },
+                {
+                  'name': 'Claude and GPT models',
+                  'buckets': [
+                    {
+                      'id': '3p-weekly',
+                      'window': 'weekly',
+                      'remaining_fraction': 0.0,
+                      'reset_time': claudeResetJittered,
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        }),
+      ).collectAccounts();
+
+      expect(agyFallback.single.ok, isTrue);
+      expect(agyFallback.single.source, 'agy_usage_cli');
+      expect(agyFallback.single.details, isEmpty);
+      expect(
+        openDisagreementPoolHeadroom(agyFallback.single, nowEpoch()),
+        closeTo(97.55, 0.05),
+      );
+
+      // Untouched-only agy usage --json reports 100% free instead of offline.
+      final untouchedAgy = await AntigravityAdapter(
+        accountSource: () =>
+            [candidate('fresh@example.com', useCliToken: true)],
+        tokenResolver: (_, __) async => null,
+        loadCodeAssist: (_) async => null,
+        fetchAgyUsage: () async => antigravityQuotaSummaryFromAgyUsageJson({
+          'status': 'SUCCESS',
+          'num_turns': 0,
+          'usage': {'total_tokens': 0},
+          'command': {
+            'name': 'usage',
+            'data': {
+              'groups': [
+                {
+                  'name': 'Gemini Models',
+                  'buckets': [
+                    {
+                      'id': 'gemini-weekly',
+                      'window': 'weekly',
+                      'remaining_fraction': 1.0,
+                      'reset_time': '1970-01-01T00:00:00Z',
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        }),
+      ).collectAccounts();
+
+      expect(untouchedAgy.single.ok, isTrue);
+      expect(untouchedAgy.single.source, 'agy_usage_cli');
+      expect(untouchedAgy.single.windows.single.usedPercent, 0.0);
     });
   });
 }

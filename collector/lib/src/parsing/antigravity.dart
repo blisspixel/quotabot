@@ -28,8 +28,12 @@ const _antigravityMaxWindowHorizon = 8 * 86400;
 List<QuotaWindow>? antigravityQuotaSummaryWindows(
   Map<String, dynamic>? resp, {
   int? now,
+  bool includeUntouchedNamedPools = false,
 }) {
-  final buckets = _antigravityQuotaSummaryBuckets(resp);
+  final buckets = _antigravityQuotaSummaryBuckets(
+    resp,
+    includeUntouchedNamedPools: includeUntouchedNamedPools,
+  );
   if (buckets == null) return null;
   if (buckets.isEmpty) return const [];
 
@@ -164,15 +168,13 @@ List<ModelQuota> antigravityQuotaSummaryModelQuotas(
     if (bucket.model != null) {
       final key = bucket.model!.toLowerCase();
       final current = perModel[key];
-      if (current == null ||
-          bucket.remainingFraction < current.remainingFraction) {
+      if (current == null || _preferAntigravityGroupBucket(bucket, current)) {
         perModel[key] = bucket;
       }
       continue;
     }
     final current = byGroup[bucket.group];
-    if (current == null ||
-        bucket.remainingFraction < current.remainingFraction) {
+    if (current == null || _preferAntigravityGroupBucket(bucket, current)) {
       byGroup[bucket.group] = bucket;
     }
   }
@@ -191,6 +193,85 @@ List<ModelQuota> antigravityQuotaSummaryModelQuotas(
         resetsAt: bucket.resetsAt,
       ),
   ];
+}
+
+/// True when a grouped summary exposes named pools that either disagree or are
+/// missing from the per-model catalog table (for example an untouched Gemini
+/// pool whose rows omit reset timestamps).
+bool antigravitySummaryPrefersNamedPools(
+  Map<String, dynamic>? summary,
+  List<ModelQuota> tableRows,
+  int now,
+) {
+  final poolRows = antigravityQuotaSummaryModelQuotas(summary);
+  if (poolRows.length < 2 || poolRows.length > 8) return false;
+  if (poolRows.any((row) => row.windowLabel == null)) return false;
+  final currentPools = <ModelQuota>[
+    for (final row in poolRows)
+      if (row.remainingPercent != null &&
+          (row.resetsAt == null || row.resetsAt! > now))
+        row,
+  ];
+  if (currentPools.length < 2) return false;
+  var lowest = currentPools.first.remainingPercent!;
+  var highest = lowest;
+  for (final row in currentPools.skip(1)) {
+    final remaining = row.remainingPercent!;
+    if (remaining < lowest) lowest = remaining;
+    if (remaining > highest) highest = remaining;
+  }
+  final distinctSpentResets = highest <= kSpentHeadroomFloor &&
+      currentPools.every((row) => row.resetsAt != null) &&
+      currentPools.any((row) => row.resetsAt != currentPools.first.resetsAt);
+  if (highest - lowest >= 1 || distinctSpentResets) return true;
+  for (final pool in currentPools) {
+    final poolKey = pool.model.trim().toLowerCase();
+    final isGemini = poolKey.startsWith('gemini');
+    final isClaudeOrGpt = poolKey.contains('claude') || poolKey.contains('gpt');
+    final covered = tableRows.any((row) {
+      final rowKey = row.model.trim().toLowerCase();
+      if (isGemini) return rowKey.startsWith('gemini');
+      if (isClaudeOrGpt) {
+        return rowKey.startsWith('claude') || rowKey.startsWith('gpt');
+      }
+      return rowKey == poolKey;
+    });
+    if (!covered) return true;
+  }
+  return false;
+}
+
+bool _preferAntigravityGroupBucket(
+  _AntigravitySummaryBucket candidate,
+  _AntigravitySummaryBucket current,
+) {
+  const spentFractionFloor = kSpentHeadroomFloor / 100.0;
+  final diff = candidate.remainingFraction - current.remainingFraction;
+  if (diff.abs() > 1e-9) {
+    return candidate.remainingFraction < current.remainingFraction;
+  }
+  final spent = candidate.remainingFraction <= spentFractionFloor;
+  final candidateReset = candidate.resetsAt;
+  final currentReset = current.resetsAt;
+  if (spent) {
+    if (candidateReset != null &&
+        currentReset != null &&
+        candidateReset != currentReset) {
+      return candidateReset > currentReset;
+    }
+    if (candidateReset != null && currentReset == null) return true;
+    if (candidateReset == null && currentReset != null) return false;
+  }
+  if (candidate.label == 'weekly' && current.label != 'weekly') return true;
+  if (candidate.label != 'weekly' && current.label == 'weekly') return false;
+  if (candidateReset != null &&
+      currentReset != null &&
+      candidateReset != currentReset) {
+    return spent
+        ? candidateReset > currentReset
+        : candidateReset < currentReset;
+  }
+  return false;
 }
 
 QuotaWindow _tighterAntigravityWindow(QuotaWindow? current, QuotaWindow next) {
@@ -249,7 +330,7 @@ List<_AntigravitySummaryBucket>? _antigravityQuotaSummaryBuckets(
       if (bucket is! Map) return null;
       final fields = Map<Object?, Object?>.from(bucket);
       final rawFraction = fields['remainingFraction'];
-      var remainingFraction = _fraction(rawFraction);
+      var remainingFraction = _summaryFraction(rawFraction);
       if (rawFraction != null && remainingFraction == null) return null;
       if (fields.containsKey('disabled') && fields['disabled'] != null) {
         final disabled = fields['disabled'];
@@ -294,7 +375,8 @@ List<_AntigravitySummaryBucket>? _antigravityQuotaSummaryBuckets(
       ));
     }
   }
-  if (labeled.isNotEmpty) {
+  if (labeled.isNotEmpty ||
+      (includeUntouchedNamedPools && untouchedNamed.isNotEmpty)) {
     for (final row in unlabeled) {
       // An unlabeled consumed bucket beside a named window could be the
       // binding pool. A full helper bucket is not.
@@ -476,7 +558,7 @@ Map<String, dynamic>? antigravityQuotaSummaryFromAgyUsageJson(dynamic decoded) {
       if (rawBucket is! Map) return null;
       final remaining =
           rawBucket['remaining_fraction'] ?? rawBucket['remainingFraction'];
-      final parsedFraction = _fraction(remaining);
+      final parsedFraction = _summaryFraction(remaining);
       if (remaining != null && parsedFraction == null) return null;
       final rawReset = rawBucket['reset_time'] ?? rawBucket['resetTime'];
       final parsedReset = parseReset(rawReset);
@@ -489,7 +571,7 @@ Map<String, dynamic>? antigravityQuotaSummaryFromAgyUsageJson(dynamic decoded) {
         if (rawBucket['name'] != null) 'displayName': rawBucket['name'],
         if (rawBucket['window'] != null) 'window': rawBucket['window'],
         if (rawBucket['disabled'] != null) 'disabled': rawBucket['disabled'],
-        if (remaining != null) 'remainingFraction': remaining,
+        if (parsedFraction != null) 'remainingFraction': parsedFraction,
         if (includeReset) 'resetTime': rawReset,
       });
     }
@@ -769,8 +851,9 @@ List<ModelQuota> antigravityModelQuotas(List<int> bytes) {
     }
   });
   final r = remaining;
-  if (!ok || r == null || r < 0 || r > 1) return null;
-  final used = ((1 - r) * 100).clamp(0, 100).toDouble();
+  if (!ok || r == null || r < 0 || r > 1.05) return null;
+  final clamped = r > 1.0 ? 1.0 : r;
+  final used = ((1 - clamped) * 100).clamp(0, 100).toDouble();
   return (_percent2(used), reset);
 }
 
@@ -842,6 +925,24 @@ List<ModelQuota> _rollupModelQuotas(List<_AgModelEntry> entries) {
     }
   }
   return out;
+}
+
+/// Parses a remaining-quota fraction from `retrieveUserQuotaSummary` or
+/// `agy usage --json`. Google's live summaries occasionally emit a small
+/// refill/rounding overshoot slightly above 1.0 (e.g. `1.0053825` rendered as
+/// `101%`). Clamp small overshoots (`1.0 < f <= 1.05`) to `1.0` so valid live
+/// quota is preserved without negative `used_percent`, while still rejecting
+/// clearly malformed or percentage-scaled values (`< 0` or `> 1.05`).
+double? _summaryFraction(dynamic value) {
+  final parsed = switch (value) {
+    num() => value.toDouble(),
+    String() => double.tryParse(value.replaceAll(',', '').trim()),
+    _ => null,
+  };
+  if (parsed == null || !parsed.isFinite || parsed < 0 || parsed > 1.05) {
+    return null;
+  }
+  return parsed > 1.0 ? 1.0 : parsed;
 }
 
 double? _fraction(dynamic value) {

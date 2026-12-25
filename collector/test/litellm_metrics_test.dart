@@ -99,6 +99,19 @@ void main() {
         parseLiteLlmRouteMetric('{"at": -1,"served_model":"codex"}'), isNull);
   });
 
+  test('HarnessSourceKind.fromWire maps claude alias to claudeCode', () {
+    expect(HarnessSourceKind.fromWire('claude'), HarnessSourceKind.claudeCode);
+    expect(HarnessSourceKind.fromWire('CLAUDE'), HarnessSourceKind.claudeCode);
+    expect(
+      HarnessSourceKind.fromWire('claude-code'),
+      HarnessSourceKind.claudeCode,
+    );
+    expect(
+      HarnessSourceKind.fromWire('claude_code'),
+      HarnessSourceKind.claudeCode,
+    );
+  });
+
   test('summarizes routed request metrics', () {
     final summary = summarizeRoutedRequests([
       const LiteLlmRouteMetric(
@@ -582,6 +595,25 @@ void main() {
       }
       expect(loadLiteLlmRouteMetrics(file: linkedMetrics), isEmpty);
       expect(loadHarnessOutcomeRecords(file: linkedOutcomes), isEmpty);
+    });
+
+    test(
+        'recordHarnessOutcome bounds unknown provider and strips control chars',
+        () {
+      const now = 1782000000;
+      final longUnknown = 'bad\x1b[31m_${'x' * 120}';
+      final res = recordHarnessOutcome(
+        provider: longUnknown,
+        outcome: 'rate_limit',
+        now: now,
+      );
+      expect(res.recorded, isFalse);
+      expect(res.reason, startsWith('unknown provider: '));
+      expect(res.reason, isNot(contains('\x1b')));
+      expect(
+        res.reason!.substring('unknown provider: '.length).length,
+        lessThanOrEqualTo(64),
+      );
     });
   });
 }

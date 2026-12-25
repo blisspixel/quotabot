@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
+import '../util.dart';
+
 /// `agy` / Antigravity CLI keyring coordinates used by zalando/go-keyring.
 const agyKeyringService = 'gemini';
 const agyKeyringAccount = 'antigravity';
@@ -85,6 +87,8 @@ String? _readMacOsGeneric(String service, String account) {
 }
 
 String? _readLinuxGeneric(String service, String account) {
+  final secretTool = resolvePathExecutable('secret-tool');
+  if (secretTool == null) return null;
   for (final args in [
     ['lookup', 'service', service, 'username', account],
     ['lookup', 'service', service, 'account', account],
@@ -92,7 +96,7 @@ String? _readLinuxGeneric(String service, String account) {
     try {
       final secret = _stdoutSecret(
         Process.runSync(
-          'secret-tool',
+          secretTool,
           args,
           stdoutEncoding: utf8,
           stderrEncoding: utf8,

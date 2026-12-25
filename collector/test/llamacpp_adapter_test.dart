@@ -237,4 +237,89 @@ void main() {
       await targetSub.cancel();
     }
   });
+
+  test(
+      'LlamacppAdapter does not reuse n_ctx_train as running context for loaded models',
+      () async {
+    final client = MockClient((req) async {
+      if (req.url.path == '/v1/models') {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'id': 'loaded-model',
+                'status': {'value': 'loaded'},
+                'meta': {'n_params': 3212749824, 'n_ctx_train': 131072},
+              },
+              {
+                'id': 'unloaded-model',
+                'status': {'value': 'unloaded'},
+                'meta': {'n_params': 3212749824, 'n_ctx_train': 131072},
+              },
+            ],
+          }),
+          200,
+        );
+      }
+      return http.Response('not found', 404);
+    });
+    try {
+      final quota = await LlamacppAdapter(client: client, environment: const {})
+          .collect();
+      final byId = {for (final m in quota.models) m.id: m};
+      expect(byId['loaded-model']!.loaded, isTrue);
+      expect(byId['loaded-model']!.loadedStateKnown, isTrue);
+      expect(byId['loaded-model']!.contextTokens, isNull);
+      expect(byId['unloaded-model']!.loaded, isFalse);
+      expect(byId['unloaded-model']!.loadedStateKnown, isTrue);
+      expect(byId['unloaded-model']!.contextTokens, 131072);
+    } finally {
+      client.close();
+    }
+  });
+
+  test('LlamacppAdapter applies props running context only to matched alias',
+      () async {
+    final client = MockClient((req) async {
+      if (req.url.path == '/v1/models') {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'id': 'loaded-a',
+                'status': {'value': 'loaded'},
+                'meta': {'n_ctx_train': 131072},
+              },
+              {
+                'id': 'loaded-b',
+                'status': {'value': 'loaded'},
+                'meta': {'n_ctx_train': 65536},
+              },
+            ],
+          }),
+          200,
+        );
+      }
+      if (req.url.path == '/props') {
+        return http.Response(
+          jsonEncode({
+            'model_alias': 'loaded-a',
+            'default_generation_settings': {'n_ctx': 8192},
+          }),
+          200,
+        );
+      }
+      return http.Response('not found', 404);
+    });
+    try {
+      final quota = await LlamacppAdapter(client: client, environment: const {})
+          .collect();
+      final byId = {for (final m in quota.models) m.id: m};
+      expect(byId['loaded-a']!.contextTokens, 8192);
+      expect(byId['loaded-b']!.loaded, isTrue);
+      expect(byId['loaded-b']!.contextTokens, isNull);
+    } finally {
+      client.close();
+    }
+  });
 }

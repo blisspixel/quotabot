@@ -324,4 +324,29 @@ void main() {
     expect(q.windows, isEmpty);
     expect(q.error, 'no quota data found in local state');
   });
+
+  test('breakdown resetDate survives projection in local state', () async {
+    final db = writeDb({
+      'windsurf.settings.cachedPlanInfo': jsonEncode({
+        'updatedAt': updatedNow(),
+        'usageBreakdowns': [
+          {
+            'displayName': 'Credits',
+            'currentUsage': 10,
+            'usageLimit': 50,
+            'resetDate': '2026-07-01T00:00:00.000Z',
+          },
+        ],
+      }),
+    });
+
+    final q = await WindsurfAdapter(dbPath: db.path).collect();
+
+    expect(q.windows.single.label, 'credits');
+    expect(q.windows.single.usedPercent, closeTo(20, 0.1));
+    expect(
+      q.windows.single.resetsAt,
+      DateTime.parse('2026-07-01T00:00:00.000Z').millisecondsSinceEpoch ~/ 1000,
+    );
+  });
 }
