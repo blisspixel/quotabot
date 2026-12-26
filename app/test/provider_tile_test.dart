@@ -915,11 +915,15 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('Gemini Models weekly'), findsOneWidget);
-    expect(find.text('Claude and GPT models weekly'), findsOneWidget);
+    expect(find.text('Gemini Models'), findsOneWidget);
+    expect(find.text('Claude and GPT models'), findsOneWidget);
+    expect(find.text('weekly'), findsNWidgets(2));
+    expect(find.text('5h'), findsNothing);
+    expect(find.textContaining('pool spent'), findsNothing);
     expect(find.text('Named pools'), findsNothing);
     expect(find.text('Model-specific quota (separate)'), findsNothing);
     expect(find.text('Fable'), findsNothing);
+    expect(providerTileQuotaRowCount(quota, now), 4);
     expect(tester.takeException(), isNull);
   });
 
@@ -970,18 +974,19 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('100% open - weekly pool spent'), findsOneWidget);
+    expect(find.textContaining('pool spent'), findsNothing);
     expect(find.text('weekly spent'), findsNothing);
     expect(find.textContaining(RegExp(r'(^|\s)0% free')), findsNothing);
+    expect(find.textContaining('100% free  resets'), findsOneWidget);
     expect(find.textContaining('spent  resets'), findsOneWidget);
     expect(find.text('Named pools'), findsOneWidget);
     expect(find.text('Model-specific quota (separate)'), findsNothing);
     expect(
-      find.bySemanticsLabel(RegExp('account bar is the tighter pool')),
+      find.bySemanticsLabel(RegExp('Each pool tracks its own')),
       findsOneWidget,
     );
-    expect(find.text('Gemini Models weekly'), findsOneWidget);
-    expect(find.text('Claude and GPT models weekly'), findsOneWidget);
+    expect(find.text('Gemini Models'), findsOneWidget);
+    expect(find.text('Claude and GPT models'), findsOneWidget);
     final chrome = AppChromeTheme.forSpec(Brightness.dark, appThemeDark);
     expect(providerStatus(quota, now, chrome: chrome).color, chrome.warning);
     expect(
@@ -1028,7 +1033,7 @@ void main() {
   });
 
   testWidgets(
-    'collapsed partial Antigravity tile shows open pool first, spent text, amber dot, and secondary note',
+    'collapsed partial Antigravity tile shows open pool first without aggregate duplication',
     (tester) async {
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       final quota = ProviderQuota(
@@ -1075,15 +1080,18 @@ void main() {
       final chrome = AppChromeTheme.of(
         tester.element(find.byType(ProviderTile)),
       );
-      expect(find.text('69% open - weekly pool spent'), findsOneWidget);
+      expect(find.textContaining('pool spent'), findsNothing);
+      expect(find.text('Gemini Models'), findsOneWidget);
+      expect(find.text('Claude and GPT models'), findsOneWidget);
       expect(find.text('weekly 79% left'), findsOneWidget);
+      expect(find.text('5h'), findsOneWidget);
+      expect(find.text('weekly'), findsOneWidget);
       expect(find.textContaining(RegExp(r'(^|\s)0% free')), findsNothing);
+      expect(find.textContaining('69% free  resets'), findsOneWidget);
       expect(find.textContaining('spent  resets'), findsOneWidget);
       expect(
-        tester.getTopLeft(find.text('Gemini Models 5h')).dy,
-        lessThan(
-          tester.getTopLeft(find.text('Claude and GPT models weekly')).dy,
-        ),
+        tester.getTopLeft(find.text('Gemini Models')).dy,
+        lessThan(tester.getTopLeft(find.text('Claude and GPT models')).dy),
       );
       final warningDots = tester.widgetList<Container>(
         find.byWidgetPredicate(
@@ -1094,7 +1102,93 @@ void main() {
               (w.decoration as BoxDecoration).color == chrome.warning,
         ),
       );
-      expect(warningDots.length, greaterThanOrEqualTo(2));
+      expect(warningDots.length, greaterThanOrEqualTo(1));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Antigravity card with two open pools and 200% text scale shows clean named pool headers and stale evidence',
+    (tester) async {
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final openDisagreeing = ProviderQuota(
+        provider: antigravityProviderId,
+        displayName: antigravityProviderName,
+        account: 'blisspixel@gmail.com',
+        asOf: now,
+        windows: [
+          QuotaWindow(label: '5h', usedPercent: 10, resetsAt: now + 1800),
+          QuotaWindow(label: 'weekly', usedPercent: 60, resetsAt: now + 86400),
+        ],
+        modelQuotas: [
+          ModelQuota(
+            model: 'Claude and GPT models',
+            usedPercent: 60,
+            resetsAt: now + 86400,
+            windowLabel: 'weekly',
+            note: '5h 80% left',
+          ),
+          ModelQuota(
+            model: 'Gemini Models',
+            usedPercent: 10,
+            resetsAt: now + 1800,
+            windowLabel: '5h',
+            note: 'weekly 95% left',
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        _wrap(
+          MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(2.0)),
+            child: SizedBox(
+              width: 340,
+              child: ProviderTile(
+                quota: openDisagreeing,
+                cardColor: const Color(0xFF1A1A1A),
+                expanded: false,
+                onToggle: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Gemini Models'), findsOneWidget);
+      expect(find.text('Claude and GPT models'), findsOneWidget);
+      expect(find.text('weekly 95% left'), findsOneWidget);
+      expect(find.text('5h 80% left'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Gemini Models')).dy,
+        lessThan(tester.getTopLeft(find.text('Claude and GPT models')).dy),
+      );
+      expect(tester.takeException(), isNull);
+
+      final drifted = openDisagreeing.withProviderDrift('reset jump', now);
+      await tester.pumpWidget(
+        _wrap(
+          SizedBox(
+            width: 340,
+            child: ProviderTile(
+              quota: drifted,
+              cardColor: const Color(0xFF1A1A1A),
+              expanded: false,
+              onToggle: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Gemini Models'), findsOneWidget);
+      expect(
+        find.text('provider drift - showing last trusted'),
+        findsOneWidget,
+      );
+      expect(find.text('90% free, last trusted'), findsOneWidget);
+      expect(find.text('40% free, last trusted'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

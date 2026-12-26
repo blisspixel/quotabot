@@ -734,8 +734,10 @@ List<String> _providerRows(ProviderQuota q, int now, int width, AnsiStyle s,
     ];
     // A spent short window clears soon; if a longer window still has room, show
     // it so the glance answers "is it worth waiting?" instead of hiding the
-    // weekly cap behind the spent 5-hour line.
-    final secondary = secondaryVisibleWindow(q, now);
+    // weekly cap behind the spent 5-hour line. Partial Antigravity rows
+    // surface the named pools and their secondary window notes directly below,
+    // so skip repeating an anonymous secondary window bar here.
+    final secondary = isPartial ? null : secondaryVisibleWindow(q, now);
     if (secondary != null) {
       final used = quotaWindowUsedPercent(q, secondary, now);
       final remaining = 100 - used;
@@ -990,8 +992,12 @@ List<String> _detailRows(
   final poolSplit = disagreementModelQuotas(q, now);
   final crowded = crowdedModelUsageGlance(q, now);
   if (poolSplit.isNotEmpty || crowded != null) {
-    final summary =
-        poolSplit.isNotEmpty ? disagreementPoolSummary(poolSplit) : crowded!;
+    final summary = poolSplit.isNotEmpty
+        ? disagreementPoolSummary(
+            orderedDisagreementPoolsForDisplay(poolSplit),
+            spentReset: (reset) => spentResetPhrase(reset, now),
+          )
+        : crowded!;
     for (final line in _wrapReason(summary, detailRoom)) {
       rows.add(_line([
         const _Cell('  '),

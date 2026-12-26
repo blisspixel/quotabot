@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:quotabot_collector/analysis.dart';
 import 'package:quotabot_collector/ansi.dart';
 import 'package:quotabot_collector/cache.dart';
 import 'package:quotabot_collector/collector.dart';
@@ -214,13 +213,18 @@ void main() {
     );
 
     expect(cli.doctorProviderState(partial, now), 'PARTIAL');
-    expect(cli.doctorProviderDetail(partial, now, 'PARTIAL'),
-        startsWith('21% open; weekly spent'));
+    expect(
+      cli.doctorProviderDetail(partial, now, 'PARTIAL'),
+      allOf(
+        startsWith('Gemini Models weekly: 21% left;'),
+        contains('Claude and GPT models weekly: spent'),
+      ),
+    );
     expect(cli.doctorProviderState(allSpent, now), 'OUT OF QUOTA');
   });
 
   test(
-      'doctor PARTIAL pool summary keeps open-pool headroom and secondary window note',
+      'doctor PARTIAL headline puts open pool first with secondary bucket and avoids duplicate pools row',
       () {
     const now = 1782046566;
     final partial = ProviderQuota(
@@ -250,11 +254,11 @@ void main() {
     );
 
     expect(cli.doctorProviderState(partial, now), 'PARTIAL');
-    expect(cli.doctorProviderDetail(partial, now, 'PARTIAL'),
-        startsWith('69% open; weekly spent'));
     expect(
-      disagreementPoolSummary(disagreementModelQuotas(partial, now)),
-      'Claude and GPT models weekly: spent; Gemini Models 5h: 69% left (weekly 79% left)',
+      cli.doctorProviderDetail(partial, now, 'PARTIAL'),
+      startsWith(
+        'Gemini Models 5h: 69% left (weekly 79% left); Claude and GPT models weekly: spent',
+      ),
     );
   });
 

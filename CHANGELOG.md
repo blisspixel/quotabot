@@ -4,6 +4,30 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+## 0.15.0 - 2026-12-25
+
+- Overhaul Antigravity named-pool presentation across Desktop (`ProviderTile`),
+  CLI (`quotabot` / `quotabot doctor`), and `quotabot top`: replace duplicated
+  synthetic aggregate bars and crushed narrow labels with dedicated full-width
+  named-pool rows ordered open-pool-first with aligned secondary window notes on
+  desktop cards, and replace redundant `PARTIAL` `pools` sub-rows in `doctor` and
+  anomalous secondary `top` bars with direct ordered named-pool summaries.
+- Qualify restored-capacity wait-to-reserve handoffs (`collector/lib/wait_handoff.dart`,
+  `runWaitAndReserveHandoff`) and add deterministic matched replay tests
+  (`collector/test/wait_lease_handoff_replay_test.dart`,
+  `docs/research/2026-12-25-wait-lease-handoff.md`) verifying weight-bounded
+  atomic lease admission (`effectiveHeadroom >= weightPercent`), shared-read
+  coalescing, flapping/spent-window guards, lease expiry recovery, pipe-penalty
+  feedback, and explicit non-global two-host lease boundaries (#308).
+- Qualify outbound post-quantum TLS capability against RFC 10024
+  (`collector/lib/tls_policy.dart`), wire optional fail-closed
+  `QUOTABOT_TLS_PROFILE=strict_pq` inspection into `sendMetadataRequest` and
+  `postOAuthTokenRequest` before credential transmission while keeping local
+  loopback unchanged, add synthetic TLS endpoint verification tests
+  (`collector/test/tls_policy_test.dart`), and document Dart 3.14.0 / BoringSSL
+  inventory and limitations (`docs/research/2026-12-25-pq-tls-qualification.md`,
+  `SECURITY.md`) (#307).
+
 ## 0.14.1 - 2026-12-25
 
 - Retain the secondary active window (`weekly` or `5h`) on open named

@@ -27,6 +27,14 @@ reads and writes helps scope any report:
 - Runtime code is covered by a no-surprise-cost contract test that rejects direct
   paid model, chat, image, and content-generation endpoints. Authenticated
   catalog maintenance is limited to model-list endpoints.
+- Remote credential-bearing HTTPS metadata and OAuth requests validate peer
+  certificates and hostnames by default (`compatible` profile in
+  `collector/lib/tls_policy.dart`), while local loopback runtime calls remain
+  unchanged. Because Flutter 3.50.0 / Dart 3.14.0's `dart:io` `SecureSocket`
+  neither enables RFC 10024 hybrid key encapsulation by default nor exposes the
+  negotiated key-exchange group, setting `QUOTABOT_TLS_PROFILE=strict_pq` fails
+  closed before transmitting credentials instead of falling back to classical
+  TLS; see [PQ-TLS qualification](docs/research/2026-12-25-pq-tls-qualification.md).
 - Official release artifacts carry checksum sidecars and restricted workflow
   provenance. Repository rules block updates and deletion of `v*` tags, and
   GitHub release immutability locks an audited release's tag and assets when the

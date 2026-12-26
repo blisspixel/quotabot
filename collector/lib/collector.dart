@@ -51,8 +51,10 @@ export 'routing_context.dart';
 export 'runtime_audit.dart';
 export 'schema_contracts.dart';
 export 'simulation.dart';
+export 'tls_policy.dart';
 export 'top_refresh.dart';
 export 'verification.dart';
+export 'wait_handoff.dart';
 
 /// Whether the one-time temp-file sweep has run this process.
 bool _sweptTemp = false;

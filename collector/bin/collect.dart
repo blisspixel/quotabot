@@ -46,7 +46,7 @@ import 'package:quotabot_collector/webhook.dart';
 /// Live reads may contact provider metadata endpoints and refresh bounded local
 /// state.
 
-const _version = '0.14.1';
+const _version = '0.15.0';
 
 /// Documented, stable CLI exit codes a shell or agent can branch on:
 /// 0 success; 64 usage error (bad arguments or an unknown provider); 65 a
@@ -5029,6 +5029,15 @@ String doctorProviderState(ProviderQuota q, int now) {
 }
 
 String doctorProviderDetail(ProviderQuota q, int now, String state) {
+  if (state == 'PARTIAL') {
+    final split = disagreementModelQuotas(q, now);
+    if (split.isNotEmpty) {
+      return disagreementPoolSummary(
+        orderedDisagreementPoolsForDisplay(split),
+        spentReset: (reset) => spentResetPhrase(reset, now),
+      );
+    }
+  }
   final base = q.isLocal
       ? (isLocalRuntimeReachableAt(q, now) && q.error == null
           ? q.status ?? 'ready'
@@ -5215,12 +5224,12 @@ void _printDoctor(
     }
     final poolSplit = disagreementModelQuotas(q, now);
     final crowded = crowdedModelUsageGlance(q, now);
-    if (poolSplit.isNotEmpty) {
+    if (poolSplit.isNotEmpty && state != 'PARTIAL') {
       _humanLine(
         '  $indent ${_stateColumn('pools')} '
-        '${disagreementPoolSummary(poolSplit, spentReset: (reset) => spentResetPhrase(reset, now))}',
+        '${disagreementPoolSummary(orderedDisagreementPoolsForDisplay(poolSplit), spentReset: (reset) => spentResetPhrase(reset, now))}',
       );
-    } else if (crowded != null) {
+    } else if (poolSplit.isEmpty && crowded != null) {
       _humanLine('  $indent ${_stateColumn('pools')} $crowded');
     }
     final modelQuotas = doctorVisibleModelQuotas(q, now: now);

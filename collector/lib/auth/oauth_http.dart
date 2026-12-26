@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+
+import '../tls_policy.dart';
 
 /// Upper bound for a token-endpoint body. Larger payloads are rejected without
 /// buffering the remainder, so a hostile response cannot grow without limit.
@@ -21,6 +24,9 @@ Future<http.Response> postOAuthTokenRequest({
   Map<String, String>? bodyFields,
   required Duration timeout,
   http.Client? client,
+  TlsKeyExchangeProfile? tlsProfile,
+  TlsKeyExchangeInspector? tlsInspector,
+  SecurityContext? tlsSecurityContext,
 }) async {
   if (timeout.inMicroseconds <= 0) {
     throw ArgumentError.value(timeout, 'timeout', 'must be positive');
@@ -42,6 +48,13 @@ Future<http.Response> postOAuthTokenRequest({
   }
 
   try {
+    await enforceRemoteTlsPolicy(
+      uri,
+      profile: tlsProfile,
+      inspector: tlsInspector,
+      securityContext: tlsSecurityContext,
+      timeout: timeout,
+    );
     final request = http.AbortableRequest(
       'POST',
       uri,

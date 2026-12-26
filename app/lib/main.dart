@@ -5969,6 +5969,16 @@ class ProviderTile extends StatelessWidget {
         ? openDisagreementPoolHeadroom(quota, now)
         : null;
     final partialOpenPool = openPoolHeadroom != null;
+    final antigravityNamedPools = quota.provider == antigravityProviderId
+        ? orderedDisagreementPoolsForDisplay(
+            disagreementModelQuotas(quota, now),
+          )
+        : const <ModelQuota>[];
+    final showAntigravityNamedPools =
+        !quota.isLocal &&
+        quota.windows.isNotEmpty &&
+        completeWindowEvidence &&
+        antigravityNamedPools.isNotEmpty;
     // When a spent short window blocks the card, a longer window that still has
     // room is the constraint the user faces after the short one resets - show it
     // instead of hiding it behind the "spent" line.
@@ -6004,7 +6014,9 @@ class ProviderTile extends StatelessWidget {
     // non-interactive tile (no toggle wired) shows everything so nothing becomes
     // permanently unreachable behind an affordance that is not there.
     final showDetail = expanded || !expandable;
-    final scopedModelQuotas = showDetail
+    final scopedModelQuotas = showAntigravityNamedPools
+        ? sparseScopedModelQuotas(quota, glance: !showDetail, now: now)
+        : showDetail
         ? desktopDetailScopedModelQuotas(quota, now: now)
         : desktopScopedModelQuotas(quota, now: now);
     final trustLine = desktopProviderTrustLine(quota, now);
@@ -6298,7 +6310,31 @@ class ProviderTile extends StatelessWidget {
                   'quota balance unavailable - not used for routing',
                   muted,
                 )
-              else if (blocked) ...[
+              else if (showAntigravityNamedPools) ...[
+                if (showDetail) _namedPoolHeading(muted),
+                for (var i = 0; i < antigravityNamedPools.length; i++)
+                  Padding(
+                    padding: EdgeInsets.only(
+                      bottom: i == antigravityNamedPools.length - 1 ? 0 : 8,
+                    ),
+                    child: _antigravityPoolRow(
+                      antigravityNamedPools[i],
+                      muted: muted,
+                      fg: fg,
+                      evidenceLabel: desktopScopedModelEvidenceLabel(
+                        quota,
+                        antigravityNamedPools[i],
+                        now,
+                      ),
+                      rateLimited:
+                          quota.pipeHealth == providerPipeHealthThrottled &&
+                          quota.stale,
+                      showMeter: hasDisplayableStaleMeterAt(quota, now),
+                      largeText:
+                          MediaQuery.textScalerOf(context).scale(10) > 14,
+                    ),
+                  ),
+              ] else if (blocked) ...[
                 _blockedRow(
                   binding,
                   now,
@@ -6515,8 +6551,8 @@ class ProviderTile extends StatelessWidget {
 
   Widget _namedPoolHeading(Color muted) {
     const detail =
-        'Named Antigravity pools. The account bar is the tighter pool. '
-        'An open pool can still take the route.';
+        'Named Antigravity pools. Each pool tracks its own weekly and '
+        '5-hour limits. An open pool can still take the route.';
     return Padding(
       padding: const EdgeInsets.only(top: 1, bottom: 5),
       child: Semantics(
@@ -6547,6 +6583,87 @@ class ProviderTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _antigravityPoolRow(
+    ModelQuota modelQuota, {
+    required Color muted,
+    required Color fg,
+    required String? evidenceLabel,
+    required bool showMeter,
+    bool rateLimited = false,
+    required bool largeText,
+  }) {
+    final model = modelQuota.model.trim();
+    final poolName = model.isEmpty ? 'Named pool' : model;
+    final windowLabel = modelQuota.windowLabel?.trim();
+    final effectiveWindow = (windowLabel == null || windowLabel.isEmpty)
+        ? 'quota'
+        : windowLabel;
+    final secondaryNote = !modelQuota.exhausted
+        ? modelQuota.note?.trim()
+        : null;
+    final hasSecondary = secondaryNote != null && secondaryNote.isNotEmpty;
+    final poolTitle = Text(
+      poolName,
+      maxLines: largeText ? 2 : 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: AppType.body,
+        fontWeight: FontWeight.w600,
+        color: modelQuota.exhausted ? muted : fg,
+      ),
+    );
+    final secondaryText = hasSecondary
+        ? Text(
+            secondaryNote,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: AppType.caption,
+              fontWeight: FontWeight.w500,
+              color: muted,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          )
+        : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (largeText) ...[
+          poolTitle,
+          if (secondaryText != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: secondaryText,
+            ),
+        ] else
+          Row(
+            children: [
+              Expanded(child: poolTitle),
+              if (secondaryText != null) ...[
+                const SizedBox(width: 8),
+                secondaryText,
+              ],
+            ],
+          ),
+        const SizedBox(height: 3),
+        WindowBar(
+          view: WinView(
+            effectiveWindow,
+            modelQuota.remainingPercent!,
+            false,
+            modelQuota.resetsAt,
+          ),
+          muted: muted,
+          fg: fg,
+          evidenceLabel: evidenceLabel,
+          rateLimited: rateLimited,
+          showMeter: showMeter,
+          labelSpentAsText: true,
+        ),
+      ],
     );
   }
 
@@ -7152,7 +7269,6 @@ String? desktopScopedModelEvidenceLabel(
 /// Deterministic quota-row estimate used by the native window sizing fallback.
 @visibleForTesting
 int providerTileQuotaRowCount(ProviderQuota quota, int now) {
-  final blocked = providerStatus(quota, now).blocked;
   final hasCompleteWindowEvidence = quota.windows.every((window) {
     final percent = window.percent;
     return percent != null &&
@@ -7160,6 +7276,17 @@ int providerTileQuotaRowCount(ProviderQuota quota, int now) {
         percent >= 0 &&
         percent <= 100;
   });
+  if (!quota.isLocal &&
+      quota.provider == antigravityProviderId &&
+      quota.windows.isNotEmpty &&
+      hasCompleteWindowEvidence) {
+    final namedPools = disagreementModelQuotas(quota, now);
+    if (namedPools.isNotEmpty) {
+      return namedPools.length * 2 +
+          sparseScopedModelQuotas(quota, now: now).length;
+    }
+  }
+  final blocked = providerStatus(quota, now).blocked;
   final providerRows =
       (quota.windows.isEmpty || !hasCompleteWindowEvidence || blocked)
       ? 1

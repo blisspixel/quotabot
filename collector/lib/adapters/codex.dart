@@ -372,8 +372,12 @@ class CodexAdapter {
       credentialIdentity: credential.identity,
       purpose: ProviderReadPurpose.usage,
       loadShared: (capture) {
-        final shared =
-            loadSharedQuotaSnapshot(id, credential.identity, capture);
+        final shared = loadSharedQuotaSnapshot(
+          id,
+          credential.identity,
+          capture,
+          now: _readGate.currentEpoch(),
+        );
         return shared == null ? null : _ReadOutcome.ok(shared);
       },
       saveShared: (outcome) => saveSharedQuotaCapture(

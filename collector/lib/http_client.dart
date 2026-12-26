@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
+import 'tls_policy.dart';
+
 /// Cancels one metadata request, including its response body, at its deadline.
 ///
 /// The caller retains ownership of [client]. Track this original future when a
@@ -21,6 +23,9 @@ Future<http.Response> sendMetadataRequest(
   bool followRedirects = false,
   int? maxResponseBytes = 2 * 1024 * 1024,
   required Duration timeout,
+  TlsKeyExchangeProfile? tlsProfile,
+  TlsKeyExchangeInspector? tlsInspector,
+  SecurityContext? tlsSecurityContext,
 }) async {
   if (timeout.inMicroseconds <= 0) {
     throw ArgumentError.value(timeout, 'timeout', 'must be positive');
@@ -36,6 +41,13 @@ Future<http.Response> sendMetadataRequest(
     if (!abort.isCompleted) abort.complete();
   });
   try {
+    await enforceRemoteTlsPolicy(
+      uri,
+      profile: tlsProfile,
+      inspector: tlsInspector,
+      securityContext: tlsSecurityContext,
+      timeout: timeout,
+    );
     final request =
         http.AbortableRequest(method, uri, abortTrigger: abort.future)
           ..followRedirects = followRedirects
