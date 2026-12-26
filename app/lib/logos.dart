@@ -116,6 +116,7 @@ const providersWithLogo = {
   'lmstudio',
   'lemonade',
   'llamacpp',
+  'higgsfield',
 };
 
 /// The painter for a provider's logo. A known [provider] gets its branded mark;
@@ -133,6 +134,7 @@ CustomPainter providerLogoPainter(String provider, Color color) =>
       'lmstudio' => _LmStudioMark(),
       'lemonade' => _LemonadeMark(),
       'llamacpp' => _LlamacppMark(color),
+      'higgsfield' => _HiggsfieldH(color),
       _ => _Fallback(color),
     };
 
@@ -477,6 +479,41 @@ class _LlamacppMark extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _LlamacppMark o) => o.color != color;
+}
+
+class _HiggsfieldH extends CustomPainter {
+  final Color color;
+  _HiggsfieldH(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.14
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawLine(
+      Offset(w * 0.26, h * 0.20),
+      Offset(w * 0.26, h * 0.80),
+      stroke,
+    );
+    canvas.drawLine(
+      Offset(w * 0.74, h * 0.20),
+      Offset(w * 0.74, h * 0.80),
+      stroke,
+    );
+    canvas.drawLine(
+      Offset(w * 0.26, h * 0.50),
+      Offset(w * 0.74, h * 0.50),
+      stroke,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _HiggsfieldH o) => o.color != color;
 }
 
 class _Fallback extends CustomPainter {

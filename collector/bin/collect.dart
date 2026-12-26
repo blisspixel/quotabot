@@ -46,7 +46,7 @@ import 'package:quotabot_collector/webhook.dart';
 /// Live reads may contact provider metadata endpoints and refresh bounded local
 /// state.
 
-const _version = '0.15.1';
+const _version = '0.16.0';
 
 /// Documented, stable CLI exit codes a shell or agent can branch on:
 /// 0 success; 64 usage error (bad arguments or an unknown provider); 65 a
@@ -6687,6 +6687,9 @@ String? doctorRecoveryHint(ProviderQuota q, String state) {
     // "open the app" guidance does not apply: point at the key instead.
     if (q.provider == 'nvidia') {
       return 'set NVIDIA_API_KEY (or nvapi) to check free-trial access';
+    }
+    if (q.provider == 'higgsfield') {
+      return 'run: higgsfield auth login to check Higgsfield credits';
     }
     if (_loginProviders.contains(q.provider)) {
       return 'open the ${q.displayName} app on this machine, '

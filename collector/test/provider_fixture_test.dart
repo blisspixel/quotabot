@@ -111,6 +111,13 @@ void _assertFixtureParses(ProviderAdapterRegistration entry, int now) {
       final fixture = _fixtureMap(entry.fixtureFile);
       expect(fixture['object'], 'list');
       expect(fixture['data'], isA<List<dynamic>>());
+    case ProviderFixtureKind.higgsfieldAccount:
+      final status =
+          parseHiggsfieldAccountStatus(_fixtureMap(entry.fixtureFile));
+      expect(status, isNotNull);
+      expect(status!.credits, 3008.25);
+      expect(status.email, 'user@example.com');
+      expect(status.plan, 'ultra');
   }
 }
 

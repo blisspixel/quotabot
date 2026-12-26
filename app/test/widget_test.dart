@@ -166,6 +166,11 @@ void main() {
       nvidia,
       contains('account access and numeric quota remain unverified'),
     );
+
+    final higgsfield = providerSetupText('higgsfield');
+    expect(higgsfield, contains('higgsfield account status --json'));
+    expect(higgsfield, contains('higgsfield auth login'));
+    expect(higgsfield, contains('excluded from coding routes'));
   });
 
   test(

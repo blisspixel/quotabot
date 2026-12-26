@@ -33,6 +33,7 @@ void main() {
           codexProviderId,
           cursorProviderId,
           grokProviderId,
+          higgsfieldProviderId,
           kiroProviderId,
           lemonadeProviderId,
           llamacppProviderId,
@@ -99,6 +100,7 @@ void main() {
         expect(classes(id), {ProviderSourceClass.localRuntime});
       }
       expect(classes(nvidiaProviderId), {ProviderSourceClass.statusOnly});
+      expect(classes(higgsfieldProviderId), {ProviderSourceClass.statusOnly});
       expect(
         kProviderAdapterRegistry
             .every((entry) => entry.sourceClasses.isNotEmpty),
@@ -196,6 +198,7 @@ void main() {
         lemonadeProviderId,
         llamacppProviderId,
         nvidiaProviderId,
+        higgsfieldProviderId,
         grokProviderId,
         antigravityProviderId,
       ]);
@@ -220,7 +223,8 @@ void main() {
           lmStudioProviderId,
           lemonadeProviderId,
           llamacppProviderId,
-          nvidiaProviderId
+          nvidiaProviderId,
+          higgsfieldProviderId,
         ],
       );
       expect(

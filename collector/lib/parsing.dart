@@ -20,3 +20,4 @@ part 'src/parsing/antigravity.dart';
 part 'src/parsing/local_quota.dart';
 part 'src/parsing/identity.dart';
 part 'src/parsing/grok.dart';
+part 'src/parsing/higgsfield.dart';
