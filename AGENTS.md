@@ -8,7 +8,7 @@ prompts or code) to report remaining quota and recommend a route. See
 the active execution queue, and [docs/AGENT-GUIDE.md](docs/AGENT-GUIDE.md) for
 the MCP, CLI, HTTP, and schema usage contract for agents calling quotabot.
 
-The current verified stable release is 0.14.1.
+The current verified stable release is 0.15.0.
 
 ## Layout and seams
 

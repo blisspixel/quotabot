@@ -4,23 +4,22 @@ Start with the shortest path for what you need.
 
 ## Project status
 
-The current verified stable release is 0.14.1.
+The current verified stable release is 0.15.0.
 
-Version 0.14.1 surface-polishes partial Antigravity pools by preserving each
-open pool's secondary active bucket (`weekly` or `5h`) across parsing, CLI
-summaries, and collapsed desktop cards, prepending open-pool headroom to
-`PARTIAL` CLI rows, and showing open-pool headroom and amber indicators
-instead of `0% free` across partial cards, compact chips, sorting, and Fleet
-views.
-[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.14.1)
+Version 0.15.0 overhauls Antigravity named-pool presentation across Desktop,
+CLI, and `top` to eliminate duplicate aggregate bars and crushed labels, adds
+wait-to-reserve handoff admission (`runWaitAndReserveHandoff`) with replay
+verification, and qualifies RFC 10024 post-quantum TLS capability with an
+optional fail-closed `strict_pq` profile while leaving loopback unchanged.
+[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.15.0)
 
-The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/51820509442),
-[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/51833518902), and
-[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/51849784535).
+The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/51895584745),
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/51901244487), and
+[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/51909457566).
 The immutable fourteen-asset set contains four CLI and three desktop
 archive/checksum pairs. Publication verified exact workflow provenance and
 fresh downloads. Unpinned Latest smoke covers clean install, upgrade from
-0.14.0, persistent state, source setup, and stable-channel resolution on
+0.14.1, persistent state, source setup, and stable-channel resolution on
 Windows, macOS, and Linux. Desktop checks verify Windows/Linux startup and
 the installed macOS bundle.
 
