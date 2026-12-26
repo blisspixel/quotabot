@@ -94,6 +94,15 @@ by being correct, quiet, and predictable, not by being large.
 
 ### December release waves
 
+Version 0.15.0 (pending publication, building on [0.14.1](#release-evidence-for-0141))
+overhauls Antigravity named-pool presentation across Desktop, CLI, and `top` to
+eliminate duplicate aggregate bars and crushed labels, qualifies
+restored-capacity wait-to-reserve handoff admission with matched replay tests
+([#308](https://github.com/blisspixel/quotabot/issues/308)), and qualifies
+RFC 10024 post-quantum TLS capability with an optional fail-closed `strict_pq`
+profile for credential-bearing provider requests while leaving loopback
+unchanged ([#307](https://github.com/blisspixel/quotabot/issues/307)).
+
 The [0.14.1 release](#release-evidence-for-0141) (building on [0.14.0](#release-evidence-for-0140))
 surface-polishes partial Antigravity pools by preserving each open pool's
 secondary active bucket (`weekly` or `5h`) across parsing, CLI summaries, and

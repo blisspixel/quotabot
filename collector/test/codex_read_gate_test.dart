@@ -202,10 +202,11 @@ void main() {
 
   test('shares fresh live captures within interval and invalidates past reset',
       () async {
-    var resetAt = nowEpoch() + 6;
+    var clock = nowEpoch();
+    var resetAt = clock + 60;
     final sharingGate = ProviderReadGate(
       directory: Directory('${temp.path}/gates-shared'),
-      clock: nowEpoch,
+      clock: () => clock,
       jitter: (_) => 0,
       hardenDirectory: (_) {},
       hardenFile: (_) {},
@@ -214,6 +215,10 @@ void main() {
     var requests = 0;
     final client = _MetadataClient((_) async {
       requests++;
+      if (requests == 1) {
+        clock = nowEpoch();
+        resetAt = clock + 60;
+      }
       return http.Response(
         jsonEncode({
           'plan_type': 'pro',
@@ -241,6 +246,7 @@ void main() {
     expect(first.ok, isTrue);
     expect(requests, 1);
 
+    clock += 1;
     final shared = await makeAdapter().collect();
     expect(shared.ok, isTrue);
     expect(shared.toJson()['shared_from_capture_at'], first.asOf);
@@ -248,10 +254,8 @@ void main() {
 
     // Passing the window reset must invalidate shared reuse even inside the
     // 5-minute reuse interval.
-    while (nowEpoch() < resetAt + 1) {
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-    }
-    resetAt = nowEpoch() + 18000;
+    clock = resetAt + 1;
+    resetAt = clock + 18000;
     final afterReset = await makeAdapter().collect();
     expect(afterReset.ok, isTrue);
     expect(afterReset.toJson().containsKey('shared_from_capture_at'), isFalse);

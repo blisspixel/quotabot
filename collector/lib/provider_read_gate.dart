@@ -224,6 +224,9 @@ class ProviderReadGate {
         _hardenDirectory = hardenDirectory ?? enforceOwnerOnlyDirectory,
         _hardenFile = hardenFile ?? enforceOwnerOnlyFile;
 
+  /// Returns the current epoch timestamp according to this gate's clock.
+  int currentEpoch() => _clock();
+
   Future<T> run<T>({
     required String provider,
     required String credentialIdentity,

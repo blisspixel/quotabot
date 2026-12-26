@@ -366,7 +366,7 @@ packages:
       path: "../collector"
       relative: true
     source: path
-    version: "0.14.1"
+    version: "0.15.0"
   record_use:
     dependency: transitive
     description:

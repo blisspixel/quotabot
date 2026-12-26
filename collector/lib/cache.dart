@@ -1324,19 +1324,22 @@ ProviderQuota? loadAccountSnapshotForAdmission(
 ProviderQuota? loadSharedQuotaSnapshot(
   String provider,
   String account,
-  SharedReadCapture capture,
-) {
+  SharedReadCapture capture, {
+  int? now,
+}) {
+  final current = now ?? nowEpoch();
   final stored = loadAccountSnapshot(provider, account);
-  final cached = stored == null ? null : attachProviderDriftObservation(stored);
-  final now = nowEpoch();
+  final cached = stored == null
+      ? null
+      : attachProviderDriftObservation(stored, now: current);
   if (cached == null ||
       cached.asOf != capture.asOf ||
       sha256.convert(utf8.encode(jsonEncode(cached.toJson()))).toString() !=
           capture.digest ||
       cached.sourceClass != ProviderSourceClass.authoritativeLive ||
-      !isTrustedQuotaEvidenceAt(cached, now) ||
+      !isTrustedQuotaEvidenceAt(cached, current) ||
       cached.windows.any(
-          (window) => window.resetsAt != null && window.resetsAt! <= now)) {
+          (window) => window.resetsAt != null && window.resetsAt! <= current)) {
     return null;
   }
   return ProviderQuota.fromJson(

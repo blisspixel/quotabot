@@ -171,6 +171,30 @@ String _disagreementPoolName(ModelQuota row) {
   return '${row.model} $window';
 }
 
+/// Orders disagreeing Antigravity pools for human display: open pools first
+/// (highest remaining headroom first), then spent pools. Keeps
+/// [disagreementModelQuotas]'s lowest-remaining sort order untouched for
+/// existing contracts.
+List<ModelQuota> orderedDisagreementPoolsForDisplay(List<ModelQuota> rows) {
+  if (rows.length <= 1) return rows;
+  final open = <ModelQuota>[];
+  final spent = <ModelQuota>[];
+  for (final row in rows) {
+    final remaining = row.remainingPercent ?? 0;
+    if (remaining > kSpentHeadroomFloor) {
+      open.add(row);
+    } else {
+      spent.add(row);
+    }
+  }
+  open.sort((a, b) {
+    final byRemaining = b.remainingPercent!.compareTo(a.remainingPercent!);
+    if (byRemaining != 0) return byRemaining;
+    return _disagreementPoolName(a).compareTo(_disagreementPoolName(b));
+  });
+  return [...open, ...spent];
+}
+
 /// One glance line for [disagreementModelQuotas].
 String disagreementPoolSummary(List<ModelQuota> rows,
         {String Function(int)? spentReset}) =>

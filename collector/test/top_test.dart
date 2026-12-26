@@ -106,6 +106,7 @@ void main() {
       account: 'a',
       asOf: _now,
       windows: [
+        QuotaWindow(label: '5h', usedPercent: 0, resetsAt: _now + 1800),
         QuotaWindow(label: 'weekly', usedPercent: 100, resetsAt: _now + 86400),
       ],
       modelQuotas: const [
@@ -128,9 +129,11 @@ void main() {
     expect(
       text,
       contains(
-        'Gemini Models weekly: spent; Claude and GPT models weekly: 100% left',
+        'Claude and GPT models weekly: 100% left; Gemini Models weekly: spent',
       ),
     );
+    // Partial Antigravity rows omit the redundant anonymous 5h secondary bar.
+    expect(text, isNot(contains('100% free   resets 30m')));
   });
 
   for (final value in ['denied', 'future-admission']) {

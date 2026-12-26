@@ -209,6 +209,21 @@ void main() {
         'Claude and GPT models weekly: spent; Gemini Models 5h: 69% left (weekly 79% left)',
       );
       expect(
+        disagreementPoolSummary(
+          orderedDisagreementPoolsForDisplay(
+              disagreementModelQuotas(noted, _now)),
+        ),
+        'Gemini Models 5h: 69% left (weekly 79% left); Claude and GPT models weekly: spent',
+      );
+      expect(
+        orderedDisagreementPoolsForDisplay(const [
+          ModelQuota(model: 'Pool A', usedPercent: 60, windowLabel: 'weekly'),
+          ModelQuota(model: 'Pool B', usedPercent: 10, windowLabel: 'weekly'),
+          ModelQuota(model: 'Pool C', usedPercent: 100, windowLabel: 'weekly'),
+        ]).map((r) => r.model).toList(),
+        ['Pool B', 'Pool A', 'Pool C'],
+      );
+      expect(
         disagreementModelQuotas(
           ProviderQuota(
             provider: 'claude',
