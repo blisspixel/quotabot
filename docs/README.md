@@ -4,22 +4,21 @@ Start with the shortest path for what you need.
 
 ## Project status
 
-The current verified stable release is 0.15.0.
+The current verified stable release is 0.15.1.
 
-Version 0.15.0 overhauls Antigravity named-pool presentation across Desktop,
-CLI, and `top` to eliminate duplicate aggregate bars and crushed labels, adds
-wait-to-reserve handoff admission (`runWaitAndReserveHandoff`) with replay
-verification, and qualifies RFC 10024 post-quantum TLS capability with an
-optional fail-closed `strict_pq` profile while leaving loopback unchanged.
-[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.15.0)
+Version 0.15.1 surfaces named-pool breakdowns directly on `cached` partial
+Antigravity CLI/`doctor` headlines (`last known: <pools>`) without duplicate
+`pools` sub-rows and keeps stale refresh recovery notes visible across `doctor`
+and `top` while an open pool retains headroom.
+[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.15.1)
 
-The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/51895584745),
-[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/51901244487), and
-[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/51909457566).
+The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/51969165854),
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/51976874193), and
+[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/52003974479).
 The immutable fourteen-asset set contains four CLI and three desktop
 archive/checksum pairs. Publication verified exact workflow provenance and
 fresh downloads. Unpinned Latest smoke covers clean install, upgrade from
-0.14.1, persistent state, source setup, and stable-channel resolution on
+0.15.0, persistent state, source setup, and stable-channel resolution on
 Windows, macOS, and Linux. Desktop checks verify Windows/Linux startup and
 the installed macOS bundle.
 
