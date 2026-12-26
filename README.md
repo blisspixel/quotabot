@@ -48,6 +48,7 @@ application configs. Failed or drifted reads fail closed on availability and hol
 the last trusted reading visibly stale until verified recovery.
 
 > **Current stable:** 0.15.0.
+> **Pending publication:** 0.15.1.
 
 ## What it looks like
 

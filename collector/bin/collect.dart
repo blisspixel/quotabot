@@ -46,7 +46,7 @@ import 'package:quotabot_collector/webhook.dart';
 /// Live reads may contact provider metadata endpoints and refresh bounded local
 /// state.
 
-const _version = '0.15.0';
+const _version = '0.15.1';
 
 /// Documented, stable CLI exit codes a shell or agent can branch on:
 /// 0 success; 64 usage error (bad arguments or an unknown provider); 65 a
@@ -5028,15 +5028,24 @@ String doctorProviderState(ProviderQuota q, int now) {
   return q.sharedFromCaptureAt == q.asOf ? 'live shared' : 'live';
 }
 
+/// Whether [doctorProviderDetail] renders [disagreementModelQuotas] directly on
+/// the provider's headline instead of a generic window summary plus a `pools`
+/// sub-row.
+bool doctorHeadlineShowsNamedPools(ProviderQuota q, int now, String state) =>
+    (state == 'PARTIAL' ||
+        (state == 'cached' && openDisagreementPoolHeadroom(q, now) != null)) &&
+    disagreementModelQuotas(q, now).isNotEmpty;
+
 String doctorProviderDetail(ProviderQuota q, int now, String state) {
-  if (state == 'PARTIAL') {
-    final split = disagreementModelQuotas(q, now);
-    if (split.isNotEmpty) {
-      return disagreementPoolSummary(
-        orderedDisagreementPoolsForDisplay(split),
-        spentReset: (reset) => spentResetPhrase(reset, now),
-      );
-    }
+  if (doctorHeadlineShowsNamedPools(q, now, state)) {
+    final split = orderedDisagreementPoolsForDisplay(
+      disagreementModelQuotas(q, now),
+    );
+    final summary = disagreementPoolSummary(
+      split,
+      spentReset: (reset) => spentResetPhrase(reset, now),
+    );
+    return state == 'cached' ? 'last known: $summary' : summary;
   }
   final base = q.isLocal
       ? (isLocalRuntimeReachableAt(q, now) && q.error == null
@@ -5224,7 +5233,7 @@ void _printDoctor(
     }
     final poolSplit = disagreementModelQuotas(q, now);
     final crowded = crowdedModelUsageGlance(q, now);
-    if (poolSplit.isNotEmpty && state != 'PARTIAL') {
+    if (poolSplit.isNotEmpty && !doctorHeadlineShowsNamedPools(q, now, state)) {
       _humanLine(
         '  $indent ${_stateColumn('pools')} '
         '${disagreementPoolSummary(orderedDisagreementPoolsForDisplay(poolSplit), spentReset: (reset) => spentResetPhrase(reset, now))}',

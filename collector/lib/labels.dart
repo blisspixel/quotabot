@@ -241,6 +241,7 @@ bool staleRefreshRepeatsSpentWindow(ProviderQuota quota, int now) {
   if (error == null || error.isEmpty) return false;
   if (providerRetrySummary(quota) != null) return false;
   if (quotaFailureNeedsSignIn(error)) return false;
+  if (openDisagreementPoolHeadroom(quota, now) != null) return false;
   return spentResetStillAhead(quota, now);
 }
 

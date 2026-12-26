@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:quotabot_collector/ansi.dart';
 import 'package:quotabot_collector/cache.dart';
 import 'package:quotabot_collector/collector.dart';
+import 'package:quotabot_collector/labels.dart';
 import 'package:quotabot_collector/storage_keys.dart';
 import 'package:test/test.dart';
 
@@ -260,6 +261,115 @@ void main() {
         'Gemini Models 5h: 69% left (weekly 79% left); Claude and GPT models weekly: spent',
       ),
     );
+  });
+
+  test(
+      'doctor cached partial-pool headline shows named pools without duplicate pools row or suppressed lock note',
+      () {
+    const now = 1782046566;
+    final cachedPartial = ProviderQuota(
+      provider: antigravityProviderId,
+      displayName: antigravityProviderName,
+      account: 'blisspixel@gmail.com',
+      asOf: now - 3600,
+      windows: [
+        QuotaWindow(label: 'weekly', usedPercent: 100, resetsAt: now + 23760),
+        QuotaWindow(label: '5h', usedPercent: 12, resetsAt: now + 10800),
+      ],
+      modelQuotas: const [
+        ModelQuota(
+          model: 'Gemini Models',
+          usedPercent: 62,
+          resetsAt: now + 86400,
+          windowLabel: 'weekly',
+          note: '5h 88% left',
+        ),
+        ModelQuota(
+          model: 'Claude and GPT models',
+          usedPercent: 100,
+          resetsAt: now + 23760,
+          windowLabel: 'weekly',
+        ),
+      ],
+      stale: true,
+      error: 'Antigravity usage read already in progress',
+    );
+    final cachedPassed = ProviderQuota(
+      provider: antigravityProviderId,
+      displayName: antigravityProviderName,
+      account: 'blisspixel@gmail.com',
+      asOf: now - 7200,
+      windows: [
+        QuotaWindow(label: 'weekly', usedPercent: 100, resetsAt: now - 60),
+      ],
+      modelQuotas: const [
+        ModelQuota(
+          model: 'Gemini Models',
+          usedPercent: 62,
+          resetsAt: now + 86400,
+          windowLabel: 'weekly',
+        ),
+        ModelQuota(
+          model: 'Claude and GPT models',
+          usedPercent: 100,
+          resetsAt: now - 60,
+          windowLabel: 'weekly',
+        ),
+      ],
+      stale: true,
+      error: 'Antigravity usage read already in progress',
+    );
+    final cachedAllSpent = ProviderQuota(
+      provider: antigravityProviderId,
+      displayName: antigravityProviderName,
+      account: 'blisspixel@gmail.com',
+      asOf: now - 3600,
+      windows: [
+        QuotaWindow(label: 'weekly', usedPercent: 100, resetsAt: now + 23760),
+      ],
+      modelQuotas: const [
+        ModelQuota(
+          model: 'Gemini Models',
+          usedPercent: 100,
+          resetsAt: now + 23760,
+          windowLabel: 'weekly',
+        ),
+        ModelQuota(
+          model: 'Claude and GPT models',
+          usedPercent: 100,
+          resetsAt: now + 23760,
+          windowLabel: 'weekly',
+        ),
+      ],
+      stale: true,
+      error: 'Antigravity usage read already in progress',
+    );
+
+    expect(cli.doctorProviderState(cachedPartial, now), 'cached');
+    expect(cli.doctorHeadlineShowsNamedPools(cachedPartial, now, 'cached'),
+        isTrue);
+    final detail = cli.doctorProviderDetail(cachedPartial, now, 'cached');
+    expect(
+      detail,
+      startsWith(
+        'last known: Gemini Models weekly: 38% left (5h 88% left); Claude and GPT models weekly: spent (resets ',
+      ),
+    );
+    expect(detail, isNot(contains('weekly spent')));
+    expect(staleRefreshRepeatsSpentWindow(cachedPartial, now), isFalse);
+    expect(
+      cli.doctorRecoveryHint(cachedPartial, 'cached'),
+      'Antigravity usage read already in progress',
+    );
+
+    expect(cli.doctorHeadlineShowsNamedPools(cachedPassed, now, 'cached'),
+        isFalse);
+    expect(
+      cli.doctorProviderDetail(cachedPassed, now, 'cached'),
+      'weekly spent (last known); reset passed, refresh to confirm',
+    );
+    expect(cli.doctorHeadlineShowsNamedPools(cachedAllSpent, now, 'cached'),
+        isFalse);
   });
 
   test('analytics storage diagnostics stay scoped and identity safe', () {
