@@ -700,10 +700,10 @@ check remain separate release-candidate requirements.
 
 ### Baseline release evidence
 
-The current verified baseline is [0.14.1](https://github.com/blisspixel/quotabot/releases/tag/v0.14.1),
-desktop build 87, from `52ccf45d767d31ae80097d90b2b752fba8d08d5f`. It passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/51820509442),
-[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/51833518902), and
-[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/51849784535).
+The current verified baseline is [0.15.0](https://github.com/blisspixel/quotabot/releases/tag/v0.15.0),
+desktop build 88, from `d9e4aff743c6d39f6a17b96b01ca8e15f24bc02c`. It passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/51895584745),
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/51901244487), and
+[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/51909457566).
 The tagged workflow produced an attested handoff. Owner publication verified
 the exact fourteen assets, freshly downloaded every draft asset, checked
 checksum and provenance, and published immutably. Unpinned Latest smoke upgraded
