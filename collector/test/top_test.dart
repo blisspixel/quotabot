@@ -136,6 +136,49 @@ void main() {
     expect(text, isNot(contains('100% free   resets 30m')));
   });
 
+  test('cached partial Antigravity row keeps pool summary and read-lock note',
+      () {
+    final quota = ProviderQuota(
+      provider: 'antigravity',
+      displayName: 'Antigravity',
+      account: 'blisspixel@gmail.com',
+      asOf: _now - 3600,
+      stale: true,
+      error: 'Antigravity usage read already in progress',
+      windows: [
+        QuotaWindow(label: '5h', usedPercent: 12, resetsAt: _now + 10800),
+        QuotaWindow(label: 'weekly', usedPercent: 100, resetsAt: _now + 23760),
+      ],
+      modelQuotas: const [
+        ModelQuota(
+          model: 'Gemini Models',
+          usedPercent: 62,
+          resetsAt: _now + 86400,
+          windowLabel: 'weekly',
+          note: '5h 88% left',
+        ),
+        ModelQuota(
+          model: 'Claude and GPT models',
+          usedPercent: 100,
+          resetsAt: _now + 23760,
+          windowLabel: 'weekly',
+        ),
+      ],
+    );
+    final text = _plain(_frame([quota], width: 120).join('\n'));
+    expect(text, contains('partial (38% open)'));
+    expect(
+      text,
+      contains(
+        'Gemini Models weekly: 38% left (5h 88% left); Claude and GPT models weekly: spent',
+      ),
+    );
+    expect(
+      text,
+      contains('live read failed: Antigravity usage read already in progress'),
+    );
+  });
+
   for (final value in ['denied', 'future-admission']) {
     test('$value remains visible on ordinary-width measured top rows', () {
       final quota = ProviderQuota.fromJson({

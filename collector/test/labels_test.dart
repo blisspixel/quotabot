@@ -352,6 +352,65 @@ void main() {
       expect(staleRefreshRepeatsSpentWindow(signIn, now), isFalse);
       expect(spentWindowRefreshNote(signIn, now), isNull);
     });
+
+    test('cached partial-pool refresh note stays visible when a pool is open',
+        () {
+      final partial = ProviderQuota(
+        provider: 'antigravity',
+        displayName: 'Antigravity',
+        account: 'blisspixel@gmail.com',
+        asOf: now - 1800,
+        windows: [
+          QuotaWindow(label: 'weekly', usedPercent: 100, resetsAt: now + 3600),
+          QuotaWindow(label: '5h', usedPercent: 62, resetsAt: now + 1800),
+        ],
+        modelQuotas: [
+          ModelQuota(
+            model: 'Gemini Models',
+            usedPercent: 62,
+            resetsAt: now + 3600,
+            windowLabel: 'weekly',
+            note: '5h 88% left',
+          ),
+          ModelQuota(
+            model: 'Claude and GPT models',
+            usedPercent: 100,
+            resetsAt: now + 3600,
+            windowLabel: 'weekly',
+          ),
+        ],
+        stale: true,
+        error: 'Antigravity usage read already in progress',
+      );
+      final allSpent = ProviderQuota(
+        provider: 'antigravity',
+        displayName: 'Antigravity',
+        account: 'blisspixel@gmail.com',
+        asOf: now - 1800,
+        windows: [
+          QuotaWindow(label: 'weekly', usedPercent: 100, resetsAt: now + 3600),
+        ],
+        modelQuotas: [
+          ModelQuota(
+            model: 'Gemini Models',
+            usedPercent: 100,
+            resetsAt: now + 3600,
+            windowLabel: 'weekly',
+          ),
+          ModelQuota(
+            model: 'Claude and GPT models',
+            usedPercent: 100,
+            resetsAt: now + 3600,
+            windowLabel: 'weekly',
+          ),
+        ],
+        stale: true,
+        error: 'Antigravity usage read already in progress',
+      );
+
+      expect(staleRefreshRepeatsSpentWindow(partial, now), isFalse);
+      expect(staleRefreshRepeatsSpentWindow(allSpent, now), isTrue);
+    });
   });
 
   group('local runtime glance details', () {
