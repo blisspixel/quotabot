@@ -94,6 +94,11 @@ by being correct, quiet, and predictable, not by being large.
 
 ### December release waves
 
+Version 0.15.1 (pending publication, building on [0.15.0](#release-evidence-for-0150))
+fixes `cached` partial Antigravity CLI/`doctor` headlines (`last known: <pools>`)
+without duplicate `pools` sub-rows and keeps stale refresh recovery notes
+visible across `doctor` and `top` when at least one pool remains open.
+
 The [0.15.0 release](#release-evidence-for-0150) (building on [0.14.1](#release-evidence-for-0141))
 overhauls Antigravity named-pool presentation across Desktop, CLI, and `top` to
 eliminate duplicate aggregate bars and crushed labels, qualifies

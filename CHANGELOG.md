@@ -4,6 +4,16 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+## 0.15.1 - 2026-12-26
+
+- Surface named-pool breakdowns directly on `cached` partial Antigravity
+  `quotabot` / `quotabot doctor` headlines (`last known: <pools>`) while
+  omitting redundant `pools` sub-rows when the headline already shows the
+  split (`doctorHeadlineShowsNamedPools`).
+- Keep stale refresh recovery notes visible in `doctor` and `top` when a
+  cached partial-pool provider has an open pool instead of suppressing the
+  note behind a spent secondary window (`staleRefreshRepeatsSpentWindow`).
+
 ## 0.15.0 - 2026-12-25
 
 - Overhaul Antigravity named-pool presentation across Desktop (`ProviderTile`),
