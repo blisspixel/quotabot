@@ -51,7 +51,7 @@ export 'bounded_snapshot.dart'
 export 'expiring_single_flight.dart' show SnapshotAnswerSource;
 
 const quotabotMcpName = 'quotabot';
-const quotabotMcpVersion = '0.17.0';
+const quotabotMcpVersion = '0.18.0';
 const quotasCurrentResourceUri = 'quotas://current';
 const quotasAlertsResourceUri = 'quotas://alerts';
 

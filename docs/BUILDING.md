@@ -20,6 +20,15 @@ floors of 90% for the collector and 80% for desktop. Ten collector modules
 have additional floors. CLI subprocess tests run from source with the
 native asset mapping created by `dart test`.
 
+On Windows, `tools/windows_collector_coverage.py` runs three groups. Each
+has its own Dart VM service and runs one suite at a time to avoid concurrent
+coverage connections during suite loading. Two groups run the slow process
+tests in separate temporary package copies with locked dependencies. All
+remaining tests, including new files and repository-wide checks, run in the
+checkout. The runner checks for one fresh report per suite before the
+standard formatter combines the package coverage. A failed group fails the
+gate. The line and module thresholds are identical on all systems.
+
 Run `python tools/mutation_check.py --json` to exercise the curated changes
 in an isolated collector copy. It resolves the lockfile, runs an unmodified
 baseline and requires completed assertion failures to detect mutations.

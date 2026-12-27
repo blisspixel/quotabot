@@ -120,8 +120,9 @@ checks use current source. Keep fixture results separate from field evidence.
    - Expand [bounded lease traces](docs/ARCHITECTURE.md#lease-state-and-recovery)
      to longer concurrent schedules and injected crashes around replacement.
      Extend mutation coverage through authentication and recovery boundaries.
-   - Balance slow process suites across shards while preserving native asset
-     mappings, coverage aggregation and all platform checks.
+   - Track Windows coverage group durations and VM service reliability
+     after [isolating process suites](docs/BUILDING.md#contributor-checks).
+     Extend grouping to other platforms only with measured benefit.
    - **Desktop dependency hold expires 2027-01-31.** Migrate
      `window_manager` 0.5.2, `screen_retriever` 0.2.2 and `tray_manager`
      0.5.3 together. On 2026-12-27, resolving 0.7.2, 0.4.2 and 0.9.2
