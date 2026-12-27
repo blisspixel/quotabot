@@ -215,6 +215,7 @@ const quotabotV1JsonSchema = <String, Object?>{
         'pending_confirmation_observed_at': {'type': 'integer', 'minimum': 0},
         'per_machine': {'type': 'boolean'},
         'reset_credits_available': {'type': 'integer', 'minimum': 0},
+        'credit_balance': {r'$ref': r'#/$defs/creditBalance'},
         'windows': {
           'type': 'array',
           'items': {r'$ref': r'#/$defs/quotaWindow'},
@@ -250,6 +251,56 @@ const quotabotV1JsonSchema = <String, Object?>{
           'type': 'array',
           'minItems': 1,
           'items': {r'$ref': r'#/$defs/quotaWindow'},
+        },
+      },
+    },
+    'creditBalance': {
+      'type': 'object',
+      'additionalProperties': true,
+      'required': [
+        'amount',
+        'unit',
+        'scope',
+        'meter_type',
+        'paid_continuation',
+        'source',
+        'as_of',
+        'spend_class',
+      ],
+      'properties': {
+        'amount': {'type': 'number', 'minimum': 0},
+        'unit': {
+          'type': 'string',
+          'minLength': 1,
+          'maxLength': kMaxCreditBalanceUnitLength,
+        },
+        'currency': {
+          'type': 'string',
+          'pattern': r'^[A-Z]{3}$',
+        },
+        'scope': {
+          'type': 'string',
+          'enum': PoolScope.wireValues,
+        },
+        'meter_type': {
+          'type': 'string',
+          'enum': PoolMeterType.wireValues,
+        },
+        'paid_continuation': {
+          'type': 'string',
+          'enum': PaidContinuationMode.wireValues,
+        },
+        'source': {
+          'type': 'string',
+          'minLength': 1,
+          'maxLength': kMaxCreditBalanceSourceLength,
+        },
+        'as_of': {'type': 'integer', 'minimum': 1},
+        'expires_at': {'type': 'integer', 'minimum': 1},
+        'spend_class': {
+          'type': 'string',
+          'minLength': 1,
+          'maxLength': kMaxCreditBalanceSpendClassLength,
         },
       },
     },
@@ -694,6 +745,27 @@ void _validateProvider(
     errors,
     required: false,
   );
+  if (provider.containsKey('credit_balance')) {
+    if (provider['kind'] == providerQuotaLocalKind ||
+        provider['source'] == providerQuotaManualSource ||
+        provider['source_class'] == ProviderSourceClass.manual.wireName) {
+      errors.add(
+        '$path.credit_balance requires a non-manual subscription or status row',
+      );
+    }
+    final creditBalance = provider['credit_balance'];
+    if (creditBalance is Map<String, dynamic>) {
+      _validateCreditBalance(creditBalance, '$path.credit_balance', errors);
+    } else if (creditBalance is Map) {
+      _validateCreditBalance(
+        creditBalance.cast<String, dynamic>(),
+        '$path.credit_balance',
+        errors,
+      );
+    } else {
+      errors.add('$path.credit_balance must be an object');
+    }
+  }
 
   final windows = provider['windows'];
   if (windows is! List) {
@@ -770,6 +842,82 @@ void _validateProvider(
         }
       }
     }
+  }
+}
+
+void _validateCreditBalance(
+  Map<String, dynamic> credit,
+  String path,
+  List<String> errors,
+) {
+  _checkRequired(
+    credit,
+    const [
+      'amount',
+      'unit',
+      'scope',
+      'meter_type',
+      'paid_continuation',
+      'source',
+      'as_of',
+      'spend_class',
+    ],
+    path,
+    errors,
+  );
+  if (credit.containsKey('amount') &&
+      !_finiteNumberInRange(credit['amount'], min: 0)) {
+    errors.add('$path.amount must be a non-negative finite number');
+  }
+  _checkNonEmptyString(credit, 'unit', path, errors);
+  final unit = credit['unit'];
+  if (unit is String && unit.trim().length > kMaxCreditBalanceUnitLength) {
+    errors.add('$path.unit must be at most $kMaxCreditBalanceUnitLength chars');
+  }
+  if (credit.containsKey('currency') && credit['currency'] != null) {
+    final currency = credit['currency'];
+    if (currency is! String || !RegExp(r'^[A-Z]{3}$').hasMatch(currency)) {
+      errors.add('$path.currency must be a 3-letter uppercase code');
+    }
+  }
+  _checkStringEnum(
+    credit,
+    'scope',
+    path,
+    PoolScope.wireValues.toSet(),
+    errors,
+  );
+  _checkStringEnum(
+    credit,
+    'meter_type',
+    path,
+    PoolMeterType.wireValues.toSet(),
+    errors,
+  );
+  _checkStringEnum(
+    credit,
+    'paid_continuation',
+    path,
+    PaidContinuationMode.wireValues.toSet(),
+    errors,
+  );
+  _checkNonEmptyString(credit, 'source', path, errors);
+  final source = credit['source'];
+  if (source is String &&
+      source.trim().length > kMaxCreditBalanceSourceLength) {
+    errors.add(
+      '$path.source must be at most $kMaxCreditBalanceSourceLength chars',
+    );
+  }
+  _checkPositiveInt(credit, 'as_of', path, errors);
+  _checkPositiveInt(credit, 'expires_at', path, errors, required: false);
+  _checkNonEmptyString(credit, 'spend_class', path, errors);
+  final spendClass = credit['spend_class'];
+  if (spendClass is String &&
+      spendClass.trim().length > kMaxCreditBalanceSpendClassLength) {
+    errors.add(
+      '$path.spend_class must be at most $kMaxCreditBalanceSpendClassLength chars',
+    );
   }
 }
 

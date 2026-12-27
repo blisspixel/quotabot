@@ -529,6 +529,262 @@ class SupplementalManualQuota {
   }
 }
 
+/// Scope of a quota pool or credit balance.
+enum PoolScope {
+  accountWide('account_wide'),
+  workspaceShared('workspace_shared'),
+  modelScoped('model_scoped'),
+  keyScoped('key_scoped'),
+  deviceLocal('device_local'),
+  unknown('unknown');
+
+  const PoolScope(this.wireName);
+
+  final String wireName;
+
+  static const wireValues = [
+    'account_wide',
+    'workspace_shared',
+    'model_scoped',
+    'key_scoped',
+    'device_local',
+    'unknown',
+  ];
+
+  static PoolScope fromWire(Object? value) => switch (value) {
+        'account_wide' => PoolScope.accountWide,
+        'workspace_shared' => PoolScope.workspaceShared,
+        'model_scoped' => PoolScope.modelScoped,
+        'key_scoped' => PoolScope.keyScoped,
+        'device_local' => PoolScope.deviceLocal,
+        _ => PoolScope.unknown,
+      };
+}
+
+/// Metering structure of a pool or credit balance.
+enum PoolMeterType {
+  rollingWindow('rolling_window'),
+  calendarWindow('calendar_window'),
+  weightedSharedCredits('weighted_shared_credits'),
+  prepaidCurrency('prepaid_currency'),
+  mediaCredits('media_credits'),
+  unknown('unknown');
+
+  const PoolMeterType(this.wireName);
+
+  final String wireName;
+
+  static const wireValues = [
+    'rolling_window',
+    'calendar_window',
+    'weighted_shared_credits',
+    'prepaid_currency',
+    'media_credits',
+    'unknown',
+  ];
+
+  static PoolMeterType fromWire(Object? value) => switch (value) {
+        'rolling_window' => PoolMeterType.rollingWindow,
+        'calendar_window' => PoolMeterType.calendarWindow,
+        'weighted_shared_credits' => PoolMeterType.weightedSharedCredits,
+        'prepaid_currency' => PoolMeterType.prepaidCurrency,
+        'media_credits' => PoolMeterType.mediaCredits,
+        _ => PoolMeterType.unknown,
+      };
+}
+
+/// How predictably usage reduces a pool's remaining allowance.
+enum ConsumptionPredictability {
+  linear('linear'),
+  computeWeighted('compute_weighted'),
+  variable('variable'),
+  unknown('unknown');
+
+  const ConsumptionPredictability(this.wireName);
+
+  final String wireName;
+
+  static const wireValues = [
+    'linear',
+    'compute_weighted',
+    'variable',
+    'unknown',
+  ];
+
+  static ConsumptionPredictability fromWire(Object? value) => switch (value) {
+        'linear' => ConsumptionPredictability.linear,
+        'compute_weighted' => ConsumptionPredictability.computeWeighted,
+        'variable' => ConsumptionPredictability.variable,
+        _ => ConsumptionPredictability.unknown,
+      };
+}
+
+/// Whether exhaustion permits paid continuation or fail-closes.
+enum PaidContinuationMode {
+  disabled('disabled'),
+  boundedPrepaid('bounded_prepaid'),
+  unboundedMetered('unbounded_metered'),
+  unknown('unknown');
+
+  const PaidContinuationMode(this.wireName);
+
+  final String wireName;
+
+  static const wireValues = [
+    'disabled',
+    'bounded_prepaid',
+    'unbounded_metered',
+    'unknown',
+  ];
+
+  static PaidContinuationMode fromWire(Object? value) => switch (value) {
+        'disabled' => PaidContinuationMode.disabled,
+        'bounded_prepaid' => PaidContinuationMode.boundedPrepaid,
+        'unbounded_metered' => PaidContinuationMode.unboundedMetered,
+        _ => PaidContinuationMode.unknown,
+      };
+}
+
+const int kMaxCreditBalanceUnitLength = 32;
+const int kMaxCreditBalanceSourceLength = 64;
+const int kMaxCreditBalanceSpendClassLength = 32;
+final RegExp _creditCurrencyPattern = RegExp(r'^[A-Z]{3}$');
+
+/// Authoritative non-window credit or currency balance reported separately from
+/// included subscription [QuotaWindow] rows. Never enters coding headroom,
+/// quota stretch, or default included-quota routing.
+class CreditBalance {
+  final double amount;
+  final String unit;
+  final String? currency;
+  final PoolScope scope;
+  final PoolMeterType meterType;
+  final PaidContinuationMode paidContinuation;
+  final String source;
+  final int asOf;
+  final int? expiresAt;
+  final String spendClass;
+
+  const CreditBalance({
+    required this.amount,
+    required this.unit,
+    this.currency,
+    required this.scope,
+    required this.meterType,
+    required this.paidContinuation,
+    required this.source,
+    required this.asOf,
+    this.expiresAt,
+    required this.spendClass,
+  });
+
+  static String? _cleanField(Object? raw, int maxLength) {
+    if (raw is! String) return null;
+    final clean = stripTerminalControl(raw).trim();
+    if (clean.isEmpty || clean.length > maxLength) return null;
+    return clean;
+  }
+
+  /// Fail-closed boundary parser. Returns null when required evidence is
+  /// missing, negative, non-finite, or malformed rather than guessing zero.
+  static CreditBalance? tryFromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final rawAmount = raw['amount'];
+    if (rawAmount is! num || !rawAmount.isFinite || rawAmount < 0) return null;
+    final unit = _cleanField(raw['unit'], kMaxCreditBalanceUnitLength);
+    final source = _cleanField(raw['source'], kMaxCreditBalanceSourceLength);
+    final spendClass =
+        _cleanField(raw['spend_class'], kMaxCreditBalanceSpendClassLength);
+    if (unit == null || source == null || spendClass == null) return null;
+
+    String? currency;
+    if (raw.containsKey('currency') && raw['currency'] != null) {
+      final rawCurrency = raw['currency'];
+      if (rawCurrency is! String) return null;
+      final cleanCurrency = stripTerminalControl(rawCurrency).trim();
+      if (!_creditCurrencyPattern.hasMatch(cleanCurrency)) return null;
+      currency = cleanCurrency;
+    }
+
+    final asOf = boundedIntFromWire(raw['as_of'], min: 1);
+    if (asOf == null) return null;
+
+    int? expiresAt;
+    if (raw.containsKey('expires_at') && raw['expires_at'] != null) {
+      expiresAt = boundedIntFromWire(raw['expires_at'], min: 1);
+      if (expiresAt == null) return null;
+    }
+
+    return CreditBalance(
+      amount: rawAmount.toDouble(),
+      unit: unit,
+      currency: currency,
+      scope: PoolScope.fromWire(raw['scope']),
+      meterType: PoolMeterType.fromWire(raw['meter_type']),
+      paidContinuation: PaidContinuationMode.fromWire(raw['paid_continuation']),
+      source: source,
+      asOf: asOf,
+      expiresAt: expiresAt,
+      spendClass: spendClass,
+    );
+  }
+
+  CreditBalance sanitized() => CreditBalance(
+        amount: amount,
+        unit: stripTerminalControl(unit),
+        currency: currency == null ? null : stripTerminalControl(currency!),
+        scope: scope,
+        meterType: meterType,
+        paidContinuation: paidContinuation,
+        source: stripTerminalControl(source),
+        asOf: asOf,
+        expiresAt: expiresAt,
+        spendClass: stripTerminalControl(spendClass),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'amount': amount,
+        'unit': unit,
+        if (currency != null) 'currency': currency,
+        'scope': scope.wireName,
+        'meter_type': meterType.wireName,
+        'paid_continuation': paidContinuation.wireName,
+        'source': source,
+        'as_of': asOf,
+        if (expiresAt != null) 'expires_at': expiresAt,
+        'spend_class': spendClass,
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CreditBalance &&
+          amount == other.amount &&
+          unit == other.unit &&
+          currency == other.currency &&
+          scope == other.scope &&
+          meterType == other.meterType &&
+          paidContinuation == other.paidContinuation &&
+          source == other.source &&
+          asOf == other.asOf &&
+          expiresAt == other.expiresAt &&
+          spendClass == other.spendClass;
+
+  @override
+  int get hashCode => Object.hash(
+        amount,
+        unit,
+        currency,
+        scope,
+        meterType,
+        paidContinuation,
+        source,
+        asOf,
+        expiresAt,
+        spendClass,
+      );
+}
+
 const supplementalManualQuotaDetail =
     'Self-reported manual quota is also configured for this exact account; '
     'built-in measured or status evidence remains primary.';
@@ -685,6 +941,10 @@ class ProviderQuota {
   /// and their trust while independently making this account unavailable.
   final RequestAdmission requestAdmission;
 
+  /// Optional non-window credit or prepaid currency balance reported separately
+  /// from included [windows]. Never enters included headroom or coding routes.
+  final CreditBalance? creditBalance;
+
   /// Explicitly reported reset credit count, or null when the provider did not
   /// report credit metadata on this snapshot.
   int? get observedResetCredits =>
@@ -725,6 +985,7 @@ class ProviderQuota {
     this.requestAdmission = RequestAdmission.notReported,
     ProviderSourceClass? sourceClass,
     this.supplementalManualQuota,
+    this.creditBalance,
   })  : resetCreditsReported =
             resetCreditsReported ?? (resetCreditsAvailable > 0),
         perMachine =
@@ -793,6 +1054,9 @@ class ProviderQuota {
   String? get sourceClassViolation {
     if (localHardware != null && !isLocal) {
       return 'local hardware evidence requires kind=local';
+    }
+    if (creditBalance != null && (isLocal || isManual)) {
+      return 'credit balance requires a non-manual provider subscription or status row';
     }
     final classifiedManual = sourceClass == ProviderSourceClass.manual;
     if (supplementalManualQuota != null && (isManual || isLocal)) {
@@ -912,6 +1176,7 @@ class ProviderQuota {
         if (retryAfterSeconds != null) 'retry_after_seconds': retryAfterSeconds,
         if (resetCreditsAvailable > 0)
           'reset_credits_available': resetCreditsAvailable,
+        if (creditBalance != null) 'credit_balance': creditBalance!.toJson(),
         'windows': windows.map((w) => w.toJson()).toList(),
         if (models.isNotEmpty)
           'models': [
@@ -966,6 +1231,7 @@ class ProviderQuota {
         resetCreditsAvailable: boundedIntFromWire(j['reset_credits_available'],
                 min: 0, max: 1000) ??
             0,
+        creditBalance: CreditBalance.tryFromJson(j['credit_balance']),
         details: ((j['details'] as List?) ?? const []).cast<String>(),
         windows: ((j['windows'] as List?) ?? const [])
             .map((w) => QuotaWindow.fromJson(w as Map<String, dynamic>))
@@ -1021,6 +1287,7 @@ class ProviderQuota {
         // otherwise trusted cached windows.
         modelQuotas: modelQuotas,
         requestAdmission: requestAdmission,
+        creditBalance: creditBalance,
         // The concern belongs to these cached windows, so it rides along when
         // they are served stale, regardless of fresh metadata.
         suspect: suspect,
@@ -1069,6 +1336,7 @@ class ProviderQuota {
       localHardware: localHardware,
       modelQuotas: modelQuotas,
       requestAdmission: requestAdmission,
+      creditBalance: creditBalance,
       suspect: suspect,
       driftReason: driftReason,
       driftObservedAt: driftObservedAt,
@@ -1110,6 +1378,7 @@ class ProviderQuota {
         localHardware: localHardware,
         modelQuotas: modelQuotas,
         requestAdmission: requestAdmission,
+        creditBalance: creditBalance,
         suspect: suspect,
         pendingConfirmationReason: reason,
         pendingConfirmationObservedAt: observedAt,
@@ -1146,6 +1415,7 @@ class ProviderQuota {
         localHardware: localHardware,
         modelQuotas: modelQuotas,
         requestAdmission: requestAdmission,
+        creditBalance: creditBalance,
         suspect: reason,
         driftReason: driftReason,
         driftObservedAt: driftObservedAt,
@@ -1184,6 +1454,7 @@ class ProviderQuota {
         localHardware: localHardware,
         modelQuotas: modelQuotas,
         requestAdmission: requestAdmission,
+        creditBalance: creditBalance,
         driftReason: reason,
         driftObservedAt: observedAt,
         perMachine: perMachine,
@@ -1271,6 +1542,7 @@ class ProviderQuota {
         localHardware: hardware,
         modelQuotas: modelQuotas,
         requestAdmission: requestAdmission,
+        creditBalance: creditBalance,
         suspect: suspect,
         driftReason: driftReason,
         driftObservedAt: driftObservedAt,
@@ -1316,6 +1588,7 @@ class ProviderQuota {
         localHardware: localHardware,
         modelQuotas: modelQuotas,
         requestAdmission: requestAdmission,
+        creditBalance: creditBalance,
         suspect: suspect,
         driftReason: driftReason,
         driftObservedAt: driftObservedAt,
@@ -1410,6 +1683,7 @@ ProviderQuota sanitizeProviderQuota(ProviderQuota q) {
     source: q.source == null ? null : t(q.source!),
     sourceClass: q.sourceClass,
     requestAdmission: q.requestAdmission,
+    creditBalance: q.creditBalance?.sanitized(),
     supplementalManualQuota: q.supplementalManualQuota == null
         ? null
         : SupplementalManualQuota(

@@ -261,6 +261,16 @@ class HiggsfieldAdapter {
       details: higgsfieldDetails(status, latestGrant: latestGrant),
       windows: const [],
       sourceClass: ProviderSourceClass.statusOnly,
+      creditBalance: CreditBalance(
+        amount: status.credits,
+        unit: 'credits',
+        scope: PoolScope.accountWide,
+        meterType: PoolMeterType.mediaCredits,
+        paidContinuation: PaidContinuationMode.unknown,
+        source: 'higgsfield_cli',
+        asOf: asOf,
+        spendClass: 'status_only',
+      ),
     );
   }
 }

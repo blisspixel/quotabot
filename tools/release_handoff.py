@@ -9,10 +9,15 @@ import json
 import os
 import re
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict, cast
 
-if __package__:
+if TYPE_CHECKING:
+    from tools.check_authorship import message_violations
+    from tools.verify_cli_archive import verify_cli_archive
+    from tools.verify_desktop_archive import verify_desktop_archive
+elif __package__:
     from .check_authorship import message_violations
     from .verify_cli_archive import verify_cli_archive
     from .verify_desktop_archive import verify_desktop_archive
@@ -56,9 +61,66 @@ def api(
     *,
     payload: object | None = None,
     method: Literal["GET", "PATCH", "POST"] | None = None,
-) -> object:
+) -> dict[str, object]:
     selected_method = method or ("GET" if payload is None else "PATCH")
-    return json.loads(gh("api", "--method", selected_method, endpoint, payload=payload))
+    decoded: object = json.loads(
+        gh("api", "--method", selected_method, endpoint, payload=payload)
+    )
+    if not isinstance(decoded, (dict, list)):
+        raise TypeError("Expected JSON object or array from GitHub API")
+    return cast("dict[str, object]", decoded)
+
+
+class ReleaseMetadata(TypedDict):
+    schema: str
+    repository: str
+    tag: str
+    source_digest: str
+    run_id: int
+    run_attempt: int
+    title: str
+    body: str
+    previous_tag: str | None
+    previous_digest: str | None
+    initial_release: bool
+    assets: NotRequired[dict[str, dict[str, object]]]
+
+
+def _as_dict(value: object, message: str = "Expected JSON object") -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise ValueError(message)  # noqa: TRY004 - preserves ValueError caller contract
+    return {str(k): v for k, v in value.items()}
+
+
+def as_release_metadata(raw: Mapping[str, object]) -> ReleaseMetadata:
+    previous_tag = raw.get("previous_tag")
+    previous_digest = raw.get("previous_digest")
+    metadata: ReleaseMetadata = {
+        "schema": str(raw["schema"]),
+        "repository": str(raw["repository"]),
+        "tag": str(raw["tag"]),
+        "source_digest": str(raw["source_digest"]),
+        "run_id": int(str(raw["run_id"]))
+        if type(raw["run_id"]) is not int
+        else raw["run_id"],
+        "run_attempt": int(str(raw["run_attempt"]))
+        if type(raw["run_attempt"]) is not int
+        else raw["run_attempt"],
+        "title": str(raw["title"]),
+        "body": str(raw["body"]),
+        "previous_tag": previous_tag if isinstance(previous_tag, str) else None,
+        "previous_digest": previous_digest
+        if isinstance(previous_digest, str)
+        else None,
+        "initial_release": bool(raw["initial_release"]),
+    }
+    raw_assets = raw.get("assets")
+    if isinstance(raw_assets, dict):
+        metadata["assets"] = {
+            str(name): _as_dict(entry, "Invalid asset manifest entry")
+            for name, entry in raw_assets.items()
+        }
+    return metadata
 
 
 def sha256(path: Path) -> str:
@@ -67,17 +129,24 @@ def sha256(path: Path) -> str:
 
 
 def tag_commit(repository: str, tag: str) -> str:
-    obj = api(f"repos/{repository}/git/ref/tags/{tag}")["object"]
+    tag_ref = _as_dict(api(f"repos/{repository}/git/ref/tags/{tag}"))
+    obj = _as_dict(tag_ref.get("object"))
     for _ in range(8):
-        if obj["type"] == "commit" and re.fullmatch(r"[0-9a-f]{40}", obj["sha"]):
-            return obj["sha"]
-        if obj["type"] != "tag":
+        sha = obj.get("sha")
+        if (
+            obj.get("type") == "commit"
+            and isinstance(sha, str)
+            and re.fullmatch(r"[0-9a-f]{40}", sha)
+        ):
+            return sha
+        if obj.get("type") != "tag" or not isinstance(sha, str):
             break
-        obj = api(f"repos/{repository}/git/tags/{obj['sha']}")["object"]
+        tag_obj = _as_dict(api(f"repos/{repository}/git/tags/{obj['sha']}"))
+        obj = _as_dict(tag_obj.get("object"))
     raise ValueError("Release tag does not resolve to one commit within eight objects")
 
 
-def require_current_source(metadata: dict) -> None:
+def require_current_source(metadata: ReleaseMetadata) -> None:
     repository = metadata["repository"]
     source = metadata["source_digest"]
     if api(f"repos/{repository}/commits/main")["sha"] != source:
@@ -86,7 +155,7 @@ def require_current_source(metadata: dict) -> None:
         raise ValueError("Remote release tag no longer points to the workflow commit")
 
 
-def validate_metadata(metadata: dict) -> None:
+def validate_metadata(metadata: Mapping[str, object]) -> None:
     if metadata.get("schema") != SCHEMA:
         raise ValueError("Invalid release handoff schema")
     for key, pattern in (
@@ -94,14 +163,15 @@ def validate_metadata(metadata: dict) -> None:
         ("tag", r"v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?"),
         ("source_digest", r"[0-9a-f]{40}"),
     ):
-        if not isinstance(metadata.get(key), str) or not re.fullmatch(
-            pattern, metadata[key]
-        ):
+        raw_value = metadata.get(key)
+        if not isinstance(raw_value, str) or not re.fullmatch(pattern, raw_value):
             raise ValueError(f"Invalid release {key}")
     for key in ("run_id", "run_attempt"):
-        if type(metadata.get(key)) is not int or metadata[key] < 1:
+        raw_int = metadata.get(key)
+        if type(raw_int) is not int or raw_int < 1:
             raise ValueError(f"Invalid release {key}")
-    if metadata.get("title") != metadata["tag"]:
+    tag_str = str(metadata["tag"])
+    if metadata.get("title") != tag_str:
         raise ValueError("Release title must match the tag")
     body = metadata.get("body")
     if not isinstance(body, str) or not body.strip() or len(body) > 125_000:
@@ -114,13 +184,13 @@ def validate_metadata(metadata: dict) -> None:
         if (
             digest is not None
             or metadata.get("initial_release") is not True
-            or "-" in metadata["tag"]
+            or "-" in tag_str
         ):
             raise ValueError("Missing previous release requires explicit initial mode")
     elif (
         not isinstance(previous, str)
         or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", previous)
-        or previous == metadata["tag"]
+        or previous == tag_str
         or not isinstance(digest, str)
         or not re.fullmatch(r"[0-9a-f]{40}", digest)
         or metadata.get("initial_release") is not False
@@ -128,7 +198,7 @@ def validate_metadata(metadata: dict) -> None:
         raise ValueError("Invalid previous release identity")
 
 
-def prepare(output: Path) -> dict:
+def prepare(output: Path) -> ReleaseMetadata:
     environment = os.environ
     tag = environment["GITHUB_REF_NAME"]
     repository = environment["GITHUB_REPOSITORY"]
@@ -183,13 +253,17 @@ def prepare(output: Path) -> dict:
     previous = None
     previous_digest = None
     if stable:
-        previous = api(f"repos/{repository}/releases/latest")["tag_name"]
+        latest_release = _as_dict(api(f"repos/{repository}/releases/latest"))
+        latest_tag = latest_release.get("tag_name")
+        if not isinstance(latest_tag, str):
+            raise ValueError("Latest release is missing tag_name")
+        previous = latest_tag
         previous_digest = tag_commit(repository, previous)
     elif environment.get("ALLOW_INITIAL_RELEASE") != "true":
         raise ValueError(
             "No previous stable release; explicit initial-release approval is required"
         )
-    metadata = {
+    metadata: ReleaseMetadata = {
         "schema": SCHEMA,
         "repository": repository,
         "tag": tag,
@@ -226,7 +300,7 @@ def prepare(output: Path) -> dict:
     return metadata
 
 
-def asset_manifest(directory: Path) -> dict:
+def asset_manifest(directory: Path) -> dict[str, dict[str, object]]:
     entries = {path.name: path for path in directory.iterdir()}
     if set(entries) - {"release-handoff.json"} != ASSETS:
         raise ValueError("Release asset set is incomplete or unexpected")
@@ -245,9 +319,9 @@ def asset_manifest(directory: Path) -> dict:
     }
 
 
-def bind_manifest(metadata: dict, directory: Path) -> dict:
+def bind_manifest(metadata: Mapping[str, object], directory: Path) -> ReleaseMetadata:
     """Bind reused successful build artifacts to the final audit's attempt."""
-    expected = {
+    expected: dict[str, object] = {
         "repository": os.environ["GITHUB_REPOSITORY"],
         "tag": os.environ["GITHUB_REF_NAME"],
         "source_digest": os.environ["GITHUB_SHA"],
@@ -255,11 +329,16 @@ def bind_manifest(metadata: dict, directory: Path) -> dict:
     }
     if any(metadata.get(key) != value for key, value in expected.items()):
         raise ValueError("Publication metadata differs from the final audit workflow")
-    metadata = {**metadata, "run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"])}
-    validate_metadata(metadata)
-    require_current_source(metadata)
-    metadata["assets"] = asset_manifest(directory)
-    return metadata
+    updated = as_release_metadata(
+        {
+            **metadata,
+            "run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
+        }
+    )
+    validate_metadata(updated)
+    require_current_source(updated)
+    updated["assets"] = asset_manifest(directory)
+    return updated
 
 
 def main() -> None:

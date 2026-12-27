@@ -1,6 +1,6 @@
 # Roadmap
 
-Updated 2026-12-26. This file is the forward plan. It records brief shipped
+Updated 2026-12-27. This file is the forward plan. It records brief shipped
 prerequisites only where remaining work depends on them; full shipped work
 belongs in [CHANGELOG.md](CHANGELOG.md), implementation detail belongs in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the product reasoning behind
@@ -94,9 +94,16 @@ by being correct, quiet, and predictable, not by being large.
 
 ### What is next and why
 
-With the shipped 0.16.0 baseline verified on clean main and installed locally,
-all actionable code defects in the current queue are resolved. Remaining work
-falls into three tracks ordered by external gates and dependencies:
+Version `0.17.0` (pending publication on clean main) completes four internal
+post-1.0-prep engineering foundations ahead of weighted plans: the typed
+shared-pool ADR (`docs/adr/0001-typed-shared-pools.md`) and additive
+`CreditBalance` contract, equal-mass and Roelofs bias-corrected calibration
+metrics with clustered block standard errors backed by a sanitized replay
+corpus, per-module LCOV floors plus a curated pure-core mutation runner, and the
+POSIX `tools/check.sh` contributor gate alongside strict `mypy` across all
+13 Python modules. With the verified `0.16.0` baseline installed locally and
+all actionable code defects resolved, remaining queue items fall into three
+tracks ordered by external gates and dependencies:
 
 1. **Open GitHub issues (3 remaining, external or human-gated):**
    - [#245](https://github.com/blisspixel/quotabot/issues/245) (*activity
@@ -123,14 +130,23 @@ falls into three tracks ordered by external gates and dependencies:
      installed `2026-07-28` MCP client tests prevent shipping unverified runtime
      or privacy claims.
 3. **Post-1.0 roadmap sequencing (why dependencies go in this order):**
-   - Model quota as a **typed shared pool** before admitting weighted plans
-     (GLM, Copilot) or credit-backed fallback visibility so multi-product
-     percentages and paid spend limits cannot be conflated with linear quota.
-   - Follow with rolling-origin routing evaluation, formal lease state
-     verification, boundary mutation testing, oversized-module decomposition
-     behind stable ports, and admission-gated new providers.
+   - Build weighted plans (GLM, Copilot) and explicit credit-backed fallback
+     visibility directly on the shipped typed shared-pool ADR and
+     `CreditBalance` contract so multi-product percentages and paid spend
+     limits cannot be conflated with linear quota.
+   - Follow with rolling-origin routing evaluation on the replay corpus, formal
+     lease state verification, expanded boundary mutation testing,
+     oversized-module decomposition behind stable ports, and admission-gated
+     new providers.
 
 ### December release waves
+
+Version 0.17.0 (pending publication, building on [0.16.0](#release-evidence-for-0160))
+delivers the typed shared-pool ADR and fail-closed `CreditBalance` model,
+upgraded calibration evaluation (`equal_mass_ece`, `debiased_ece`,
+`brier_block_se`) with a versioned replay corpus, eight per-module LCOV floors
+and a pure-core mutation runner, the POSIX `tools/check.sh` contributor gate,
+and strict `mypy` across all 13 Python files.
 
 The [0.16.0 release](#release-evidence-for-0160) (building on [0.15.1](#release-evidence-for-0151))
 adds built-in status-only Higgsfield subscription credit tracking (plan,

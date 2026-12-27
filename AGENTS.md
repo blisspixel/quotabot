@@ -78,8 +78,11 @@ Do not restate versions here. Confirm resolved tool versions before running
 gates, and keep pub and pip resolution locked (`--enforce-lockfile`,
 `--require-hashes`).
 
-- **Windows portable contributor gate:** `pwsh tools/check.ps1` (space-safe Dart
-  and Flutter wrapper; run native-asset commands serially within a package).
+- **Portable contributor gates:** `pwsh tools/check.ps1` (Windows) and
+  `bash tools/check.sh` (macOS / Linux) wrap space-safe Dart and Flutter paths,
+  run native-asset commands serially within a package, and enforce overall plus
+  per-module LCOV floors. `python tools/mutation_check.py` runs curated
+  pure-core semantic mutants in an isolated copy of `collector/`.
 - **Source setup:** `pwsh tools/setup.ps1` (Windows) or `bash tools/setup.sh`
   (macOS / Linux). Missing desktop OS build tools on Windows, macOS, or Linux
   skip the tray app automatically and still install the CLI.

@@ -46,7 +46,7 @@ import 'package:quotabot_collector/webhook.dart';
 /// Live reads may contact provider metadata endpoints and refresh bounded local
 /// state.
 
-const _version = '0.16.0';
+const _version = '0.17.0';
 
 /// Documented, stable CLI exit codes a shell or agent can branch on:
 /// 0 success; 64 usage error (bad arguments or an unknown provider); 65 a
@@ -6089,6 +6089,20 @@ void _printCalibration(
       '${overall.horizonHours}h horizon',
     ),
   );
+  if (overall.equalMassEce != null ||
+      overall.debiasedEce != null ||
+      overall.brierBlockSe != null) {
+    final extra = <String>[
+      if (overall.equalMassEce != null)
+        'equal-mass ECE ${overall.equalMassEce!.toStringAsFixed(3)}',
+      if (overall.debiasedEce != null)
+        'debiased ECE ${overall.debiasedEce!.toStringAsFixed(3)}',
+      if (overall.brierBlockSe != null)
+        'block SE ${overall.brierBlockSe!.toStringAsFixed(3)} '
+            '(${overall.distinctBlocks} blocks)',
+    ];
+    print(style.dim('  ${extra.join(', ')}'));
+  }
   print(
     style.dim(
       '  calibration agreement is 1 - ECE; it is not forecast accuracy\n',

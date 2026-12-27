@@ -71,6 +71,10 @@ class CalibrationReport {
   final double? brier;
   final double? brierSkill;
   final double? ece;
+  final double? equalMassEce;
+  final double? debiasedEce;
+  final double? brierBlockSe;
+  final int distinctBlocks;
   final double? calibration;
   final int spanDays;
   final int horizonHours;
@@ -83,6 +87,10 @@ class CalibrationReport {
     required this.brier,
     this.brierSkill,
     required this.ece,
+    this.equalMassEce,
+    this.debiasedEce,
+    this.brierBlockSe,
+    this.distinctBlocks = 0,
     required this.calibration,
     required this.spanDays,
     required this.horizonHours,
@@ -112,6 +120,10 @@ class CalibrationReport {
         if (brier != null) 'brier_score': brier,
         if (brierSkill != null) 'brier_skill': brierSkill,
         if (ece != null) 'expected_calibration_error': ece,
+        if (equalMassEce != null) 'equal_mass_ece': equalMassEce,
+        if (debiasedEce != null) 'debiased_ece': debiasedEce,
+        if (brierBlockSe != null) 'brier_block_se': brierBlockSe,
+        'distinct_blocks': distinctBlocks,
         if (calibration != null) 'calibration': calibration,
         'headline_ready': headlineReady,
         'minimum_headline_samples': kMinCalibrationHeadlineSamples,
@@ -211,10 +223,106 @@ _Samples _replay(
   return _Samples(predicted, outcomes, predictedAt, seriesKeys, spanDays);
 }
 
+({double? equalMassEce, double? debiasedEce}) _computeEqualMassAndDebiasedEce(
+  List<double> predicted,
+  List<int> outcomes,
+  int bins,
+) {
+  final n = predicted.length;
+  if (n == 0 || bins <= 0) {
+    return (equalMassEce: null, debiasedEce: null);
+  }
+  final order = [for (var i = 0; i < n; i++) i]..sort((a, b) {
+      final cmp = predicted[a].compareTo(predicted[b]);
+      return cmp != 0 ? cmp : a.compareTo(b);
+    });
+  final k = math.min(bins, n);
+  final baseSize = n ~/ k;
+  final extra = n % k;
+
+  var equalMass = 0.0;
+  var multiTotal = 0;
+  final binStats = <({int size, double diffSq, double bias})>[];
+  var cursor = 0;
+  for (var b = 0; b < k; b++) {
+    final size = baseSize + (b < extra ? 1 : 0);
+    var sumP = 0.0;
+    var sumO = 0;
+    for (var j = 0; j < size; j++) {
+      final idx = order[cursor + j];
+      sumP += predicted[idx];
+      sumO += outcomes[idx];
+    }
+    cursor += size;
+    final meanP = sumP / size;
+    final obs = sumO / size;
+    equalMass += (size / n) * (meanP - obs).abs();
+    if (size >= 2) {
+      multiTotal += size;
+      final diff = obs - meanP;
+      final bias = (obs * (1.0 - obs)) / (size - 1);
+      binStats.add((size: size, diffSq: diff * diff, bias: bias));
+    }
+  }
+
+  double? debiased;
+  if (multiTotal > 0) {
+    var correctedL2 = 0.0;
+    for (final stat in binStats) {
+      correctedL2 += (stat.size / multiTotal) * (stat.diffSq - stat.bias);
+    }
+    debiased = math.sqrt(math.max(0.0, correctedL2));
+  }
+  return (equalMassEce: equalMass, debiasedEce: debiased);
+}
+
+({int distinctBlocks, double? blockSe}) _computeBlockBrierSe(
+  List<double> predicted,
+  List<int> outcomes,
+  List<String> blockKeys,
+) {
+  final n = predicted.length;
+  if (n == 0 || blockKeys.length != n) {
+    return (distinctBlocks: 0, blockSe: null);
+  }
+  final sums = <String, double>{};
+  final counts = <String, int>{};
+  for (var i = 0; i < n; i++) {
+    final key = blockKeys[i];
+    final err = predicted[i] - outcomes[i];
+    sums[key] = (sums[key] ?? 0.0) + err * err;
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+  final blockCount = sums.length;
+  if (blockCount < 2) {
+    return (distinctBlocks: blockCount, blockSe: null);
+  }
+  final blockMeans = [
+    for (final entry in sums.entries) entry.value / counts[entry.key]!,
+  ];
+  final meanBlockBrier =
+      blockMeans.fold<double>(0.0, (a, b) => a + b) / blockCount;
+  var sqDevSum = 0.0;
+  for (final mean in blockMeans) {
+    final d = mean - meanBlockBrier;
+    sqDevSum += d * d;
+  }
+  final variance = sqDevSum / (blockCount - 1);
+  return (
+    distinctBlocks: blockCount,
+    blockSe: math.sqrt(variance / blockCount),
+  );
+}
+
 /// Scores pooled prediction/outcome pairs into a [CalibrationReport] (Brier,
-/// Brier skill over base rate, ECE, and a [bins]-bucket reliability diagram).
-/// Null scores when there is nothing to grade. Pure.
-CalibrationReport _score(_Samples s, int horizonHours, int bins) {
+/// Brier skill over base rate, ECE, equal-mass/debiased ECE, block-clustered
+/// Brier SE, and a [bins]-bucket reliability diagram). Pure.
+CalibrationReport _score(
+  _Samples s,
+  int horizonHours,
+  int bins, {
+  List<String>? blockKeys,
+}) {
   final predicted = s.predicted;
   final outcomes = s.outcomes;
   final n = predicted.length;
@@ -226,6 +334,10 @@ CalibrationReport _score(_Samples s, int horizonHours, int bins) {
       brier: null,
       brierSkill: null,
       ece: null,
+      equalMassEce: null,
+      debiasedEce: null,
+      brierBlockSe: null,
+      distinctBlocks: 0,
       calibration: null,
       spanDays: s.spanDays,
       horizonHours: horizonHours,
@@ -267,6 +379,17 @@ CalibrationReport _score(_Samples s, int horizonHours, int bins) {
       count: cnt[b],
     ));
   }
+  final adaptive = _computeEqualMassAndDebiasedEce(predicted, outcomes, bins);
+  final windowSecs = math.max(1, horizonHours) * 3600;
+  final resolvedBlockKeys = blockKeys ??
+      [
+        for (var i = 0; i < n; i++)
+          (i < s.predictedAt.length && i < s.series.length)
+              ? '${s.series[i]}\u0000${s.predictedAt[i] ~/ windowSecs}'
+              : '$i',
+      ];
+  final blockStats =
+      _computeBlockBrierSe(predicted, outcomes, resolvedBlockKeys);
   return CalibrationReport(
     samples: n,
     events: events,
@@ -274,6 +397,10 @@ CalibrationReport _score(_Samples s, int horizonHours, int bins) {
     brier: brier,
     brierSkill: brierSkill,
     ece: ece,
+    equalMassEce: adaptive.equalMassEce,
+    debiasedEce: adaptive.debiasedEce,
+    brierBlockSe: blockStats.blockSe,
+    distinctBlocks: blockStats.distinctBlocks,
     calibration: (1 - ece).clamp(0.0, 1.0).toDouble(),
     spanDays: s.spanDays,
     horizonHours: horizonHours,
@@ -684,6 +811,9 @@ class HorizonCalibrationBucket {
   final double? brier;
   final double? brierSkill;
   final double? ece;
+  final double? equalMassEce;
+  final double? debiasedEce;
+  final double? brierBlockSe;
   final double? calibration;
 
   const HorizonCalibrationBucket({
@@ -696,6 +826,9 @@ class HorizonCalibrationBucket {
     this.brier,
     this.brierSkill,
     this.ece,
+    this.equalMassEce,
+    this.debiasedEce,
+    this.brierBlockSe,
     this.calibration,
   });
 
@@ -720,6 +853,9 @@ class HorizonCalibrationBucket {
         if (brier != null) 'brier_score': brier,
         if (brierSkill != null) 'brier_skill': brierSkill,
         if (ece != null) 'expected_calibration_error': ece,
+        if (equalMassEce != null) 'equal_mass_ece': equalMassEce,
+        if (debiasedEce != null) 'debiased_ece': debiasedEce,
+        if (brierBlockSe != null) 'brier_block_se': brierBlockSe,
         if (calibration != null) 'calibration': calibration,
       };
 }
@@ -819,6 +955,7 @@ class _HorizonAccumulator {
   final List<double> shipped = [];
   final List<double> profile = [];
   final List<int> outcomes = [];
+  final List<String> sampleEpisodes = [];
   final Set<String> episodes = {};
   final Set<String> exhaustedEpisodes = {};
 }
@@ -923,6 +1060,7 @@ LongHorizonCalibrationReport horizonCalibrationAcross(
       acc.shipped.add(pShipped);
       acc.profile.add(pProfile);
       acc.outcomes.add(outcome);
+      acc.sampleEpisodes.add(episodeKey);
       acc.episodes.add(episodeKey);
       if (outcome == 1) acc.exhaustedEpisodes.add(episodeKey);
 
@@ -973,6 +1111,7 @@ LongHorizonCalibrationReport horizonCalibrationAcross(
       _Samples(acc.shipped, acc.outcomes, const [], const [], 0),
       0,
       bins,
+      blockKeys: acc.sampleEpisodes,
     );
     totalEvents += scored.events;
     var profileBrierSum = 0.0;
@@ -990,6 +1129,9 @@ LongHorizonCalibrationReport horizonCalibrationAcross(
       brier: scored.brier,
       brierSkill: scored.brierSkill,
       ece: scored.ece,
+      equalMassEce: scored.equalMassEce,
+      debiasedEce: scored.debiasedEce,
+      brierBlockSe: scored.brierBlockSe,
       calibration: scored.calibration,
     ));
     shadowReports.add(HorizonShadowComparisonBucket(

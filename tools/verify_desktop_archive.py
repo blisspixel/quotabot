@@ -130,43 +130,47 @@ def _archive_entries(
                     raise DesktopArchiveError(
                         "desktop archive contains too many entries"
                     )
-                if sum(entry.size for entry in members) > MAX_UNCOMPRESSED_BYTES:
+                if sum(member.size for member in members) > MAX_UNCOMPRESSED_BYTES:
                     raise DesktopArchiveError(
                         "desktop archive expands beyond the size limit"
                     )
-                for entry in members:
+                for member in members:
                     if not (
-                        entry.isfile()
-                        or entry.isdir()
-                        or entry.issym()
-                        or entry.islnk()
+                        member.isfile()
+                        or member.isdir()
+                        or member.issym()
+                        or member.islnk()
                     ):
                         raise DesktopArchiveError(
-                            f"archive contains a special file: {entry.name}"
+                            f"archive contains a special file: {member.name}"
                         )
-                    if entry.islnk():
+                    if member.islnk():
                         raise DesktopArchiveError(
-                            f"tar archive contains a hard link: {entry.name}"
+                            f"tar archive contains a hard link: {member.name}"
                         )
-                    if entry.issym():
-                        _validate_link(entry.name, entry.linkname)
-                    elif entry.isfile() and entry.size > 0:
-                        normalized = _normalized_entry(entry.name)
-                        nonempty_regular.add(normalized)
-                        if entry.mode & 0o111:
-                            executable_regular.add(normalized)
-                names = [entry.name for entry in members]
+                    if member.issym():
+                        _validate_link(member.name, member.linkname)
+                    elif member.isfile() and member.size > 0:
+                        member_path = _normalized_entry(member.name)
+                        nonempty_regular.add(member_path)
+                        if member.mode & 0o111:
+                            executable_regular.add(member_path)
+                names = [member.name for member in members]
         except (OSError, tarfile.TarError) as error:
             raise DesktopArchiveError(f"invalid tar archive: {error}") from error
 
-    normalized = tuple(
-        entry for entry in (_normalized_entry(name) for name in names) if entry != "."
+    normalized_entries = tuple(
+        item for item in (_normalized_entry(name) for name in names) if item != "."
     )
-    if not normalized:
+    if not normalized_entries:
         raise DesktopArchiveError("desktop archive is empty")
-    if len(normalized) != len(set(normalized)):
+    if len(normalized_entries) != len(set(normalized_entries)):
         raise DesktopArchiveError("desktop archive contains duplicate paths")
-    return normalized, frozenset(nonempty_regular), frozenset(executable_regular)
+    return (
+        normalized_entries,
+        frozenset(nonempty_regular),
+        frozenset(executable_regular),
+    )
 
 
 def _sha256(path: Path) -> str:
@@ -203,6 +207,7 @@ def _require_shape(
         {entry.casefold() for entry in entries}
     ) != len(entries):
         raise DesktopArchiveError("desktop archive has case-colliding paths")
+    prefixes: tuple[str, ...]
     if operating_system == "windows":
         required = {"quotabot.exe"}
         prefixes = ("data/flutter_assets/",)
