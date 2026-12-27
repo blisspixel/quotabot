@@ -4,6 +4,27 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+## 0.18.0 - 2026-12-27
+
+- Compare quota forecasts against later, unseen days with
+  `quotabot calibration --json`. The new `rolling_origin` section reports
+  paired errors, fallback counts and day-level uncertainty. This offline
+  comparison leaves live routing unchanged.
+- Protect active reservations when a lease file is incomplete, oversized
+  or contains duplicate identities. Conflicting updates fail and the
+  original file stays intact for recovery.
+- Check optional fitr measurements against the live Ollama artifact, a
+  recent single-GPU observation, task coverage and the validity interval.
+  Replacing a model under the same tag can no longer carry a measurement
+  across artifacts. The upstream exporter is still pending.
+- Add a route-only first question to the desktop activity study with
+  `--activity-study --route-only`. A separate offline tool checks successive
+  account reports and an optional independent count without printing raw
+  activity. The default dashboard stays unchanged.
+- Exercise 4,096 reservation histories, require all 18 semantic mutations
+  to be caught in Linux CI, and enforce coverage floors for ten collector
+  modules. Refresh SQLite, native build tools and desktop notifications.
+
 ## 0.17.0 - 2026-12-27
 
 - Document typed shared-pool semantics in

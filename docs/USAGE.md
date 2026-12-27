@@ -1135,6 +1135,15 @@ skill over the base rate. JSON retains provisional scores with exact sample
 counts. Burn-lookback self-tuning fits on earlier history, leaves a forecast
 horizon gap, and must improve on a later 25 percent holdout before it is accepted.
 
+To check how well the lookback choice held up over time, run
+`quotabot calibration --json` and read `rolling_origin`. Each entry in
+`folds` grades one completed UTC day using a choice made from earlier days.
+A positive `brier_improvement` means lower average error than the default
+on those same forecasts. A negative value means the default did better.
+An empty `folds` list means there is too little eligible history to compare.
+This [offline comparison](ROUTING-MATH.md#rolling-evaluation) changes no
+settings or routes.
+
 `quotabot report` prints a privacy-safe weekly quota-health Markdown report with
 the current recommendation, decision id, evidence source, provider headroom,
 reset times, seven-day history
