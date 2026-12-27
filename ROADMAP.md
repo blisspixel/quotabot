@@ -1,6 +1,6 @@
 # Roadmap
 
-Updated 2026-12-25. This file is the forward plan. It records brief shipped
+Updated 2026-12-26. This file is the forward plan. It records brief shipped
 prerequisites only where remaining work depends on them; full shipped work
 belongs in [CHANGELOG.md](CHANGELOG.md), implementation detail belongs in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the product reasoning behind
@@ -92,9 +92,47 @@ by being correct, quiet, and predictable, not by being large.
 
 ## Next
 
+### What is next and why
+
+With the shipped 0.16.0 baseline verified on clean main and installed locally,
+all actionable code defects in the current queue are resolved. Remaining work
+falls into three tracks ordered by external gates and dependencies:
+
+1. **Open GitHub issues (3 remaining, external or human-gated):**
+   - [#245](https://github.com/blisspixel/quotabot/issues/245) (*activity
+     breakdown beside the recommended route*): UI/CLI trials and keyboard checks
+     passed, and closing this gate requires first-time human participant
+     comprehension timings before adding a permanent desktop panel.
+   - [#243](https://github.com/blisspixel/quotabot/issues/243) (*portable
+     activity producer independent of Omarchy*): Linux Codex buckets and schema
+     parity landed; closure requires a signed-in native macOS Codex observation
+     across a provider day-rollover boundary plus an independent dated
+     comparison.
+   - [#238](https://github.com/blisspixel/quotabot/issues/238) (*optional fitr
+     evidence when naming a local model*): quotabot's fail-closed reader wiring
+     is complete across CLI, MCP, HTTP, and desktop; closure waits on the
+     upstream `fitr export --quotabot` producer in `blisspixel/fitr`.
+2. **Remaining pre-1.0 evidence and trust gates (why 1.0 stays held):**
+   - **Code signing activation:** exact Windows PE and macOS Mach-O
+     inventories and isolated signer workflows exist because unsigned downloads
+     are the main install trust gap, but owner identity provisioning and
+     protected rehearsals cannot run from hosted CI alone.
+   - **Native macOS/Linux account and assistive checks:** signed-in natural
+     states, screen-reader smoke, Claude credential-policy resolution ahead of
+     macOS Keychain discovery, upstream local `on_device` producer proof, and
+     installed `2026-07-28` MCP client tests prevent shipping unverified runtime
+     or privacy claims.
+3. **Post-1.0 roadmap sequencing (why dependencies go in this order):**
+   - Model quota as a **typed shared pool** before admitting weighted plans
+     (GLM, Copilot) or credit-backed fallback visibility so multi-product
+     percentages and paid spend limits cannot be conflated with linear quota.
+   - Follow with rolling-origin routing evaluation, formal lease state
+     verification, boundary mutation testing, oversized-module decomposition
+     behind stable ports, and admission-gated new providers.
+
 ### December release waves
 
-Version 0.16.0 (pending publication, building on [0.15.1](#release-evidence-for-0151))
+The [0.16.0 release](#release-evidence-for-0160) (building on [0.15.1](#release-evidence-for-0151))
 adds built-in status-only Higgsfield subscription credit tracking (plan,
 remaining media credits, and latest positive subscription grant via the local
 `@higgsfield/cli`) while keeping media credits excluded from coding routes.
@@ -327,6 +365,16 @@ context, Lemonade composite exclusions, metadata deadlines and response bounds,
 and draft publication handling. These reproducible fixes do not supply native LM Link,
 forwarded-endpoint, idle-machine, or real-account proof. The second-round record
 is in the existing [code-quality review](docs/research/2026-09-30-code-quality.md#second-round-against-0117).
+
+<a id="release-evidence-for-0160"></a>
+
+[Version 0.16.0](https://github.com/blisspixel/quotabot/releases/tag/v0.16.0),
+desktop build 90, shipped from `baa78a8a611cf9527ba3878363a124625de4f54e`. All fourteen immutable assets passed
+checksum and provenance verification. Published installations and upgrades from
+0.15.1 passed on Linux, macOS and Windows.
+[Main CI](https://github.com/blisspixel/quotabot/actions/runs/52036245013),
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/52043048067) and
+[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/52055295503).
 
 <a id="release-evidence-for-0151"></a>
 
@@ -890,7 +938,7 @@ plan semantics remain uneven.
 
 ## Current state
 
-The current line, **0.15.1**, is the stable release version and includes the
+The current line, **0.16.0**, is the stable release version and includes the
 shipped hardening recorded in [CHANGELOG](CHANGELOG.md); [Next](#next) owns
 remaining work. The stable line contains the implemented core of the first three
 milestones below: the truthful substrate (0.6), one
@@ -929,16 +977,16 @@ milestone sections below.
 
 | Gate | State | Current evidence | What remains |
 |---|---|---|---|
-| Core contracts and automated quality | Stable 0.15.1 | Analysis, coverage, schema, security, and release-policy gates are automated; the routing-fallback, partial-cache, exact-identity, profile-isolation, Latest-release, wait-to-reserve handoff, PQ-TLS policy, and install-lifecycle regressions are covered; the 0.15.1 immutable release and unpinned three-OS Latest smoke passed; earlier live RC-to-stable evidence remains historical | Keep the current stable line green and resolve any new reproducible defect before signing activation |
-| Integration trust boundary | Stable 0.15.1 baseline | Loopback, exact-server authentication before bearer disclosure, pseudonymous unauthenticated account labels, request-body deadlines, bounded MCP requests and sessions, proxy-independent Python MCP transport, exact idempotency, LiteLLM reservation behavior, strict PQ-TLS profile guardrails, and reviewed optional dependency locks are enforced and tested | Keep packaged guidance and live integration smoke current while field testing continues |
+| Core contracts and automated quality | Stable 0.16.0 | Analysis, coverage, schema, security, and release-policy gates are automated; the routing-fallback, partial-cache, exact-identity, profile-isolation, Latest-release, wait-to-reserve handoff, PQ-TLS policy, Higgsfield status-only boundary, and install-lifecycle regressions are covered; the 0.16.0 immutable release and unpinned three-OS Latest smoke passed; earlier live RC-to-stable evidence remains historical | Keep the current stable line green and resolve any new reproducible defect before signing activation |
+| Integration trust boundary | Stable 0.16.0 baseline | Loopback, exact-server authentication before bearer disclosure, pseudonymous unauthenticated account labels, request-body deadlines, bounded MCP requests and sessions, proxy-independent Python MCP transport, exact idempotency, LiteLLM reservation behavior, strict PQ-TLS profile guardrails, and reviewed optional dependency locks are enforced and tested | Keep packaged guidance and live integration smoke current while field testing continues |
 | Provider truth and drift handling | Partial | Drift fails closed; the existing Claude flow has technical live evidence, while current credential-policy compatibility is unresolved; token parsing, account cleanup, disconnect, parser, and cache provenance have deterministic coverage | Establish a supported Claude metadata path before further grant work; validate idle refresh through permitted paths, current Fable entitlement, Windows evidence, and remaining provider response shapes |
 | Native provider evidence | Partial | Windows has reported evidence; WSL covers truthful Linux failure behavior | Link dated Windows evidence and verify natural states on native macOS and Linux |
 | Provider-ID cache continuity | Stable 0.10.1 | The bounded coordinator, exact role validation, mixed-version locks, durable prepared receipts, crash recovery, branch-conflict quarantine, and empty shipped alias map passed [ordinary hosted CI](https://github.com/blisspixel/quotabot/actions/runs/33542805801), the immutable [candidate release](https://github.com/blisspixel/quotabot/releases/tag/v0.10.1-rc.1), and the complete [three-OS lifecycle](https://github.com/blisspixel/quotabot/actions/runs/33562140830) | Add an alias only for a real provider rename and retain the same fail-closed migration evidence when one exists |
-| Installation and update | Stable 0.15.1 | The immutable stable release, unpinned GitHub Latest smoke, three-OS stable-channel, clean install, prior-stable upgrade, persistence, source-setup, desktop installation, Windows/Linux startup, and macOS bundle checks passed; earlier releases retain a historical live RC-to-stable update record | Repeat the complete path on the signed rehearsal and frozen 1.0 candidate |
+| Installation and update | Stable 0.16.0 | The immutable stable release, unpinned GitHub Latest smoke, three-OS stable-channel, clean install, prior-stable upgrade, persistence, source-setup, desktop installation, Windows/Linux startup, and macOS bundle checks passed; earlier releases retain a historical live RC-to-stable update record | Repeat the complete path on the signed rehearsal and frozen 1.0 candidate |
 | Native signing | Repository-ready; inactive | Exact Windows PE and macOS Mach-O inventories and deltas, isolated signer jobs, protected nonpublishing rehearsal workflows, reviewed `main` and `v*` environment policies, deterministic policy and failure tests, credential-free packaging, bounded receipts, and exact draft-asset re-verification are implemented for CLI and desktop; current published artifacts remain unsigned | Provision both owner identities and the exact protected-environment values and secrets, pass native protected rehearsals, activate both modes, and retain one signed 0.x lifecycle record |
 | First-run and recommendation comprehension | Ready for evidence | `doctor`, desktop, `suggest`, and `top` share one explanation and decision receipt | Prove on native hosts that a new user understands the route, reason, evidence, spend class, and fallback |
 | Accessibility and operator diagnostics | Partial | Automated scaling, labels, targets, contrast, failure-state, and support-safe diagnostic coverage exists | Complete native keyboard and screen-reader smoke and verify every critical failure is actionable |
-| Release rehearsal | Stable 0.15.1 baseline complete | The stable release completed the tag, exact 14-asset set, checksum, provenance, fresh download, install, upgrade, state, exact self-update, source setup, immutable publication, unpinned Latest acquisition, and installed stable-channel assertion | Run a signed 0.x rehearsal, then repeat on the frozen 1.0 candidate with interactive provider and accessibility evidence |
+| Release rehearsal | Stable 0.16.0 baseline complete | The stable release completed the tag, exact 14-asset set, checksum, provenance, fresh download, install, upgrade, state, exact self-update, source setup, immutable publication, unpinned Latest acquisition, and installed stable-channel assertion | Run a signed 0.x rehearsal, then repeat on the frozen 1.0 candidate with interactive provider and accessibility evidence |
 
 Version numbers are not project phases. The logical 0.6 through 0.8 milestones
 shipped together in 0.8.0, and 0.9.0 followed. Use patches on the current stable
