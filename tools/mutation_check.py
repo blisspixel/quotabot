@@ -30,6 +30,46 @@ class Mutant:
 
 MUTANTS: tuple[Mutant, ...] = (
     Mutant(
+        id="leases.expiry_inclusive",
+        rel_path="lib/leases.dart",
+        invariant="A lease expires exactly at its deadline.",
+        target="bool activeAt(int now) => expiresAt > now;",
+        replacement="bool activeAt(int now) => expiresAt >= now;",
+        test_files=("test/lease_state_test.dart",),
+    ),
+    Mutant(
+        id="leases.accepts_duplicate_owner",
+        rel_path="lib/leases.dart",
+        invariant="A repeated lease id makes the ledger unavailable.",
+        target="if (!ids.add(lease.id) || (key != null && !keys.add(key))) {",
+        replacement="if (key != null && !keys.add(key)) {",
+        test_files=("test/lease_state_test.dart",),
+    ),
+    Mutant(
+        id="fitr.accepts_expired_pass",
+        rel_path="lib/fitr_evidence.dart",
+        invariant="An expired file cannot establish a measured pass.",
+        target="if (item.validUntil <= now) {",
+        replacement="if (item.validUntil < now) {",
+        test_files=("test/fitr_evidence_test.dart",),
+    ),
+    Mutant(
+        id="activity.accepts_duplicate_date",
+        rel_path="lib/src/parsing/codex.dart",
+        invariant="Duplicate provider dates must not silently overwrite counts.",
+        target="        counts.containsKey(date) ||\n",
+        replacement="",
+        test_files=("test/codex_account_activity_test.dart",),
+    ),
+    Mutant(
+        id="calibration.crosses_daily_origin",
+        rel_path="lib/src/calibration/rolling_origin.dart",
+        invariant="All fit outcomes precede the held-out UTC day.",
+        target="day + _day > now || deadline + _hour > day + _day",
+        replacement="day + _day > now",
+        test_files=("test/rolling_origin_test.dart",),
+    ),
+    Mutant(
         id="decision.alerts_drop_stale_guard",
         rel_path="lib/decision.dart",
         invariant="Stale cached candidates must not trigger fresh low-quota alerts.",
@@ -223,7 +263,7 @@ def copy_collector_workspace(source_dir: Path, destination_dir: Path) -> None:
     def ignore(_dir: str, names: list[str]) -> set[str]:
         ignored: set[str] = set()
         for name in names:
-            if name in {"coverage", "build"}:
+            if name in {"coverage", "build", ".dart_tool"}:
                 ignored.add(name)
         return ignored
 
@@ -241,6 +281,37 @@ def _default_dart_executable() -> str:
 CommandRunner = Callable[[list[str], Path, int], int]
 
 
+def test_verdict(exit_code: int, output: str) -> int:
+    """Only a completed test assertion failure can kill a mutant."""
+    failed = False
+    passed = False
+    success = None
+    for line in output.splitlines():
+        if not line.startswith("{"):
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        if event.get("type") == "done":
+            success = event.get("success")
+        if event.get("type") != "testDone" or event.get("skipped"):
+            continue
+        result = event.get("result")
+        if result == "error" or (event.get("hidden") and result == "failure"):
+            raise RuntimeError("Dart suite load or execution error")
+        if not event.get("hidden"):
+            failed |= result == "failure"
+            passed |= result == "success"
+    if exit_code == 0 and success is True and passed and not failed:
+        return 0
+    if exit_code == 1 and success is False and failed:
+        return 1
+    raise RuntimeError(f"incomplete or inconsistent Dart test run (exit {exit_code})")
+
+
 def _default_runner(command: list[str], cwd: Path, timeout_seconds: int) -> int:
     result = subprocess.run(
         command,
@@ -253,6 +324,8 @@ def _default_runner(command: list[str], cwd: Path, timeout_seconds: int) -> int:
         timeout=timeout_seconds,
         check=False,
     )
+    if command[1] == "test":
+        return test_verdict(result.returncode, result.stdout)
     return result.returncode
 
 
@@ -262,6 +335,7 @@ def run_mutations(
     collector_dir: Path = COLLECTOR_DIR,
     dart_executable: str | None = None,
     timeout_seconds: int = 120,
+    baseline_timeout_seconds: int = 1200,
     runner: CommandRunner | None = None,
 ) -> dict[str, object]:
     dart_exe = dart_executable or _default_dart_executable()
@@ -272,6 +346,13 @@ def run_mutations(
     with tempfile.TemporaryDirectory(prefix="quotabot_mutation_") as tmp:
         workspace = Path(tmp) / "collector"
         copy_collector_workspace(collector_dir, workspace)
+        setup = [dart_exe, "pub", "get", "--enforce-lockfile"]
+        if exec_fn(setup, workspace, timeout_seconds) != 0:
+            raise RuntimeError("locked dependency resolution failed")
+        test = [dart_exe, "test", "--fail-fast", "--reporter=json"]
+        suites = sorted({path for mutant in mutants for path in mutant.test_files})
+        if exec_fn([*test, *suites], workspace, baseline_timeout_seconds) != 0:
+            raise RuntimeError("unmodified baseline tests failed")
 
         for mutant in mutants:
             target_file = workspace / mutant.rel_path
@@ -279,12 +360,19 @@ def run_mutations(
             mutated = apply_unique_mutation(original, mutant)
             try:
                 target_file.write_text(mutated, encoding="utf-8")
-                cmd = [dart_exe, "test", "--fail-fast", *mutant.test_files]
+                # With fail-fast a second running suite can emit a synthetic
+                # error when the first assertion fails. Serialize suites so a
+                # real execution error remains unambiguously an invalid run.
+                cmd = [*test, "--concurrency=1", *mutant.test_files]
                 exit_code = exec_fn(cmd, workspace, timeout_seconds)
+                if exit_code not in (0, 1):
+                    raise RuntimeError(f"unexpected test exit {exit_code}")
+            except (RuntimeError, subprocess.TimeoutExpired) as exc:
+                raise RuntimeError(f"invalid run for {mutant.id}: {exc}") from exc
             finally:
                 target_file.write_text(original, encoding="utf-8")
 
-            is_killed = exit_code != 0
+            is_killed = exit_code == 1
             if is_killed:
                 killed += 1
             results.append(
@@ -315,7 +403,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--filter", default="", help="Substring filter on mutant id.")
     parser.add_argument("--dart", default=None, help="Explicit dart executable path.")
     parser.add_argument("--min-kill-rate", type=float, default=100.0)
-    parser.add_argument("--timeout", type=int, default=120)
+    parser.add_argument("--timeout", type=int, default=120, help="Seconds per mutant.")
+    parser.add_argument(
+        "--baseline-timeout",
+        type=int,
+        default=1200,
+        help="Seconds for the unmodified union of all selected suites.",
+    )
     args = parser.parse_args(argv)
 
     selected = tuple(m for m in MUTANTS if not args.filter or args.filter in m.id)
@@ -332,6 +426,7 @@ def main(argv: list[str] | None = None) -> int:
         selected,
         dart_executable=args.dart,
         timeout_seconds=args.timeout,
+        baseline_timeout_seconds=args.baseline_timeout,
     )
     if args.json:
         print(json.dumps(summary, indent=2))

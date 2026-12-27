@@ -9,9 +9,9 @@ import shutil
 import struct
 import tempfile
 import unittest
+import unittest.mock
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest import mock
 
 from tools import native_code_inventory
 from tools.native_code_inventory import NativeInventoryError, inventory_native_code
@@ -451,7 +451,7 @@ class NativeCodeInventoryTests(unittest.TestCase):
                 return real_open(path, flags, mode)
 
             with (
-                mock.patch.object(
+                unittest.mock.patch.object(
                     native_code_inventory.os, "open", replace_before_open
                 ),
                 self.assertRaisesRegex(
@@ -479,7 +479,9 @@ class NativeCodeInventoryTests(unittest.TestCase):
                 return chunk
 
             with (
-                mock.patch.object(native_code_inventory.os, "read", append_during_read),
+                unittest.mock.patch.object(
+                    native_code_inventory.os, "read", append_during_read
+                ),
                 self.assertRaisesRegex(
                     NativeInventoryError,
                     "candidate file changed while read",
@@ -502,7 +504,7 @@ class NativeCodeInventoryTests(unittest.TestCase):
             for name, value, message in limits:
                 with (
                     self.subTest(limit=name),
-                    mock.patch.object(native_code_inventory, name, value),
+                    unittest.mock.patch.object(native_code_inventory, name, value),
                     self.assertRaisesRegex(NativeInventoryError, message),
                 ):
                     _inventory(root)
@@ -511,7 +513,7 @@ class NativeCodeInventoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with (
-                mock.patch.object(
+                unittest.mock.patch.object(
                     native_code_inventory.os,
                     "scandir",
                     side_effect=PermissionError(str(root)),
@@ -556,7 +558,9 @@ class NativeCodeInventoryTests(unittest.TestCase):
             manifest = root / "manifest.json"
             manifest.write_bytes(b"x" * 32)
             with (
-                mock.patch.object(native_code_inventory, "MAX_MANIFEST_BYTES", 16),
+                unittest.mock.patch.object(
+                    native_code_inventory, "MAX_MANIFEST_BYTES", 16
+                ),
                 self.assertRaisesRegex(
                     NativeInventoryError,
                     "expected inventory manifest is invalid",

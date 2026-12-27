@@ -11,6 +11,20 @@ and CocoaPods (macOS), or
 application still builds with `-Werror`. `tray_manager` 0.5.3 keeps that
 deprecation as a warning.
 
+## Contributor checks
+
+Run `pwsh tools/check.ps1` on Windows or `bash tools/check.sh` on macOS or
+Linux with Python 3.15, Node and the SDK above. The gates use locked package
+resolution, check Python types, and run both test suites with line coverage
+floors of 90% for the collector and 80% for desktop. Ten collector modules
+have additional floors. CLI subprocess tests run from source with the
+native asset mapping created by `dart test`.
+
+Run `python tools/mutation_check.py --json` to exercise the curated changes
+in an isolated collector copy. It resolves the lockfile, runs an unmodified
+baseline and requires completed assertion failures to detect mutations.
+Build failures, incomplete runs and suite loading errors fail verification.
+
 ## One-command setup
 
 From a fresh clone, a single idempotent script builds and installs the CLI and
@@ -52,8 +66,8 @@ drives, and 8.3 short names are not enough, because Dart reports the long path.
 
 For Windows desktop source builds, prefer a checkout whose absolute path
 contains no spaces, such as `C:\GitHub\quotabot`. Both `collector/pubspec.lock`
-and `app/pubspec.lock` resolve `native_toolchain_c` 0.19.3 (which addresses the
-MSVC source/output quoting defect in 0.19.2), though SDK remapping alone does
+and `app/pubspec.lock` resolve `native_toolchain_c` 0.19.7, which includes the
+MSVC source/output quoting fix from 0.19.3. SDK remapping alone does
 not cover space-containing checkout or hook-output paths across all native
 plugins. Keep the pinned toolchain and lockfiles; use a space-free checkout or
 the verified portable desktop release. A desktop compilation failure still

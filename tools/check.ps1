@@ -130,6 +130,8 @@ try {
         '--module-floor', 'lib/models.dart=92',
         '--module-floor', 'lib/analysis.dart=92',
         '--module-floor', 'lib/calibration.dart=92',
+        '--module-floor', 'lib/src/calibration/=92',
+        '--module-floor', 'lib/fitr_evidence.dart=80',
         '--module-floor', 'lib/leases.dart=90',
         '--module-floor', 'lib/drift.dart=85',
         '--module-floor', 'lib/src/parsing/=90',

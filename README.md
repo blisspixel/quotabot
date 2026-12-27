@@ -133,6 +133,11 @@ uninstall.
 | Inspect reported token activity | `quotabot activity` / `quotabot activity --codex-account` |
 | Inspect saved Omarchy account windows | `quotabot omarchy-accounts` |
 
+Activity describes past use. The optional Codex account view keeps provider
+dates separate from machine activity, with missing days shown as unknown.
+See the [account verification guide](docs/ACTIVITY-VERIFICATION.md) for
+the offline date and count comparison.
+
 ### Agent control & automation
 
 | Goal | Command |
@@ -155,15 +160,16 @@ calibration math lives in [docs/ROUTING-MATH.md](docs/ROUTING-MATH.md).
 ## Supported sources
 
 - **Cloud subscriptions and apps:** Claude, Codex, Antigravity / Gemini, Grok,
-  Cursor (passive plan detection), Windsurf / Devin, Kiro, and optional NVIDIA
-  NIM catalog reachability (`status_only`).
+  Cursor (passive plan detection), Windsurf / Devin, and Kiro.
+- **Status only:** NVIDIA NIM catalog reachability and Higgsfield media
+  credits via its signed-in CLI. Neither qualifies a coding route.
 - **Local runtimes:** Ollama, LM Studio, Lemonade, and llama.cpp
   (`llama-server` via loopback `/v1/models` and `/props`), reporting loaded
   models, active context, KV-aware memory fit when metadata is available, and
-  host RAM/VRAM evidence. Optional sealed `fitr.quotabot.evidence.v1` results
-  under `~/.fitr/results/*.quotabot.json` add verified benchmark pass status when
-  present without invoking external tools or mutating `~/.fitr`. Cloud-offloaded
-  and upstream routes are excluded from local budgets.
+  host RAM/VRAM evidence. Cloud-offloaded and upstream routes are excluded
+  from local budgets. An optional [fitr measurement](docs/SCHEMA.md#local-measurement-evidence)
+  can annotate a matching model, device and task. The reader has fixture
+  coverage while the upstream export is pending.
 - **Manual entries:** explicitly labeled as self-reported.
 
 Endpoints, auth behavior, scope limits, and multi-machine trade-offs are

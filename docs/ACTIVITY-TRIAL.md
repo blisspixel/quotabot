@@ -39,3 +39,28 @@ for each task. Include where you hesitated or lost your place. Identify
 whether a person or an outside agent operated the window. Keep repeats
 separate. After finishing, return the observations to the organizer or
 [issue #245](https://github.com/blisspixel/quotabot/issues/245).
+
+## Organizer comparison on current source
+
+Use one [source build](BUILDING.md) for both groups. The older pinned
+download above only supports the original trial. Assign each first-time
+participant to one command before they see the window. Balance the groups
+by input method and scale. Keep the build, window size and scale fixed
+within each comparison.
+
+```sh
+./quotabot --activity-study --route-only
+./quotabot --activity-study
+```
+
+The first command hides the activity control during the route question.
+Both groups get the same second question with the control available.
+Record first-answer correctness and time for each question, the assigned
+group, whether the table was opened during the first question, and any
+lost focus. Keep incorrect answers in the results. Report correctness
+alongside median time for correct answers in each group. Repeats and
+automated runs cannot establish first-use performance.
+
+No answers or results are saved. Share only the observation fields above.
+The comparison measures the cost of offering the disclosure in this fixture.
+It does not establish that activity explains a real account limit.

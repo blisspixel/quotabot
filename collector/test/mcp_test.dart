@@ -3637,6 +3637,8 @@ void main() {
 
     test('list_models and suggest_model load fitr evidence at MCP edge',
         () async {
+      const digest =
+          '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
       final fitrDir = Directory.systemTemp.createTempSync('quotabot_mcp_fitr_');
       addTearDown(() {
         setFitrDirOverrideForTesting(null);
@@ -3645,6 +3647,8 @@ void main() {
       File('${fitrDir.path}/qwen.quotabot.json').writeAsStringSync(
         jsonEncode({
           'schema': fitrEvidenceSchema,
+          'digest': digest,
+          'device_class': 'test-gpu-8192mib',
           'model': 'qwen2.5-coder:7b',
           'runtime': 'ollama',
           'verdict': 'pass',
@@ -3665,9 +3669,16 @@ void main() {
             account: 'local',
             kind: ProviderQuotaKind.local,
             asOf: _now,
+            localHardware: const LocalHardwareInfo(
+              asOf: _now,
+              gpuName: 'Test GPU',
+              gpuMemoryTotalBytes: 8 * 1024 * 1024 * 1024,
+              gpuCount: 1,
+            ),
             models: const [
               ModelInfo(
                 id: 'qwen2.5-coder:7b',
+                artifactDigest: digest,
                 local: true,
                 loaded: true,
                 loadedStateKnown: true,
@@ -3710,6 +3721,25 @@ void main() {
       final rec =
           suggested.structuredContent?['recommended'] as Map<String, dynamic>?;
       expect(rec?['measured_evidence'], isA<Map<String, dynamic>>());
+
+      File('${fitrDir.path}/qwen.quotabot.json').writeAsStringSync(
+        jsonEncode({
+          'schema': fitrEvidenceSchema,
+          'model': 'qwen2.5-coder:7b',
+          'runtime': 'ollama',
+          'verdict': 'pass',
+          'measured_at': _now - 600,
+          'valid_until': _now + 3600,
+          'tasks': ['simple'],
+        }),
+      );
+      final unbound = await testClient.callTool(
+        const CallToolRequest(name: 'suggest_model', arguments: {}),
+      );
+      expect(unbound.isError, isNot(true));
+      final fallback = unbound.structuredContent!['recommended'] as Map;
+      expect(fallback, isNot(contains('measured_evidence')));
+      expect(fallback['id'], rec!['id']);
     });
   });
 }

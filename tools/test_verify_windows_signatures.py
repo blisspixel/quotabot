@@ -13,9 +13,9 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest import mock
 
 from tools import verify_windows_signatures, windows_timestamp_policy
 from tools.native_code_inventory import inventory_native_code
@@ -428,7 +428,7 @@ class SignaturePolicyTests(unittest.TestCase):
 
             stdout = io.StringIO()
             with (
-                mock.patch.object(
+                unittest.mock.patch.object(
                     verify_windows_signatures,
                     "verify_windows_signatures",
                 ) as verifier,
@@ -465,7 +465,7 @@ class SignaturePolicyTests(unittest.TestCase):
             receipt.write_text('{"prior":true}\n', encoding="utf-8")
             payload = {"schema": "example.v1", "verified": True}
             with (
-                mock.patch.object(
+                unittest.mock.patch.object(
                     verify_windows_signatures.os,
                     "replace",
                     side_effect=OSError("private replacement failure"),
@@ -481,7 +481,7 @@ class SignaturePolicyTests(unittest.TestCase):
             )
 
             with (
-                mock.patch.object(
+                unittest.mock.patch.object(
                     verify_windows_signatures.os,
                     "fsync",
                     side_effect=OSError("private sync failure"),
@@ -509,7 +509,7 @@ class SignaturePolicyTests(unittest.TestCase):
             "schema": "quotabot.windows-signature-verification.v2",
             "verified": True,
         }
-        success_receipt = mock.Mock()
+        success_receipt = unittest.mock.Mock()
         success_receipt.to_dict.return_value = success_payload
         failure_body = {
             "schema": "quotabot.windows-signature-verification-error.v1",
@@ -548,13 +548,13 @@ class SignaturePolicyTests(unittest.TestCase):
                     stdout = io.StringIO()
                     stderr = io.StringIO()
                     patcher = (
-                        mock.patch.object(
+                        unittest.mock.patch.object(
                             verify_windows_signatures,
                             "verify_windows_signatures",
                             side_effect=error,
                         )
                         if error is not None
-                        else mock.patch.object(
+                        else unittest.mock.patch.object(
                             verify_windows_signatures,
                             "verify_windows_signatures",
                             return_value=result,
@@ -590,7 +590,7 @@ class SignaturePolicyTests(unittest.TestCase):
     def test_receipt_publication_failure_is_bounded_and_preserves_prior(
         self,
     ) -> None:
-        success_receipt = mock.Mock()
+        success_receipt = unittest.mock.Mock()
         success_receipt.to_dict.return_value = {
             "schema": "quotabot.windows-signature-verification.v2",
             "verified": True,
@@ -605,12 +605,12 @@ class SignaturePolicyTests(unittest.TestCase):
             receipt.write_text('{"prior":true}\n', encoding="utf-8")
             stdout = io.StringIO()
             with (
-                mock.patch.object(
+                unittest.mock.patch.object(
                     verify_windows_signatures,
                     "verify_windows_signatures",
                     return_value=success_receipt,
                 ),
-                mock.patch.object(
+                unittest.mock.patch.object(
                     verify_windows_signatures,
                     "_write_json_receipt",
                     side_effect=WindowsSignatureVerificationError(
@@ -829,7 +829,7 @@ class SignaturePolicyTests(unittest.TestCase):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
                 target = _write_signed_pe(Path(directory), valid)
                 with (
-                    mock.patch.object(windows_timestamp_policy, name, value),
+                    unittest.mock.patch.object(windows_timestamp_policy, name, value),
                     self.assertRaises(WindowsSignatureVerificationError) as caught,
                 ):
                     verify_windows_signatures._read_timestamp_message_imprint(target)
@@ -859,7 +859,7 @@ class SignaturePolicyTests(unittest.TestCase):
 
     def test_signtool_policy_rejects_oversized_output(self) -> None:
         with (
-            mock.patch.object(
+            unittest.mock.patch.object(
                 verify_windows_signatures,
                 "MAX_NATIVE_OUTPUT_BYTES",
                 4,
@@ -912,7 +912,9 @@ class SignaturePolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary_directory:
             oversized = Path(temporary_directory) / "oversized.exe"
             oversized.write_bytes(b"12")
-            with mock.patch.object(verify_windows_signatures, "MAX_TOOL_BYTES", 1):
+            with unittest.mock.patch.object(
+                verify_windows_signatures, "MAX_TOOL_BYTES", 1
+            ):
                 with self.assertRaisesRegex(
                     WindowsSignatureVerificationError,
                     "unavailable or untrusted",
@@ -928,7 +930,7 @@ class SignaturePolicyTests(unittest.TestCase):
                     verify_windows_signatures._tool_sha256(oversized)
 
     def test_native_environment_excludes_unrelated_secrets(self) -> None:
-        with mock.patch.dict(
+        with unittest.mock.patch.dict(
             os.environ,
             {"QUOTABOT_TEST_SECRET": "must-not-pass"},
             clear=False,
@@ -1019,12 +1021,12 @@ class SignaturePolicyTests(unittest.TestCase):
         for metadata, native_result, code in cases:
             with self.subTest(code=code):
                 with (
-                    mock.patch.object(
+                    unittest.mock.patch.object(
                         verify_windows_signatures,
                         "_run_native",
                         return_value=native_result,
                     ),
-                    mock.patch.object(
+                    unittest.mock.patch.object(
                         verify_windows_signatures,
                         "_read_authenticode_metadata",
                         return_value=metadata,
@@ -1133,17 +1135,17 @@ class SignaturePolicyTests(unittest.TestCase):
             )
 
         with (
-            mock.patch.object(
+            unittest.mock.patch.object(
                 verify_windows_signatures,
                 "_run_native",
                 side_effect=fake_native,
             ),
-            mock.patch.object(
+            unittest.mock.patch.object(
                 verify_windows_signatures,
                 "_read_authenticode_metadata",
                 return_value=metadata,
             ),
-            mock.patch.object(
+            unittest.mock.patch.object(
                 verify_windows_signatures,
                 "_read_timestamp_message_imprint",
                 return_value=windows_timestamp_policy.TimestampMessageImprint(
@@ -1195,7 +1197,7 @@ class SignaturePolicyTests(unittest.TestCase):
     def test_native_timeout_and_output_limits_fail_closed(self) -> None:
         executable = str(Path(sys.executable).resolve())
         with (
-            mock.patch.object(
+            unittest.mock.patch.object(
                 verify_windows_signatures,
                 "NATIVE_COMMAND_TIMEOUT_SECONDS",
                 0.05,
@@ -1212,7 +1214,7 @@ class SignaturePolicyTests(unittest.TestCase):
             )
 
         with (
-            mock.patch.object(
+            unittest.mock.patch.object(
                 verify_windows_signatures,
                 "MAX_NATIVE_OUTPUT_BYTES",
                 4,
@@ -1244,7 +1246,7 @@ class SignaturePolicyTests(unittest.TestCase):
             stderr=b"",
         )
         with (
-            mock.patch.object(
+            unittest.mock.patch.object(
                 verify_windows_signatures,
                 "_run_native",
                 return_value=completed,
@@ -1269,7 +1271,7 @@ class SignaturePolicyTests(unittest.TestCase):
         for native_result in invalid_results:
             with (
                 self.subTest(returncode=native_result.returncode),
-                mock.patch.object(
+                unittest.mock.patch.object(
                     verify_windows_signatures,
                     "_run_native",
                     return_value=native_result,
@@ -1302,17 +1304,17 @@ class SignaturePolicyTests(unittest.TestCase):
             stderr=b"",
         )
         with (
-            mock.patch.object(
+            unittest.mock.patch.object(
                 verify_windows_signatures,
                 "_run_native",
                 return_value=completed,
             ),
-            mock.patch.object(
+            unittest.mock.patch.object(
                 verify_windows_signatures,
                 "_read_authenticode_metadata",
                 return_value=metadata,
             ),
-            mock.patch.object(
+            unittest.mock.patch.object(
                 verify_windows_signatures,
                 "_read_timestamp_message_imprint",
                 side_effect=WindowsSignatureVerificationError(
@@ -1340,7 +1342,7 @@ class SignaturePolicyTests(unittest.TestCase):
         stdout = io.StringIO()
         stderr = io.StringIO()
         with (
-            mock.patch.object(
+            unittest.mock.patch.object(
                 verify_windows_signatures,
                 "verify_windows_signatures",
                 side_effect=OSError("private native detail"),
@@ -1565,7 +1567,7 @@ class NativeWindowsSignatureTests(unittest.TestCase):
                 return result
 
             with (
-                mock.patch.object(
+                unittest.mock.patch.object(
                     verify_windows_signatures,
                     "_verify_pe",
                     side_effect=mutate_after_verify,

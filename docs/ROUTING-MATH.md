@@ -518,6 +518,30 @@ reduces-to-previous change with its own tests.
 
 ---
 
+### Rolling evaluation
+
+`quotabot calibration --json` reports a shadow comparison independent of the
+single holdout used for tuning. Pool the squared errors for lookbacks of 6,
+3, 12 and 24 hours on earlier completed UTC days. Once 20 training forecasts
+exist, choose the lowest cumulative loss before each new day, preferring six
+hours on ties. Grade the frozen choice only on days with at least ten
+forecasts. Every completed day can inform the next choice.
+
+At each hour, fit only the provider's own past and predict over five hours.
+Future refill times cannot enter the prediction. An observed refill ends the
+outcome window before the new balance. Omit horizons crossing a day boundary,
+gaps before resolution, duplicate hours and the current open day. Both
+policies use identical provider-hour pairs. Where the default can forecast
+but the selected fit cannot, count a fallback and charge it the default loss.
+
+For each evaluated day let `D` be summed default loss minus summed selected
+loss and `n` the paired count. With `N = sum(n)` the improvement is
+`d = sum(D) / N`. For `K >= 2` days, report
+`sqrt(K / (K - 1) * sum((D - n*d)^2)) / N`. This groups overlapping outcomes
+within each day and preserves sample weighting. Shared training history and
+cross-day dependence can still affect uncertainty. These scores describe
+forecast errors, without changing the routing policy.
+
 ## 15. Design principles
 
 - Every shipped uncertainty adjustment exposes its evidence, bounds, or

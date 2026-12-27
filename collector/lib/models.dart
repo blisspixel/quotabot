@@ -1725,6 +1725,7 @@ ProviderQuota sanitizeProviderQuota(ProviderQuota q) {
       for (final m in q.models)
         ModelInfo(
           id: t(m.id),
+          artifactDigest: m.artifactDigest,
           displayName: m.displayName == null ? null : t(m.displayName!),
           contextTokens: m.contextTokens,
           maxOutputTokens: m.maxOutputTokens,
@@ -1942,6 +1943,10 @@ class ModelInfo {
   /// Provider-native model id, e.g. "claude-opus-5" or "llama3.1:8b".
   final String id;
 
+  /// Live artifact identity for matching optional local measurements.
+  /// Deliberately absent from snapshot JSON and never restored from cache.
+  final String? artifactDigest;
+
   /// Human display name when it differs usefully from [id].
   final String? displayName;
 
@@ -2039,6 +2044,7 @@ class ModelInfo {
 
   const ModelInfo({
     required this.id,
+    this.artifactDigest,
     this.displayName,
     this.contextTokens,
     this.maxOutputTokens,

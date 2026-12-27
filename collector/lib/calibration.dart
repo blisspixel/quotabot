@@ -20,6 +20,8 @@ import 'analysis.dart';
 import 'insights.dart';
 import 'models.dart';
 
+part 'src/calibration/rolling_origin.dart';
+
 /// A public calibration headline needs more than a merely computable score.
 /// Detailed JSON remains available below this threshold with its exact sample
 /// count, but casual surfaces withhold a percentage that would look conclusive.

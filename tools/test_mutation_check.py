@@ -10,6 +10,29 @@ from tools import mutation_check as mc
 
 
 class MutationCheckTest(unittest.TestCase):
+    def test_only_completed_assertion_failures_count_as_kills(self) -> None:
+        failure = '{"type":"testDone","result":"failure","hidden":false}\n'
+        success = '{"type":"testDone","result":"success","hidden":false}\n'
+        done = '{"type":"done","success":true}\n'
+        failed = '{"type":"done","success":false}\n'
+        self.assertEqual(mc.test_verdict(0, "build hooks\n" + success + done), 0)
+        self.assertEqual(mc.test_verdict(1, failure + failed), 1)
+        for code, output in [
+            (1, failure),
+            (1, "connection closed"),
+            (1, '{"type":"testDone","result":"error"}\n' + failed),
+            (1, '{"type":"testDone","result":"failure","hidden":true}\n' + failed),
+            (65, failure + failed),
+            (0, success + failed),
+            (0, done),
+            (0, '{"type":"testDone","result":"success","skipped":true}\n' + done),
+        ]:
+            with (
+                self.subTest(code=code, output=output),
+                self.assertRaises(RuntimeError),
+            ):
+                mc.test_verdict(code, output)
+
     def test_catalog_mutants_match_live_collector_sources_uniquely(self) -> None:
         self.assertGreaterEqual(len(mc.MUTANTS), 12)
         seen_ids: set[str] = set()
@@ -65,9 +88,15 @@ class MutationCheckTest(unittest.TestCase):
             seen_contents: list[str] = []
 
             def fake_runner(command: list[str], cwd: Path, _timeout: int) -> int:
+                if command[1] == "pub":
+                    self.assertEqual(command[2:], ["get", "--enforce-lockfile"])
+                    return 0
                 self.assertIn("--fail-fast", command)
+                self.assertIn("--reporter=json", command)
+                if seen_contents:
+                    self.assertIn("--concurrency=1", command)
                 seen_contents.append((cwd / "lib" / "sample.dart").read_text())
-                return 1
+                return int(len(seen_contents) > 1)
 
             summary = mc.run_mutations(
                 (m_kill,),
@@ -78,7 +107,9 @@ class MutationCheckTest(unittest.TestCase):
             self.assertEqual(summary["total"], 1)
             self.assertEqual(summary["killed"], 1)
             self.assertEqual(summary["kill_rate"], 100.0)
-            self.assertEqual(seen_contents, ["const flag = false;\n"])
+            self.assertEqual(
+                seen_contents, ["const flag = true;\n", "const flag = false;\n"]
+            )
             # Original fixture source untouched.
             self.assertEqual(target.read_text(encoding="utf-8"), "const flag = true;\n")
 
@@ -90,6 +121,19 @@ class MutationCheckTest(unittest.TestCase):
             )
             self.assertEqual(survive_summary["survived"], 1)
             self.assertEqual(survive_summary["kill_rate"], 0.0)
+
+            for sequence, message in [
+                ([1], "locked dependency"),
+                ([0, 1], "baseline"),
+                ([0, 0, 65], "invalid run for m1"),
+            ]:
+                statuses = iter(sequence)
+                with self.assertRaisesRegex(RuntimeError, message):
+                    mc.run_mutations(
+                        (m_kill,),
+                        collector_dir=collector,
+                        runner=lambda _cmd, _cwd, _timeout, codes=statuses: next(codes),
+                    )
 
 
 if __name__ == "__main__":
