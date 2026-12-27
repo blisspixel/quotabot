@@ -107,19 +107,9 @@ try {
       -State $toolchain `
       -Arguments @('format', '--set-exit-if-changed', '.')
     Invoke-QuotabotDart -State $toolchain -Arguments @('analyze')
-    Invoke-QuotabotDart `
-      -State $toolchain `
-      -Arguments @('test', '--fail-fast', '--coverage=coverage')
-    Invoke-QuotabotDart -State $toolchain -Arguments @(
-      'run',
-      'coverage:format_coverage',
-      '--lcov',
-      '--check-ignore',
-      '--in=coverage',
-      '--out=coverage/lcov.info',
-      '--packages=.dart_tool/package_config.json',
-      '--report-on=lib'
-    )
+    Invoke-CheckedCommand `
+      -Command 'python' `
+      -Arguments @('../tools/windows_collector_coverage.py', '--dart', $toolchain.DartExecutable)
     Invoke-CheckedCommand `
       -Command 'python' `
       -Arguments @(

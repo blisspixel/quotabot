@@ -23,7 +23,9 @@ Notable changes to quotabot. Newest first.
   activity. The default dashboard stays unchanged.
 - Exercise 4,096 reservation histories, require all 18 semantic mutations
   to be caught in Linux CI, and enforce coverage floors for ten collector
-  modules. Refresh SQLite, native build tools and desktop notifications.
+  modules. Isolate Windows coverage workers and check every suite's output
+  before combining results. Refresh SQLite, native build tools and desktop
+  notifications.
 
 ## 0.17.0 - 2026-12-27
 
