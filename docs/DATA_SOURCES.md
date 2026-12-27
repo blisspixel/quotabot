@@ -16,7 +16,7 @@ are a stable additive contract:
 | This-machine fallback | `this_machine_fallback` | Claude desktop history; Antigravity local state | Eligible only under normal freshness and binding rules; routing confidence is multiplied by `0.7`, and machine scope stays visible | The registry permits the fallback path; a successful measured window must carry `per_machine: true`, then passes the normal time, bounds, reset, and drift checks | State that another device can make the value incomplete |
 | Passive local | `passive_local_evidence` | Cursor; Windsurf/Devin; Kiro | A measured normalized window can participate with routing confidence multiplied by `0.7` only while its source row carries a current provider-owned timestamp; detection-only, unproven-time, or stale state cannot | The registry and sanitized parser fixture pin the source; a successful measured window must carry `per_machine: true`, preserve row-owned capture time, and pass normal age and shape checks | Show unverified or stale local evidence instead of inventing freshness; ask the user to refresh the provider usage view |
 | Local runtime | `local_runtime` | Ollama; LM Studio; Lemonade; llama.cpp | Admits reachable runtime-classified entries; runtime-declared cloud routes are flagged `cloud_offloaded` and excluded from local-only and free budgets | The registry requires `kind: "local"`, no quota windows, live loopback reachability, and no cached availability | Never cache availability; keep a cloud-offloaded local model out of any local-only or free budget promise |
-| Status only | `status_only` | NVIDIA NIM catalog reachability | Visible for discovery diagnostics, never a model-budget route without measured quota | The registry requires a subscription observation with no quota windows; `verify` rejects quota or provider-drift claims on this class | Show catalog reachability with account access and numeric quota unverified |
+| Status only | `status_only` | NVIDIA NIM catalog reachability; Higgsfield CLI credit balance | Visible for discovery or balance diagnostics, never a coding model-budget route | The registry requires a subscription observation with no quota windows; `verify` rejects quota or provider-drift claims on this class | Show status summary (catalog reachability or credit balance) without coding-route eligibility |
 | Manual | `manual` | User-defined entries | Visible with the existing `0.35` self-reported confidence factor; excluded by `budget=quota` | The entry must carry both `source_class: "manual"` and the legacy `source: "manual"` marker; it cannot claim local-runtime, machine-scoped, or drift evidence | Never refresh or reinterpret what the user entered |
 
 `source_class` is the normalized provenance contract. The older optional
@@ -1091,6 +1091,23 @@ build.nvidia.com. The API is OpenAI-compatible at
   is not treated as a routable model-budget candidate.
 - Users who want to track a manually observed balance or reset can use
   `quotabot manual set nvidia ...` with self-reported values.
+
+## Higgsfield (higgsfield CLI)
+
+Higgsfield website plans (Starter, Plus, Ultra) grant monthly media generation
+credits managed independently of pay-as-you-go developer API balances.
+
+- Source: when `@higgsfield/cli` (`higgsfield` / Windows `higgsfield.cmd` ->
+  `vendor/hf.exe`) is installed on `PATH`, quotabot runs read-only
+  `higgsfield account status --json` and `higgsfield account transactions
+  --size 20 --json` with bounded capture and timeouts. Zero generation or
+  estimate endpoints are called, and zero credits are spent.
+- Reporting: emits remaining media credits and plan type (such as
+  `3,008.25 credits remaining (ultra)`) plus the latest positive subscription
+  credit grant under `source_class: "status_only"` (`windows: []`). If the CLI
+  is absent it remains `undetected` and hidden from ordinary status; if not
+  signed in, quotabot surfaces `higgsfield auth login`.
+- Routing: media credits are excluded from coding route recommendations.
 
 ## A note on secrets
 

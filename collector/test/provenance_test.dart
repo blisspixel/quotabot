@@ -52,6 +52,7 @@ void main() {
         isNull,
       );
       expect(providerSpendClass(_q('nvidia')), isNull); // status-only
+      expect(providerSpendClass(_q('higgsfield')), isNull); // status-only
     });
 
     test('a plan-quota provider reads quota plan, even when unavailable', () {

@@ -17,6 +17,9 @@ const cursorProviderName = 'Cursor';
 const grokProviderId = 'grok';
 const grokProviderName = 'Grok';
 
+const higgsfieldProviderId = 'higgsfield';
+const higgsfieldProviderName = 'Higgsfield';
+
 const kiroProviderId = 'kiro';
 const kiroProviderName = 'Kiro';
 
@@ -45,6 +48,7 @@ String providerDisplayName(String id) => switch (id) {
       codexProviderId => codexProviderName,
       cursorProviderId => cursorProviderName,
       grokProviderId => grokProviderName,
+      higgsfieldProviderId => higgsfieldProviderName,
       kiroProviderId => kiroProviderName,
       llamacppProviderId => llamacppProviderName,
       lemonadeProviderId => lemonadeProviderName,
@@ -61,6 +65,7 @@ const Set<String> kCurrentProviderIds = {
   codexProviderId,
   cursorProviderId,
   grokProviderId,
+  higgsfieldProviderId,
   kiroProviderId,
   llamacppProviderId,
   lemonadeProviderId,

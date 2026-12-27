@@ -508,6 +508,40 @@ List<ProviderRuntimeAccess> defaultProviderRuntimeAccess({
       ],
       notes: const ['NVIDIA is not treated as measured quota-plan budget.'],
     ),
+    ProviderRuntimeAccess(
+      provider: higgsfieldProviderId,
+      displayName: higgsfieldProviderName,
+      kind: 'subscription',
+      reads: const [
+        RuntimeAccessRecord(
+          kind: RuntimeAccessKind.process,
+          target: 'higgsfield account status --json',
+          purpose:
+              'read-only Higgsfield subscription plan and media credits balance',
+          dataClass: 'quota_metadata',
+          access: 'execute',
+          metadataOnly: true,
+          sendsPromptOrCode: false,
+          spendsTokens: false,
+          credentialMaterial: false,
+        ),
+        RuntimeAccessRecord(
+          kind: RuntimeAccessKind.process,
+          target: 'higgsfield account transactions --size 20 --json',
+          purpose:
+              'read-only recent Higgsfield subscription credit grant metadata',
+          dataClass: 'quota_metadata',
+          access: 'execute',
+          metadataOnly: true,
+          sendsPromptOrCode: false,
+          spendsTokens: false,
+          credentialMaterial: false,
+        ),
+      ],
+      notes: const [
+        'Higgsfield media credits are status-only and excluded from coding routes.',
+      ],
+    ),
   ];
 }
 

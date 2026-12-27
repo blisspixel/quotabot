@@ -94,6 +94,11 @@ by being correct, quiet, and predictable, not by being large.
 
 ### December release waves
 
+Version 0.16.0 (pending publication, building on [0.15.1](#release-evidence-for-0151))
+adds built-in status-only Higgsfield subscription credit tracking (plan,
+remaining media credits, and latest positive subscription grant via the local
+`@higgsfield/cli`) while keeping media credits excluded from coding routes.
+
 The [0.15.1 release](#release-evidence-for-0151) (building on [0.15.0](#release-evidence-for-0150))
 fixes `cached` partial Antigravity CLI/`doctor` headlines (`last known: <pools>`)
 without duplicate `pools` sub-rows and keeps stale refresh recovery notes

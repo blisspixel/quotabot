@@ -410,6 +410,11 @@ String providerSetupText(String provider) {
       return 'Set NVIDIA_API_KEY or nvapi to enable optional NVIDIA NIM catalog '
           'discovery. quotabot only calls /v1/models to check catalog '
           'reachability; account access and numeric quota remain unverified.';
+    case 'higgsfield':
+      return 'Reads your Higgsfield subscription plan and remaining media '
+          'credit balance through the local higgsfield CLI '
+          '(higgsfield account status --json). Run higgsfield auth login to '
+          'connect; media credits stay excluded from coding routes.';
     case 'kiro':
     case 'cursor':
     case 'windsurf':

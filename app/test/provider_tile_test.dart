@@ -2522,6 +2522,38 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('renders Higgsfield Ultra credit balance without fake windows', (
+    tester,
+  ) async {
+    final q = ProviderQuota(
+      provider: 'higgsfield',
+      displayName: 'Higgsfield',
+      account: 'nick@pueo.io',
+      plan: 'ultra',
+      asOf: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      status: '3,008.25 credits remaining (ultra)',
+      details: const [
+        'Latest subscription grant: 3,000 credits (Dec 26)',
+        'Media credits (excluded from coding route)',
+      ],
+      windows: const [],
+      sourceClass: ProviderSourceClass.statusOnly,
+    );
+    await tester.pumpWidget(
+      _wrap(ProviderTile(quota: q, cardColor: const Color(0xFF1A1A1A))),
+    );
+    await tester.pump();
+
+    expect(find.text('Higgsfield'), findsOneWidget);
+    expect(find.text('3,008.25 credits remaining (ultra)'), findsOneWidget);
+    expect(
+      find.textContaining('Latest subscription grant: 3,000 credits (Dec 26)'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('0% free'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('shows this-machine fallback provenance for metadata', (
     tester,
   ) async {

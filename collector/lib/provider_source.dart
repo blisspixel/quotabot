@@ -129,7 +129,7 @@ Set<ProviderSourceClass>? builtInProviderSourceClasses(String provider) =>
       lemonadeProviderId ||
       llamacppProviderId =>
         kLocalRuntimeSourceClasses,
-      nvidiaProviderId => kStatusOnlySourceClasses,
+      nvidiaProviderId || higgsfieldProviderId => kStatusOnlySourceClasses,
       _ => null,
     };
 
@@ -154,7 +154,7 @@ ProviderSourceClass inferProviderSourceClass({
     windsurfProviderId ||
     kiroProviderId =>
       ProviderSourceClass.passiveLocalEvidence,
-    nvidiaProviderId => ProviderSourceClass.statusOnly,
+    nvidiaProviderId || higgsfieldProviderId => ProviderSourceClass.statusOnly,
     _ when perMachine => ProviderSourceClass.thisMachineFallback,
     _ => ProviderSourceClass.authoritativeLive,
   };

@@ -46,6 +46,7 @@ const firstRunProviderIds = <String>[
   lemonadeProviderId,
   llamacppProviderId,
   nvidiaProviderId,
+  higgsfieldProviderId,
 ];
 
 const firstRunProviderNames = <String, String>{
@@ -61,6 +62,7 @@ const firstRunProviderNames = <String, String>{
   lemonadeProviderId: lemonadeProviderName,
   llamacppProviderId: llamacppProviderName,
   nvidiaProviderId: nvidiaProviderName,
+  higgsfieldProviderId: higgsfieldProviderName,
 };
 
 class FirstRunResult {
@@ -144,6 +146,8 @@ String firstRunSetupHint(
     windsurfProviderId ||
     kiroProviderId => 'Open the app once and sign in, then come back.',
     nvidiaProviderId => 'Set NVIDIA_API_KEY if you use NVIDIA NIM. Optional.',
+    higgsfieldProviderId =>
+      'Run higgsfield auth login if you use Higgsfield. Optional.',
     _ => 'Open that app once, then come back.',
   };
 }

@@ -11,6 +11,7 @@ import 'adapters/claude.dart';
 import 'adapters/codex.dart';
 import 'adapters/cursor.dart';
 import 'adapters/grok.dart';
+import 'adapters/higgsfield.dart';
 import 'adapters/kiro.dart';
 import 'adapters/lemonade.dart';
 import 'adapters/llamacpp.dart';
@@ -48,6 +49,7 @@ enum ProviderFixtureKind {
   lemonadeModels,
   llamacppModels,
   nvidiaModels,
+  higgsfieldAccount,
 }
 
 class ProviderAdapterRegistration {
@@ -194,6 +196,16 @@ const kProviderAdapterRegistry = <ProviderAdapterRegistration>[
     fixtureFile: 'nvidia_models.json',
   ),
   ProviderAdapterRegistration(
+    id: higgsfieldProviderId,
+    displayName: higgsfieldProviderName,
+    adapterClass: ProviderAdapterClass.subscription,
+    sourceClasses: kStatusOnlySourceClasses,
+    collect: _collectHiggsfield,
+    cached: false,
+    fixtureKind: ProviderFixtureKind.higgsfieldAccount,
+    fixtureFile: 'higgsfield_account.json',
+  ),
+  ProviderAdapterRegistration(
     id: grokProviderId,
     displayName: grokProviderName,
     adapterClass: ProviderAdapterClass.subscription,
@@ -304,6 +316,9 @@ Future<List<ProviderQuota>> _collectLlamacpp() async =>
 
 Future<List<ProviderQuota>> _collectNvidia() async =>
     [await NvidiaAdapter().collect()];
+
+Future<List<ProviderQuota>> _collectHiggsfield() async =>
+    [await HiggsfieldAdapter().collect()];
 
 Future<List<ProviderQuota>> _collectGrok() => GrokAdapter().collectAccounts();
 

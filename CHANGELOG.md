@@ -4,6 +4,23 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+## 0.16.0 - 2026-12-26
+
+- Add built-in status-only Higgsfield subscription credit reporting
+  (`higgsfieldProviderId`, `collector/lib/adapters/higgsfield.dart`,
+  `collector/lib/src/parsing/higgsfield.dart`) reading remaining media credits,
+  subscription plan (`ultra`, etc.), and latest positive subscription grant via
+  read-only `higgsfield account status --json` and
+  `higgsfield account transactions --size 20 --json` without calling generation
+  or cost-estimate endpoints and while keeping media credits excluded from
+  coding route recommendations.
+- Add `Higgsfield` branded icon (`_HiggsfieldH`), first-run catalog entry,
+  setup guidance, sanitized shape fixture
+  (`collector/test/fixtures/provider_shapes/higgsfield_account.json`), runtime
+  access audit manifest (`collector/lib/runtime_audit.dart`), and unit/widget
+  tests (`collector/test/higgsfield_adapter_test.dart`,
+  `app/test/provider_tile_test.dart`).
+
 ## 0.15.1 - 2026-12-26
 
 - Surface named-pool breakdowns directly on `cached` partial Antigravity
