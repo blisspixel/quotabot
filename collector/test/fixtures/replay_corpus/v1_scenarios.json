@@ -1,0 +1,364 @@
+{
+  "schema": "quotabot.replay_corpus.v1",
+  "description": "Sanitized deterministic multi-frame replay scenarios verifying safety, drift, lease, and credit-isolation invariants.",
+  "scenarios": [
+    {
+      "id": "healthy_rotation_with_burn",
+      "description": "Route shifts cleanly from burning Claude to higher-headroom Codex across frames with zero stalls.",
+      "frames": [
+        {
+          "now": 1700000000,
+          "quota_stretch": false,
+          "lease_discounts": {},
+          "expected_winner": "claude",
+          "expected_fallback": "codex",
+          "expected_alerts": [],
+          "providers": [
+            {
+              "provider": "claude",
+              "display_name": "Claude",
+              "account": "acct-claude-1",
+              "plan": "max",
+              "source_class": "authoritative_live",
+              "kind": "subscription",
+              "ok": true,
+              "as_of": 1699999990,
+              "stale": false,
+              "windows": [
+                {"label": "5h", "used_percent": 15, "resets_at": 1700014400},
+                {"label": "weekly", "used_percent": 20, "resets_at": 1700500000}
+              ]
+            },
+            {
+              "provider": "codex",
+              "display_name": "Codex",
+              "account": "acct-codex-1",
+              "plan": "pro",
+              "source_class": "authoritative_live",
+              "kind": "subscription",
+              "ok": true,
+              "as_of": 1699999995,
+              "stale": false,
+              "windows": [
+                {"label": "5h", "used_percent": 30, "resets_at": 1700014400},
+                {"label": "weekly", "used_percent": 30, "resets_at": 1700500000}
+              ]
+            }
+          ]
+        },
+        {
+          "now": 1700003600,
+          "quota_stretch": false,
+          "lease_discounts": {},
+          "expected_winner": "codex",
+          "expected_fallback": "claude",
+          "expected_alerts": [],
+          "providers": [
+            {
+              "provider": "claude",
+              "display_name": "Claude",
+              "account": "acct-claude-1",
+              "plan": "max",
+              "source_class": "authoritative_live",
+              "kind": "subscription",
+              "ok": true,
+              "as_of": 1700003590,
+              "stale": false,
+              "windows": [
+                {"label": "5h", "used_percent": 70, "resets_at": 1700014400},
+                {"label": "weekly", "used_percent": 55, "resets_at": 1700500000}
+              ]
+            },
+            {
+              "provider": "codex",
+              "display_name": "Codex",
+              "account": "acct-codex-1",
+              "plan": "pro",
+              "source_class": "authoritative_live",
+              "kind": "subscription",
+              "ok": true,
+              "as_of": 1700003595,
+              "stale": false,
+              "windows": [
+                {"label": "5h", "used_percent": 32, "resets_at": 1700014400},
+                {"label": "weekly", "used_percent": 32, "resets_at": 1700500000}
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "stale_reset_non_revival",
+      "description": "A spent stale snapshot whose reset boundary has elapsed never revives to 100% free; falls back to local runtime.",
+      "frames": [
+        {
+          "now": 1700020000,
+          "quota_stretch": false,
+          "lease_discounts": {},
+          "expected_winner": "ollama",
+          "expected_fallback": null,
+          "expected_alerts": [],
+          "providers": [
+            {
+              "provider": "codex",
+              "display_name": "Codex",
+              "account": "acct-codex-1",
+              "plan": "pro",
+              "source_class": "authoritative_live",
+              "kind": "subscription",
+              "ok": true,
+              "as_of": 1699990000,
+              "stale": true,
+              "windows": [
+                {"label": "weekly", "used_percent": 100, "resets_at": 1700010000}
+              ]
+            },
+            {
+              "provider": "ollama",
+              "display_name": "Ollama",
+              "account": "1 model",
+              "source_class": "local_runtime",
+              "kind": "local",
+              "ok": true,
+              "active": true,
+              "as_of": 1700019995,
+              "stale": false,
+              "windows": [],
+              "models": [
+                {"id": "qwen3:8b", "local": true, "loaded": true, "loaded_state_known": true}
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "partial_antigravity_open_pool",
+      "description": "When Antigravity Gemini models spend out while Claude/GPT pool stays open, Antigravity remains routable on its open pool.",
+      "frames": [
+        {
+          "now": 1700000000,
+          "quota_stretch": false,
+          "lease_discounts": {},
+          "expected_winner": "antigravity",
+          "expected_fallback": null,
+          "expected_alerts": [],
+          "providers": [
+            {
+              "provider": "antigravity",
+              "display_name": "Antigravity",
+              "account": "user@example.com",
+              "plan": "ai pro",
+              "source_class": "authoritative_live",
+              "kind": "subscription",
+              "ok": true,
+              "as_of": 1699999990,
+              "stale": false,
+              "windows": [
+                {"label": "5h", "used_percent": 25, "resets_at": 1700014400},
+                {"label": "weekly", "used_percent": 25, "resets_at": 1700500000}
+              ],
+              "model_quotas": [
+                {
+                  "model": "Gemini Models",
+                  "used_percent": 100,
+                  "resets_at": 1700500000,
+                  "window_label": "weekly"
+                },
+                {
+                  "model": "Claude and GPT models",
+                  "used_percent": 25,
+                  "resets_at": 1700500000,
+                  "window_label": "weekly"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "paid_credit_and_status_only_exclusion",
+      "description": "Status-only media credits (Higgsfield) never win normal or quota_stretch routes even with thousands of credits.",
+      "frames": [
+        {
+          "now": 1700000000,
+          "quota_stretch": true,
+          "lease_discounts": {},
+          "expected_winner": "ollama",
+          "expected_fallback": null,
+          "expected_alerts": [],
+          "providers": [
+            {
+              "provider": "higgsfield",
+              "display_name": "Higgsfield",
+              "account": "creator@example.com",
+              "plan": "ultra",
+              "source_class": "status_only",
+              "kind": "subscription",
+              "status": "3,000 credits remaining (ultra)",
+              "ok": true,
+              "as_of": 1699999995,
+              "stale": false,
+              "windows": [],
+              "credit_balance": {
+                "amount": 3000.0,
+                "unit": "credits",
+                "scope": "account_wide",
+                "meter_type": "media_credits",
+                "paid_continuation": "unknown",
+                "source": "higgsfield_cli",
+                "as_of": 1699999995,
+                "spend_class": "status_only"
+              }
+            },
+            {
+              "provider": "ollama",
+              "display_name": "Ollama",
+              "account": "1 model",
+              "source_class": "local_runtime",
+              "kind": "local",
+              "ok": true,
+              "active": true,
+              "as_of": 1699999995,
+              "stale": false,
+              "windows": [],
+              "models": [
+                {"id": "qwen3:8b", "local": true, "loaded": true, "loaded_state_known": true}
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "provider_drift_fail_closed",
+      "description": "Drifted provider evidence with windows is rejected for routing and suppressed from fresh alerts.",
+      "frames": [
+        {
+          "now": 1700000000,
+          "quota_stretch": false,
+          "lease_discounts": {},
+          "expected_winner": "codex",
+          "expected_fallback": null,
+          "expected_alerts": [],
+          "providers": [
+            {
+              "provider": "claude",
+              "display_name": "Claude",
+              "account": "acct-claude-1",
+              "plan": "max",
+              "source_class": "authoritative_live",
+              "kind": "subscription",
+              "ok": true,
+              "as_of": 1699999000,
+              "stale": true,
+              "drift_reason": "reset boundary moved earlier without consumption",
+              "drift_observed_at": 1699999995,
+              "windows": [
+                {"label": "weekly", "used_percent": 5, "resets_at": 1700500000}
+              ]
+            },
+            {
+              "provider": "codex",
+              "display_name": "Codex",
+              "account": "acct-codex-1",
+              "plan": "pro",
+              "source_class": "authoritative_live",
+              "kind": "subscription",
+              "ok": true,
+              "as_of": 1699999995,
+              "stale": false,
+              "windows": [
+                {"label": "weekly", "used_percent": 40, "resets_at": 1700500000}
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "concurrent_lease_handoff",
+      "description": "Active reservation lease discounts effective headroom to shift routing from Claude to Codex, then restores on release.",
+      "frames": [
+        {
+          "now": 1700000000,
+          "quota_stretch": false,
+          "lease_discounts": {"claude": 50.0},
+          "expected_winner": "codex",
+          "expected_fallback": "claude",
+          "expected_alerts": [],
+          "providers": [
+            {
+              "provider": "claude",
+              "display_name": "Claude",
+              "account": "acct-claude-1",
+              "plan": "max",
+              "source_class": "authoritative_live",
+              "kind": "subscription",
+              "ok": true,
+              "as_of": 1699999995,
+              "stale": false,
+              "windows": [
+                {"label": "weekly", "used_percent": 15, "resets_at": 1700500000}
+              ]
+            },
+            {
+              "provider": "codex",
+              "display_name": "Codex",
+              "account": "acct-codex-1",
+              "plan": "pro",
+              "source_class": "authoritative_live",
+              "kind": "subscription",
+              "ok": true,
+              "as_of": 1699999995,
+              "stale": false,
+              "windows": [
+                {"label": "weekly", "used_percent": 30, "resets_at": 1700500000}
+              ]
+            }
+          ]
+        },
+        {
+          "now": 1700000060,
+          "quota_stretch": false,
+          "lease_discounts": {},
+          "expected_winner": "claude",
+          "expected_fallback": "codex",
+          "expected_alerts": [],
+          "providers": [
+            {
+              "provider": "claude",
+              "display_name": "Claude",
+              "account": "acct-claude-1",
+              "plan": "max",
+              "source_class": "authoritative_live",
+              "kind": "subscription",
+              "ok": true,
+              "as_of": 1700000055,
+              "stale": false,
+              "windows": [
+                {"label": "weekly", "used_percent": 15, "resets_at": 1700500000}
+              ]
+            },
+            {
+              "provider": "codex",
+              "display_name": "Codex",
+              "account": "acct-codex-1",
+              "plan": "pro",
+              "source_class": "authoritative_live",
+              "kind": "subscription",
+              "ok": true,
+              "as_of": 1700000055,
+              "stale": false,
+              "windows": [
+                {"label": "weekly", "used_percent": 30, "resets_at": 1700500000}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

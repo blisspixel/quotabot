@@ -4,6 +4,31 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+## 0.17.0 - 2026-12-27
+
+- Document typed shared-pool semantics in
+  [docs/adr/0001-typed-shared-pools.md](docs/adr/0001-typed-shared-pools.md) and
+  add an additive, fail-closed `CreditBalance` (`credit_balance`) contract
+  across `ProviderQuota`, JSON Schema (`quotabot.v1`), MCP
+  (`_creditBalanceSchema`), and live `Higgsfield` status-only reads while
+  keeping media and prepaid credits excluded from coding route recommendations
+  (`collector/test/typed_pool_and_credit_test.dart`).
+- Upgrade `collector/lib/calibration.dart`, `quotabot calibration`, and
+  `quotabot.calibration.v1` with additive equal-mass ECE (`equal_mass_ece`),
+  Roelofs bias-corrected L2 ECE (`debiased_ece`), clustered block standard
+  errors (`brier_block_se`), and `distinct_blocks`, backed by a versioned
+  sanitized replay corpus
+  (`collector/test/fixtures/replay_corpus/v1_scenarios.json`,
+  `collector/test/replay_corpus_test.dart`).
+- Add per-module LCOV line-coverage floors (`tools/check_lcov.py
+  --module-floor`) across eight core and adapter targets in `tools/check.ps1`,
+  `tools/check.sh`, and CI, alongside a curated pure-core semantic mutation
+  runner (`tools/mutation_check.py`) that kills all 13 boundary mutants.
+- Add the reproducible POSIX contributor gate (`tools/check.sh`,
+  `tools/test-check-sh.sh`), expand strict `mypy` (`mypy.ini`) across all 13
+  Python tooling and integration modules, and tighten boundary type validation
+  without altering public wire or release contracts.
+
 ## 0.16.0 - 2026-12-26
 
 - Add built-in status-only Higgsfield subscription credit reporting

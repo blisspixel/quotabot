@@ -2,7 +2,9 @@
 
 quotabot reports how much quota is left across a user's AI coding subscriptions
 (Claude, Codex, Antigravity/Gemini, Grok) and local runtimes (Ollama, LM Studio,
-Lemonade, llama.cpp), and recommends which one to send the next request to. Quota and
+Lemonade, llama.cpp), reports status-only non-coding balances separately (for
+example Higgsfield media credits with `source_class: "status_only"` and additive
+`credit_balance`, excluded from coding routes), and recommends which one to send the next request to. Quota and
 routing reads make no model calls, spend no usage tokens, and never read prompts
 or code. Most evidence comes from local files; live providers may call their own
 quota or model-list metadata endpoint with an existing local token or key.

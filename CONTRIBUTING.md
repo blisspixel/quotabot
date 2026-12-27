@@ -79,7 +79,9 @@ reproduce the complete static CI gate.
 The exact platform package and readiness commands are in
 [Building from source](docs/BUILDING.md#build-a-release-binary).
 On Windows, `pwsh tools/check.ps1` runs the complete portable contributor gate
-and is the supported invocation when the Flutter SDK path may contain spaces.
+(including per-module collector LCOV floors) and is the supported invocation
+when the Flutter SDK path may contain spaces; on macOS and Linux, `bash tools/check.sh`
+is the matching POSIX portable gate.
 Workflow lint, native packaging/readiness, signing, installed-client checks,
 and hosted CI require their separate evidence. The command block below uses
 Bash syntax for macOS and Linux.
@@ -103,7 +105,11 @@ dart test --fail-fast --coverage=coverage
 dart run coverage:format_coverage --lcov --check-ignore --in=coverage \
   --out=coverage/lcov.info --packages=.dart_tool/package_config.json \
   --report-on=lib
-python ../tools/check_lcov.py coverage/lcov.info 90
+python ../tools/check_lcov.py coverage/lcov.info 90 \
+  --module-floor lib/decision.dart=95 --module-floor lib/models.dart=92 \
+  --module-floor lib/analysis.dart=92 --module-floor lib/calibration.dart=92 \
+  --module-floor lib/leases.dart=90 --module-floor lib/drift.dart=85 \
+  --module-floor lib/src/parsing/=90 --module-floor lib/adapters/=80 --summary
 
 # app, including the 80 percent line-coverage floor
 cd ../app

@@ -51,7 +51,7 @@ export 'bounded_snapshot.dart'
 export 'expiring_single_flight.dart' show SnapshotAnswerSource;
 
 const quotabotMcpName = 'quotabot';
-const quotabotMcpVersion = '0.16.0';
+const quotabotMcpVersion = '0.17.0';
 const quotasCurrentResourceUri = 'quotas://current';
 const quotasAlertsResourceUri = 'quotas://alerts';
 
@@ -553,6 +553,35 @@ final _localHardwareSchema = JsonSchema.object(
   required: ['as_of'],
 );
 
+final _creditBalanceSchema = JsonSchema.object(
+  description:
+      'Optional non-window credit or prepaid currency balance reported separately from included windows.',
+  properties: {
+    'amount': JsonSchema.number(description: 'Non-negative balance amount.'),
+    'unit': JsonSchema.string(description: 'Unit label (e.g. credits, USD).'),
+    'currency': JsonSchema.string(description: 'Optional 3-letter currency.'),
+    'scope': JsonSchema.string(enumValues: PoolScope.wireValues),
+    'meter_type': JsonSchema.string(enumValues: PoolMeterType.wireValues),
+    'paid_continuation':
+        JsonSchema.string(enumValues: PaidContinuationMode.wireValues),
+    'source': JsonSchema.string(description: 'Balance evidence source.'),
+    'as_of': JsonSchema.integer(description: 'Capture epoch seconds.'),
+    'expires_at': JsonSchema.integer(description: 'Optional expiry epoch.'),
+    'spend_class':
+        JsonSchema.string(description: 'Spend domain classification.'),
+  },
+  required: [
+    'amount',
+    'unit',
+    'scope',
+    'meter_type',
+    'paid_continuation',
+    'source',
+    'as_of',
+    'spend_class',
+  ],
+);
+
 /// One provider entry inside a snapshot.
 final _providerSchema = JsonSchema.object(
   description: 'A provider snapshot. Unlisted fields may be added over time.',
@@ -592,6 +621,7 @@ final _providerSchema = JsonSchema.object(
           'account across all devices (a local-only source that can undercount).',
     ),
     'windows': JsonSchema.array(items: _windowSchema),
+    'credit_balance': _creditBalanceSchema,
     'local_hardware': _localHardwareSchema,
     'model_quotas': JsonSchema.array(items: _modelQuotaSchema),
   },

@@ -219,7 +219,7 @@ void main() {
         executableResolver: () => 'hf',
         commandRunner: (_, __, ___) async => const HiggsfieldCommandResult(
           exitCode: 0,
-          stdout: '',
+          stdout: '{"credits": 9999, "subscription_plan_type": "ultra"}',
           stderr: '',
           overflowed: true,
         ),
@@ -279,7 +279,24 @@ void main() {
       expect(quota.status, '3,008.25 credits remaining (ultra)');
       expect(quota.sourceClass, ProviderSourceClass.statusOnly);
       expect(quota.windows, isEmpty);
+      expect(quota.creditBalance, isNotNull);
+      expect(quota.creditBalance!.amount, 3008.25);
+      expect(quota.creditBalance!.unit, 'credits');
+      expect(quota.creditBalance!.scope, PoolScope.accountWide);
+      expect(quota.creditBalance!.meterType, PoolMeterType.mediaCredits);
+      expect(
+          quota.creditBalance!.paidContinuation, PaidContinuationMode.unknown);
+      expect(quota.creditBalance!.source, 'higgsfield_cli');
+      expect(quota.creditBalance!.spendClass, 'status_only');
       expect(retainCollectedProviderQuota(quota), isTrue);
+      expect(
+        validateQuotabotV1Snapshot({
+          'schema': quotabotV1SchemaId,
+          'generated_at': quota.asOf,
+          'providers': [quota.toJson()],
+        }),
+        isEmpty,
+      );
       expect(
         quota.details,
         [

@@ -13,9 +13,12 @@ $ErrorActionPreference = 'Stop'
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = Split-Path -Parent $scriptDir
 . (Join-Path $scriptDir 'windows-space-safe-dart.ps1')
+$gateStart = Get-Date
+$passedGates = [System.Collections.Generic.List[string]]::new()
 
 function Write-Gate([string]$Message) {
   Write-Host "==> $Message" -ForegroundColor Cyan
+  $passedGates.Add($Message) | Out-Null
 }
 
 function Invoke-CheckedCommand {
@@ -119,7 +122,20 @@ try {
     )
     Invoke-CheckedCommand `
       -Command 'python' `
-      -Arguments @('../tools/check_lcov.py', 'coverage/lcov.info', '90')
+      -Arguments @(
+        '../tools/check_lcov.py',
+        'coverage/lcov.info',
+        '90',
+        '--module-floor', 'lib/decision.dart=95',
+        '--module-floor', 'lib/models.dart=92',
+        '--module-floor', 'lib/analysis.dart=92',
+        '--module-floor', 'lib/calibration.dart=92',
+        '--module-floor', 'lib/leases.dart=90',
+        '--module-floor', 'lib/drift.dart=85',
+        '--module-floor', 'lib/src/parsing/=90',
+        '--module-floor', 'lib/adapters/=80',
+        '--summary'
+      )
   } finally {
     Pop-Location
   }
@@ -218,6 +234,8 @@ try {
     Pop-Location
   }
 
+  $elapsed = [int][Math]::Round(((Get-Date) - $gateStart).TotalSeconds)
+  Write-Host ("Gate summary ({0} gates passed in {1}s): {2}" -f $passedGates.Count, $elapsed, ($passedGates -join '; ')) -ForegroundColor Green
   Write-Host 'All quotabot Windows gates passed.' -ForegroundColor Green
 } finally {
   Disable-QuotabotSpaceSafeDart -State $toolchain

@@ -87,7 +87,8 @@ Provider snapshots keep these stable fields:
   `source_class`, `supplemental_manual_quota`, `status`, `active`, `details`,
   `error`, `models`, `local_hardware`, `model_quotas`, `suspect`, `drift_reason`,
   `drift_observed_at`, `per_machine`, `pipe_health`, `http_status`,
-  `retry_after_seconds`, `request_admission`, and `reset_credits_available`.
+  `retry_after_seconds`, `request_admission`, `reset_credits_available`, and
+  `credit_balance`.
 - `kind` is `subscription` or `local`.
 - `as_of` is the evidence capture time. Structurally the frozen schema retains
   its non-negative integer type, but live quota is trusted for routing only when
@@ -175,6 +176,12 @@ Provider snapshots keep these stable fields:
   the cache and history on write so it is never served back from disk. It
   surfaces as the prominent "reset available" escape hatch and a desktop
   notification.
+- `credit_balance` is an optional fail-closed non-window credit or currency
+  balance object (`amount`, `unit`, optional `currency`, `scope`, `meter_type`,
+  `paid_continuation`, `source`, `as_of`, optional `expires_at`, `spend_class`),
+  present on providers such as Higgsfield (`status_only` media credits). It
+  never feeds `windows`, `headroom_percent`, `quota_stretch`, or default
+  included-quota coding routes. See [ADR 0001](adr/0001-typed-shared-pools.md).
 - `windows` is always present. Local runtimes use an empty list because they
   have no spendable quota. Status-only cloud providers can also have an empty
   list when quotabot can verify availability but has no measured quota window;
@@ -631,7 +638,10 @@ Schedule hints include `scheduled_at`, `wait_seconds`, `resets_at`, `label`,
 `quotabot calibration --json` emits `schema`, `generated_at`, `overall`,
 `tuning`, `horizon_grading`, and `by_provider`. Each calibration report carries `samples`,
 `events`, optional `base_rate`, `brier_score`, optional `brier_skill` (against
-the base rate), `expected_calibration_error`, `calibration`, `span_days`,
+the base rate), `expected_calibration_error`, optional `equal_mass_ece` (adaptive
+quantile-binned ECE), optional `debiased_ece` (bias-corrected L2 ECE), optional
+`brier_block_se` (non-overlapping block-clustered Brier standard error),
+`distinct_blocks`, `calibration`, `span_days`,
 `horizon_hours`, `headline_ready`, `minimum_headline_samples`,
 `minimum_headline_events`, and `bins` (each
 bin: `mean_predicted`, `observed_frequency`, `count`). `calibration` is the
@@ -650,7 +660,8 @@ no observed subsequent refill yet), `accounts_with_three_weeks`,
 `total_accounts`, `horizon_buckets` (`under_1h`, `1h_to_6h`, `6h_to_48h`,
 `over_48h` - each reporting `samples`, `events`, `distinct_episodes`,
 `distinct_exhausted_episodes`, `meets_gate`, `positive_skill`, and calibration
-scores where `meets_gate` requires >= 40 samples, >= 5 events, and >= 5 distinct
+scores including optional episode-clustered `equal_mass_ece`, `debiased_ece`,
+and `brier_block_se` where `meets_gate` requires >= 40 samples, >= 5 events, and >= 5 distinct
 exhausted episodes), `shadow_profile_comparison` (strictly causal paired Brier
 comparison between the shipped model and `WeekHourConsumptionProfile`), and
 `next_24h_benchmark` (`samples`, `slope_mae`, `seasonal_naive_mae`,

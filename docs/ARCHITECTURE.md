@@ -61,8 +61,9 @@ collector/ (Dart package)
   mcp.dart           MCP tool shapes, output schemas, shared server factory
   mcp_http.dart      Opt-in Streamable HTTP MCP wrapper with loopback guards
   collector.dart     full or provider-scoped adapter collection, cache; exports
-  adapters/          codex, claude, grok, antigravity, kiro, cursor, windsurf,
-                     nvidia, ollama, lmstudio, lemonade, llamacpp (thin I/O shells)
+  adapters/          codex, claude, grok, antigravity, higgsfield, kiro,
+                     cursor, windsurf, nvidia, ollama, lmstudio, lemonade,
+                     llamacpp (thin I/O shells)
   auth/              tokens + store, disconnect markers, PKCE/loopback util,
                      anthropic, openai, xai, and google OAuth
   util.dart          home/config dirs, varint + protobuf helpers
@@ -101,7 +102,9 @@ app/ (Flutter desktop)
 Everything funnels into one shape (`models.dart`):
 
 - `ProviderQuota`: provider id, display name, account, plan, ok flag, optional
-  error note, capture time (`asOf`), a `stale` flag, and a list of windows.
+  error note, capture time (`asOf`), a `stale` flag, a list of windows, and
+  optional fail-closed `creditBalance` (for typed credit/media balances such as
+  Higgsfield; see [ADR 0001](adr/0001-typed-shared-pools.md)).
 - `QuotaWindow`: a label (such as `5h` or `weekly`), percent used, optional raw
   used and limit counts, and a reset time as a Unix timestamp.
 - `QuotaProfile`: a local-only named view over a quota snapshot. It can allow

@@ -5,8 +5,8 @@ import 'dart:typed_data';
 
 import 'package:quotabot_collector/updater.dart' hide QuotabotRelease;
 
-const String quotabotAppVersion = '0.16.0';
-const String quotabotAppBuild = '0.16.0+90';
+const String quotabotAppVersion = '0.17.0';
+const String quotabotAppBuild = '0.17.0+91';
 const String quotabotReleasesUrl =
     'https://github.com/blisspixel/quotabot/releases';
 const String quotabotReleasesApi =

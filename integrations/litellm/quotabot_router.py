@@ -45,19 +45,25 @@ import secrets
 import stat
 import subprocess
 import time
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 
 from local_metadata import is_loopback_url as _is_loopback_url
 from local_metadata import local_metadata_request as _local_metadata_request
 from local_metadata import run_metadata_operation as _run_metadata_operation
 
-try:  # LiteLLM is present when this runs inside the proxy.
-    from litellm.integrations.custom_logger import CustomLogger
-except Exception:  # noqa: BLE001 - allow importing/testing without litellm runtime
+if TYPE_CHECKING:
 
-    class CustomLogger:  # type: ignore
-        """Minimal stand-in so the module imports without LiteLLM installed."""
+    class CustomLogger:
+        """Minimal stand-in so strict type checking does not depend on optional LiteLLM."""
+else:
+    try:  # LiteLLM is present when this runs inside the proxy.
+        from litellm.integrations.custom_logger import CustomLogger
+    except Exception:  # noqa: BLE001 - allow importing/testing without litellm runtime
+
+        class CustomLogger:
+            """Minimal stand-in so the module imports without LiteLLM installed."""
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -233,12 +239,12 @@ def _load_local_http_token() -> str | None:
                 pass
 
 
-class _Availability(list[dict[str, Any]]):
+class _Availability(list[dict[str, object]]):
     """Ranked candidates plus the receipt id from the same atomic response."""
 
     def __init__(
         self,
-        entries: list[dict[str, Any]],
+        entries: list[dict[str, object]],
         decision_id: str | None,
     ) -> None:
         super().__init__(entries)
@@ -263,7 +269,7 @@ class _LeaseChoice:
     def __init__(
         self,
         candidate: Candidate,
-        info: dict[str, Any],
+        info: dict[str, object],
         lease_id: str,
         decision_id: str | None,
     ) -> None:
@@ -320,7 +326,7 @@ class Candidate:
         self.overages_disabled = overages_disabled is True if not self.local else True
 
 
-def _optional_text(value: Any) -> str | None:
+def _optional_text(value: object) -> str | None:
     if isinstance(value, str) and value.strip():
         return value.strip()
     return None
@@ -336,7 +342,7 @@ def _normalize_spend(value: str | None) -> str:
 
 
 def _bounded_int(
-    value: Any,
+    value: object,
     *,
     default: int,
     minimum: int,
@@ -346,7 +352,10 @@ def _bounded_int(
     if value is None:
         return default
     try:
-        parsed = int(value)
+        if not isinstance(value, bool) and isinstance(value, (int, float, str)):
+            parsed = int(value)
+        else:
+            raise TypeError("unsupported integer value")
     except (TypeError, ValueError) as exc:
         raise ValueError(
             f"{name} must be an integer from {minimum} through {maximum}"
@@ -357,7 +366,7 @@ def _bounded_int(
 
 
 def _bounded_float(
-    value: Any,
+    value: object,
     *,
     default: float,
     minimum: float,
@@ -367,7 +376,10 @@ def _bounded_float(
     if value is None:
         return default
     try:
-        parsed = float(value)
+        if not isinstance(value, bool) and isinstance(value, (int, float, str)):
+            parsed = float(value)
+        else:
+            raise TypeError("unsupported float value")
     except (TypeError, ValueError) as exc:
         raise ValueError(
             f"{name} must be a number from {minimum} through {maximum}"
@@ -377,7 +389,7 @@ def _bounded_float(
     return parsed
 
 
-def _bool_value(value: Any, default: bool) -> bool:
+def _bool_value(value: object, default: bool) -> bool:
     if value is None:
         return default
     if isinstance(value, bool):
@@ -391,7 +403,7 @@ def _bool_value(value: Any, default: bool) -> bool:
     return default
 
 
-def _overages_disabled_value(value: Any, overages: Any = None) -> bool:
+def _overages_disabled_value(value: object, overages: object = None) -> bool:
     if value is not None:
         return _bool_value(value, False)
     if isinstance(overages, bool):
@@ -592,16 +604,17 @@ class QuotabotRouter(CustomLogger):
 
     async def async_pre_call_hook(
         self,
-        user_api_key_dict: Any,
-        cache: Any,
-        data: dict,
+        user_api_key_dict: object,
+        cache: object,
+        data: dict[str, object],
         call_type: str,
-    ) -> dict | None:
+    ) -> dict[str, object] | None:
         # Request metadata is client-controlled in many LiteLLM deployments.
         # Remove our reserved analytics keys before routing so a passthrough
         # request cannot claim that paid API traffic was local or quota-backed.
         self._clear_route_metadata(data)
-        requested = data.get("model")
+        raw_requested = data.get("model")
+        requested = raw_requested if isinstance(raw_requested, str) else None
         managed = self._request_is_managed(requested, data, user_api_key_dict)
         if managed:
             # Reject unusable client metadata before any provider reservation
@@ -625,7 +638,12 @@ class QuotabotRouter(CustomLogger):
             return data
         return data
 
-    async def _route(self, requested: str | None, data: dict, key: Any) -> str | None:
+    async def _route(
+        self,
+        requested: str | None,
+        data: dict[str, object],
+        key: object,
+    ) -> str | None:
         if self._policy_load_failed:
             raise UnsafeRouteError("quotabot routing policy could not be loaded safely")
 
@@ -719,9 +737,9 @@ class QuotabotRouter(CustomLogger):
 
     @staticmethod
     def _mark_route(
-        data: dict,
+        data: dict[str, object],
         candidate: Candidate | None = None,
-        info: dict[str, Any] | None = None,
+        info: dict[str, object] | None = None,
         spend: str | None = None,
         decision_id: str | None = None,
         lease_id: str | None = None,
@@ -751,17 +769,18 @@ class QuotabotRouter(CustomLogger):
             meta[_LEASE_METADATA_KEY] = lease_id
 
     @staticmethod
-    def _managed_metadata(data: dict) -> dict[str, Any]:
+    def _managed_metadata(data: dict[str, object]) -> dict[str, object]:
         metadata = data.get("metadata")
         if metadata is None:
-            metadata = {}
-            data["metadata"] = metadata
+            new_metadata: dict[str, object] = {}
+            data["metadata"] = new_metadata
+            return new_metadata
         if not isinstance(metadata, dict):
             raise UnsafeRouteError("metadata must be an object for a managed route")
         return metadata
 
     @staticmethod
-    def _clear_route_metadata(data: dict) -> None:
+    def _clear_route_metadata(data: dict[str, object]) -> None:
         metadata = data.get("metadata")
         if not isinstance(metadata, dict):
             return
@@ -771,8 +790,8 @@ class QuotabotRouter(CustomLogger):
     def _request_is_managed(
         self,
         requested: str | None,
-        data: dict,
-        key: Any,
+        data: dict[str, object],
+        key: object,
     ) -> bool:
         if self._policy_load_failed:
             return True
@@ -807,7 +826,7 @@ class QuotabotRouter(CustomLogger):
         return requested
 
     @staticmethod
-    def _agent_id(data: dict, key: Any) -> str | None:
+    def _agent_id(data: dict[str, object], key: object) -> str | None:
         """Best-effort identity for per-agent rules.
 
         Only LiteLLM key identity is trusted for per-agent rules. Request
@@ -822,7 +841,7 @@ class QuotabotRouter(CustomLogger):
 
     # -- quotabot snapshot --------------------------------------------------
 
-    async def _availability(self) -> list[dict[str, Any]] | None:
+    async def _availability(self) -> list[dict[str, object]] | None:
         """Returns ranked candidate info from quotabot's /suggest, cached for
         ``snapshot_ttl_seconds``. None when quotabot is unreachable."""
         async with self._lock:
@@ -871,7 +890,7 @@ class QuotabotRouter(CustomLogger):
             self._unavailable_at = None
             return self._cache
 
-    def _fetch_suggest(self) -> dict | None:
+    def _fetch_suggest(self) -> dict[str, object] | None:
         if not _is_loopback_url(self.policy.quotabot_url):
             return None
         raw = _local_metadata_request(
@@ -883,14 +902,15 @@ class QuotabotRouter(CustomLogger):
         if raw is None:
             return None
         try:
-            return json.loads(raw.decode("utf-8"))
+            decoded = json.loads(raw.decode("utf-8"))
+            return decoded if isinstance(decoded, dict) else None
         except (UnicodeError, ValueError, RecursionError):
             return None
 
     async def _reserve_remote(
         self,
         candidates: list[Candidate],
-        ranked: list[dict[str, Any]],
+        ranked: list[dict[str, object]],
         floor: float,
         prior_decision_id: str | None,
     ) -> _LeaseChoice | None:
@@ -963,7 +983,7 @@ class QuotabotRouter(CustomLogger):
 
         provider = _string_field(lease, "provider")
         account = _string_field(lease, "account")
-        if not owns_lease or not provider or not account:
+        if not owns_lease or lease_id is None or not provider or not account:
             await reject_reserved_lease()
             return None
         reused = response.get("reused")
@@ -999,8 +1019,10 @@ class QuotabotRouter(CustomLogger):
         if headroom is None or headroom < floor:
             await reject_reserved_lease()
             return None
-        candidate = _candidate_for_reserved_target(bound_candidates, provider, account)
-        if candidate is None:
+        reserved_candidate = _candidate_for_reserved_target(
+            bound_candidates, provider, account
+        )
+        if reserved_candidate is None:
             await reject_reserved_lease()
             return None
         info = dict(selected)
@@ -1010,7 +1032,7 @@ class QuotabotRouter(CustomLogger):
         if not _valid_decision_id(decision_id):
             await reject_reserved_lease()
             return None
-        return _LeaseChoice(candidate, info, lease_id, decision_id)
+        return _LeaseChoice(reserved_candidate, info, lease_id, decision_id)
 
     def _post_local_mutation(
         self,
@@ -1027,9 +1049,9 @@ class QuotabotRouter(CustomLogger):
     def _post_mutation(
         self,
         path: str,
-        payload: dict[str, Any],
+        payload: dict[str, object],
         token: str,
-    ) -> dict[str, Any] | None:
+    ) -> dict[str, object] | None:
         if not _is_loopback_url(self.policy.quotabot_url):
             return None
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -1049,7 +1071,7 @@ class QuotabotRouter(CustomLogger):
         except (UnicodeError, ValueError, RecursionError):
             return None
 
-    async def _release_route_lease(self, route_meta: dict[str, Any]) -> None:
+    async def _release_route_lease(self, route_meta: dict[str, object]) -> None:
         lease_id = _string_field(route_meta, _LEASE_METADATA_KEY)
         if not _valid_lease_id(lease_id):
             return
@@ -1062,7 +1084,11 @@ class QuotabotRouter(CustomLogger):
     # -- metrics ------------------------------------------------------------
 
     async def async_log_success_event(
-        self, kwargs: dict, response_obj: Any, start_time: Any, end_time: Any
+        self,
+        kwargs: dict[str, object],
+        response_obj: object,
+        start_time: object,
+        end_time: object,
     ) -> None:
         route_meta = self._route_metadata(kwargs)
         try:
@@ -1097,7 +1123,11 @@ class QuotabotRouter(CustomLogger):
                 )
 
     async def async_log_failure_event(
-        self, kwargs: dict, response_obj: Any, start_time: Any, end_time: Any
+        self,
+        kwargs: dict[str, object],
+        response_obj: object,
+        start_time: object,
+        end_time: object,
     ) -> None:
         route_meta = self._route_metadata(kwargs)
         try:
@@ -1144,14 +1174,14 @@ class QuotabotRouter(CustomLogger):
                 )
 
     @staticmethod
-    def _route_metadata(kwargs: dict[str, Any]) -> dict[str, Any]:
+    def _route_metadata(kwargs: dict[str, object]) -> dict[str, object]:
         raw_params = kwargs.get("litellm_params")
         params = raw_params if isinstance(raw_params, dict) else {}
         raw_meta = params.get("metadata")
         meta = raw_meta if isinstance(raw_meta, dict) else {}
         return meta if meta.get(_ROUTE_METADATA_KEY) is True else {}
 
-    def _append_metric(self, record: dict) -> None:
+    def _append_metric(self, record: dict[str, object]) -> None:
         if not self.policy.metrics_path:
             return
         path = Path(self.policy.metrics_path)
@@ -1159,18 +1189,19 @@ class QuotabotRouter(CustomLogger):
             return
         _restrict_owner_only_directory(path.parent)
         flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
-        fd: int | None = os.open(path, flags, 0o600)
+        opened_fd = os.open(path, flags, 0o600)
+        fd: int | None = opened_fd
         try:
-            st = os.fstat(fd)
+            st = os.fstat(opened_fd)
             if not stat.S_ISREG(st.st_mode):
                 return
             if os.name != "nt" and hasattr(os, "fchmod"):
                 try:
-                    os.fchmod(fd, 0o600)
+                    os.fchmod(opened_fd, 0o600)
                 except OSError:
                     # Best-effort mode hardening on filesystems that reject fchmod.
                     pass
-            with os.fdopen(fd, "a", encoding="utf-8") as fh:
+            with os.fdopen(opened_fd, "a", encoding="utf-8") as fh:
                 fd = None
                 fh.write(json.dumps(record) + "\n")
         finally:
@@ -1180,7 +1211,7 @@ class QuotabotRouter(CustomLogger):
             _restrict_owner_only_file(path)
 
 
-def _ranked_infos(value: Any) -> list[dict[str, Any]]:
+def _ranked_infos(value: object) -> list[dict[str, object]]:
     if value is None:
         return []
     if isinstance(value, list):
@@ -1195,9 +1226,9 @@ def _ranked_infos(value: Any) -> list[dict[str, Any]]:
 
 def _best_ranked_candidate(
     candidates: list[Candidate],
-    ranked: list[dict[str, Any]],
+    ranked: list[dict[str, object]],
     floor: float,
-) -> tuple[Candidate, dict[str, Any]] | None:
+) -> tuple[Candidate, dict[str, object]] | None:
     for info in ranked:
         # Routing is a billing boundary. Accept only the exact versioned field
         # types the quotabot contract emits so malformed values such as the
@@ -1218,7 +1249,7 @@ def _best_ranked_candidate(
     return None
 
 
-def _candidate_matches_info(candidate: Candidate, info: dict[str, Any]) -> bool:
+def _candidate_matches_info(candidate: Candidate, info: dict[str, object]) -> bool:
     if candidate.local:
         return False
     provider = _string_field(info, "provider")
@@ -1230,7 +1261,7 @@ def _candidate_matches_info(candidate: Candidate, info: dict[str, Any]) -> bool:
 
 def _reservation_candidates(
     candidates: list[Candidate],
-    ranked: list[dict[str, Any]],
+    ranked: list[dict[str, object]],
 ) -> list[Candidate]:
     """Bind implicit single-account deployments before asking for a lease.
 
@@ -1287,10 +1318,10 @@ def _candidate_for_reserved_target(
 
 
 def _metric_info_for_candidate(
-    info: dict[str, Any],
-    ranked: list[dict[str, Any]],
+    info: dict[str, object],
+    ranked: list[dict[str, object]],
     candidate: Candidate,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     out = dict(info)
     if candidate.account:
         out["account"] = candidate.account
@@ -1308,7 +1339,7 @@ def _metric_info_for_candidate(
     return out
 
 
-def _effective_headroom(info: dict[str, Any]) -> float | None:
+def _effective_headroom(info: dict[str, object]) -> float | None:
     value = info.get("effective_headroom_percent")
     if value is None:
         value = info.get("headroom_percent")
@@ -1318,7 +1349,7 @@ def _effective_headroom(info: dict[str, Any]) -> float | None:
     return parsed if math.isfinite(parsed) and 0 <= parsed <= 100 else None
 
 
-def _string_field(source: dict[str, Any] | None, key: str) -> str | None:
+def _string_field(source: dict[str, object] | None, key: str) -> str | None:
     if not source:
         return None
     value = source.get(key)
@@ -1345,12 +1376,16 @@ def _valid_lease_id(value: str | None) -> bool:
     return value is not None and _LEASE_ID_PATTERN.fullmatch(value) is not None
 
 
-def _availability_decision_id(value: Any) -> str | None:
+def _availability_decision_id(value: object) -> str | None:
     decision_id = getattr(value, "decision_id", None)
-    return decision_id if _valid_decision_id(decision_id) else None
+    return (
+        decision_id
+        if isinstance(decision_id, str) and _valid_decision_id(decision_id)
+        else None
+    )
 
 
-def _usage_counts(*sources: Any) -> tuple[int | None, int | None]:
+def _usage_counts(*sources: object) -> tuple[int | None, int | None]:
     for source in sources:
         usage = _usage_source(source)
         if usage is None:
@@ -1368,7 +1403,7 @@ def _usage_counts(*sources: Any) -> tuple[int | None, int | None]:
     return None, None
 
 
-def _usage_source(value: Any) -> Any:
+def _usage_source(value: object) -> object:
     if value is None:
         return None
     usage = _field(value, "usage")
@@ -1385,7 +1420,7 @@ def _usage_source(value: Any) -> Any:
     return None
 
 
-def _metric_cost(kwargs: dict) -> float | None:
+def _metric_cost(kwargs: dict[str, object]) -> float | None:
     for key in ("response_cost", "cost"):
         parsed = _non_negative_float(kwargs.get(key))
         if parsed is not None:
@@ -1393,7 +1428,7 @@ def _metric_cost(kwargs: dict) -> float | None:
     return None
 
 
-def _non_negative_int(*values: Any) -> int | None:
+def _non_negative_int(*values: object) -> int | None:
     for value in values:
         if isinstance(value, bool):
             continue
@@ -1404,7 +1439,7 @@ def _non_negative_int(*values: Any) -> int | None:
     return None
 
 
-def _non_negative_float(value: Any) -> float | None:
+def _non_negative_float(value: object) -> float | None:
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
@@ -1414,7 +1449,7 @@ def _non_negative_float(value: Any) -> float | None:
     return None
 
 
-def _latency_ms(start_time: Any, end_time: Any) -> int | None:
+def _latency_ms(start_time: object, end_time: object) -> int | None:
     start = _timestamp_seconds(start_time)
     end = _timestamp_seconds(end_time)
     if start is None or end is None:
@@ -1425,22 +1460,25 @@ def _latency_ms(start_time: Any, end_time: Any) -> int | None:
     return round(delta * 1000)
 
 
-def _timestamp_seconds(value: Any) -> float | None:
-    if isinstance(value, (int, float)):
+def _timestamp_seconds(value: object) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
         parsed = float(value)
         return parsed if parsed >= 0 else None
     timestamp = getattr(value, "timestamp", None)
     if callable(timestamp):
         try:
-            parsed = float(timestamp())
-            return parsed if parsed >= 0 else None
+            raw_ts = timestamp()
+            if isinstance(raw_ts, (int, float, str)):
+                parsed = float(raw_ts)
+                return parsed if parsed >= 0 else None
+            return None
         except (OSError, OverflowError, TypeError, ValueError):
             return None
     return None
 
 
-def _status_code(value: Any) -> int | None:
-    if isinstance(value, int):
+def _status_code(value: object) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool):
         return value if 100 <= value <= 599 else None
     if isinstance(value, float) and value.is_integer():
         parsed = int(value)
@@ -1448,13 +1486,13 @@ def _status_code(value: Any) -> int | None:
     return None
 
 
-def _field(value: Any, name: str) -> Any:
+def _field(value: object, name: str) -> object:
     if isinstance(value, dict):
         return value.get(name)
     return getattr(value, name, None)
 
 
-def _extract_http_status(*sources: Any) -> int | None:
+def _extract_http_status(*sources: object) -> int | None:
     for source in sources:
         if source is None:
             continue
@@ -1470,21 +1508,36 @@ def _extract_http_status(*sources: Any) -> int | None:
     return None
 
 
-def _headers(value: Any) -> dict[str, Any]:
+def _headers(value: object) -> dict[object, object]:
     if value is None:
         return {}
     headers = _field(value, "headers")
-    if isinstance(headers, dict):
-        return headers
+    if isinstance(headers, Mapping):
+        return {k: v for k, v in headers.items()}
     if headers is None:
         return {}
     try:
-        return dict(headers)
+        items_attr = getattr(headers, "items", None)
+        if callable(items_attr):
+            raw_items = items_attr()
+            if isinstance(raw_items, (list, tuple)):
+                return {
+                    item[0]: item[1]
+                    for item in raw_items
+                    if isinstance(item, tuple) and len(item) == 2
+                }
+        if isinstance(headers, (list, tuple)):
+            return {
+                item[0]: item[1]
+                for item in headers
+                if isinstance(item, tuple) and len(item) == 2
+            }
+        return {}
     except (TypeError, ValueError):
         return {}
 
 
-def _extract_retry_after_seconds(*sources: Any) -> int | None:
+def _extract_retry_after_seconds(*sources: object) -> int | None:
     for source in sources:
         candidates = [_headers(source)]
         response = _field(source, "response") if source is not None else None
@@ -1500,7 +1553,7 @@ def _extract_retry_after_seconds(*sources: Any) -> int | None:
     return None
 
 
-def _retry_after_seconds(value: Any) -> int | None:
+def _retry_after_seconds(value: object) -> int | None:
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
@@ -1533,7 +1586,7 @@ def _retry_after_seconds(value: Any) -> int | None:
         return None
 
 
-def _error_type(value: Any) -> str | None:
+def _error_type(value: object) -> str | None:
     if value is None:
         return None
     name = type(value).__name__.strip()
