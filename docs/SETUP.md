@@ -175,15 +175,15 @@ release. `QUOTABOT_VERSION=vMAJOR.MINOR.PATCH` or
 `vMAJOR.MINOR.PATCH-rc.N` selects one exact tag for a reproducible rollback.
 
 The current stable release is
-[v0.16.0](https://github.com/blisspixel/quotabot/releases/tag/v0.16.0). Its
-[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/52043048067) enforces the exact immutable 14-asset contract.
-Its [three-OS Install smoke](https://github.com/blisspixel/quotabot/actions/runs/52055295503) covers exact-tag installation, upgrade
-from 0.15.1, persistent state, source setup, stable-channel resolution, canonical
+[v0.17.0](https://github.com/blisspixel/quotabot/releases/tag/v0.17.0). Its
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/52114091139) enforces the exact immutable 14-asset contract.
+Its [three-OS Install smoke](https://github.com/blisspixel/quotabot/actions/runs/52127883596) covers exact-tag installation, upgrade
+from 0.16.0, persistent state, source setup, stable-channel resolution, canonical
 unversioned acquisition, desktop installation on all three OSes, Windows/Linux
 startup, and macOS bundle checks.
 Every patch release follows the same published-artifact path.
-The preceding v0.15.1 [release run](https://github.com/blisspixel/quotabot/actions/runs/51976874193)
-and [install smoke](https://github.com/blisspixel/quotabot/actions/runs/52003974479)
+The preceding v0.16.0 [release run](https://github.com/blisspixel/quotabot/actions/runs/52043048067)
+and [install smoke](https://github.com/blisspixel/quotabot/actions/runs/52055295503)
 remain a prior audited lifecycle record.
 
 For a one-line macOS or Linux fork install, pass the repository override to the
@@ -459,7 +459,7 @@ Updater-capable releases from 0.10.0-rc.16 through 0.10.1 can report that GitHub
 release discovery exceeded its response bound after the repository's historical
 release metadata grows. That affects channel discovery, not exact-tag download
 verification. An affected install can rerun the unpinned one-line installer or
-select the exact stable `v0.16.0` tag once. Version 0.10.2
+select the exact stable `v0.17.0` tag once. Version 0.10.2
 and later use GitHub's dedicated Latest endpoint for stable discovery and retain
 smaller bounded pages for preview discovery.
 
