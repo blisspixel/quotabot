@@ -66,8 +66,8 @@ drives, and 8.3 short names are not enough, because Dart reports the long path.
 
 For Windows desktop source builds, prefer a checkout whose absolute path
 contains no spaces, such as `C:\GitHub\quotabot`. Both `collector/pubspec.lock`
-and `app/pubspec.lock` resolve `native_toolchain_c` 0.19.3 (which addresses the
-MSVC source/output quoting defect in 0.19.2), though SDK remapping alone does
+and `app/pubspec.lock` resolve `native_toolchain_c` 0.19.7, which includes the
+MSVC source/output quoting fix from 0.19.3. SDK remapping alone does
 not cover space-containing checkout or hook-output paths across all native
 plugins. Keep the pinned toolchain and lockfiles; use a space-free checkout or
 the verified portable desktop release. A desktop compilation failure still

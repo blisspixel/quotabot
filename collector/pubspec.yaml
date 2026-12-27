@@ -10,7 +10,7 @@ dependencies:
   mcp_dart: ^2.4.5
   crypto: ^3.0.8
   ffi: ^2.1.0
-  code_assets: ^1.2.1
+  code_assets: ^2.2.0
   hooks: ^2.0.2
   native_toolchain_c: ^0.19.3
 

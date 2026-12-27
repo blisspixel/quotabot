@@ -122,6 +122,16 @@ checks use current source. Keep fixture results separate from field evidence.
      Extend mutation coverage through authentication and recovery boundaries.
    - Balance slow process suites across shards while preserving native asset
      mappings, coverage aggregation and all platform checks.
+   - **Desktop dependency hold expires 2027-01-31.** Migrate
+     `window_manager` 0.5.2, `screen_retriever` 0.2.2 and `tray_manager`
+     0.5.3 together. On 2026-12-27, resolving 0.7.2, 0.4.2 and 0.9.2
+     respectively replaced the plugin entry points with nativeapi and
+     produced 85 analyzer findings. Port window events, display geometry
+     and tray handling without depending on deprecated bridges. Exercise
+     focus recovery, close and reopen, and repeated menu replacement on
+     all three systems. Include regression cases from the upstream
+     [window close report](https://github.com/leanflutter/window_manager/issues/593)
+     and [tray menu report](https://github.com/leanflutter/tray_manager/issues/111).
 3. **After stabilization**
    - Require the [typed pool contract](docs/adr/0001-typed-shared-pools.md),
      verified binding limits and spend controls before admitting GLM or
