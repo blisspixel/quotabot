@@ -4,21 +4,21 @@ Start with the shortest path for what you need.
 
 ## Project status
 
-The current verified stable release is 0.15.1.
+The current verified stable release is 0.16.0.
 
-Version 0.15.1 surfaces named-pool breakdowns directly on `cached` partial
-Antigravity CLI/`doctor` headlines (`last known: <pools>`) without duplicate
-`pools` sub-rows and keeps stale refresh recovery notes visible across `doctor`
-and `top` while an open pool retains headroom.
-[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.15.1)
+Version 0.16.0 adds built-in `status_only` Higgsfield subscription credit
+tracking (plan, remaining media credits, and latest positive subscription
+grant via local `@higgsfield/cli`) while keeping media credits excluded from
+coding routes.
+[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.16.0)
 
-The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/51969165854),
-[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/51976874193), and
-[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/52003974479).
+The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/52036245013),
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/52043048067), and
+[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/52055295503).
 The immutable fourteen-asset set contains four CLI and three desktop
 archive/checksum pairs. Publication verified exact workflow provenance and
 fresh downloads. Unpinned Latest smoke covers clean install, upgrade from
-0.15.0, persistent state, source setup, and stable-channel resolution on
+0.15.1, persistent state, source setup, and stable-channel resolution on
 Windows, macOS, and Linux. Desktop checks verify Windows/Linux startup and
 the installed macOS bundle.
 
