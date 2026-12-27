@@ -4,21 +4,25 @@ Start with the shortest path for what you need.
 
 ## Project status
 
-The current verified stable release is 0.16.0.
+The current verified stable release is 0.17.0.
 
-Version 0.16.0 adds built-in `status_only` Higgsfield subscription credit
-tracking (plan, remaining media credits, and latest positive subscription
-grant via local `@higgsfield/cli`) while keeping media credits excluded from
-coding routes.
-[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.16.0)
+Version 0.17.0 delivers the typed shared-pool ADR
+([docs/adr/0001-typed-shared-pools.md](adr/0001-typed-shared-pools.md)) and
+additive fail-closed `CreditBalance` (`credit_balance`) contract across
+`ProviderQuota`, JSON Schema (`quotabot.v1`), MCP, and live Higgsfield reads;
+upgraded calibration evaluation (`equal_mass_ece`, `debiased_ece`,
+`brier_block_se`, `distinct_blocks`) backed by a versioned sanitized replay
+corpus; eight per-module LCOV floors plus a curated pure-core mutation runner;
+and the POSIX `tools/check.sh` contributor gate alongside expanded strict `mypy`.
+[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.17.0)
 
-The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/52036245013),
-[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/52043048067), and
-[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/52055295503).
+The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/52100613811),
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/52114091139), and
+[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/52127883596).
 The immutable fourteen-asset set contains four CLI and three desktop
 archive/checksum pairs. Publication verified exact workflow provenance and
 fresh downloads. Unpinned Latest smoke covers clean install, upgrade from
-0.15.1, persistent state, source setup, and stable-channel resolution on
+0.16.0, persistent state, source setup, and stable-channel resolution on
 Windows, macOS, and Linux. Desktop checks verify Windows/Linux startup and
 the installed macOS bundle.
 
