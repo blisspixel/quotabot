@@ -97,6 +97,7 @@ void main() {
     test(
         'resolves Windows vendored hf.exe beside higgsfield.cmd without hf collision',
         () {
+      if (!Platform.isWindows) return;
       final binDir = Directory('${temp.path}\\npm')..createSync();
       File('${binDir.path}\\higgsfield.cmd').writeAsStringSync('@echo off\r\n');
       final otherDir = Directory('${temp.path}\\other')..createSync();
@@ -141,13 +142,26 @@ void main() {
 
     test('resolves POSIX executable safely', () {
       if (Platform.isWindows) return;
+      final otherDir = Directory('${temp.path}/other')..createSync();
+      final unrelatedHf = File('${otherDir.path}/hf')
+        ..writeAsStringSync('#!/bin/sh\n');
+      Process.runSync('chmod', ['755', unrelatedHf.path]);
+      expect(
+        resolveHiggsfieldExecutable(
+          pathEnv: otherDir.path,
+          currentDirectory: '/irrelevant',
+          isWindows: false,
+        ),
+        isNull,
+      );
+
       final binDir = Directory('${temp.path}/bin')..createSync();
       final cli = File('${binDir.path}/higgsfield')
         ..writeAsStringSync('#!/bin/sh\n');
       Process.runSync('chmod', ['755', cli.path]);
       expect(
         resolveHiggsfieldExecutable(
-          pathEnv: binDir.path,
+          pathEnv: '${otherDir.path}:${binDir.path}',
           currentDirectory: '/irrelevant',
           isWindows: false,
         ),
