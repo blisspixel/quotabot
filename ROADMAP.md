@@ -94,32 +94,16 @@ by being correct, quiet, and predictable, not by being large.
 
 ### What is next and why
 
-With the verified [0.17.0](#release-evidence-for-0170) release shipped on clean
-main and installed locally (`0.17.0+91`), quotabot has completed four internal
-post-1.0-prep engineering foundations ahead of weighted plans: the typed
-shared-pool ADR (`docs/adr/0001-typed-shared-pools.md`) and additive
-`CreditBalance` contract, equal-mass and Roelofs bias-corrected calibration
-metrics with clustered block standard errors backed by a sanitized replay
-corpus, per-module LCOV floors plus a curated pure-core mutation runner, and the
-POSIX `tools/check.sh` contributor gate alongside strict `mypy` across all
-13 Python modules. With all actionable code defects resolved, remaining queue
-items fall into three tracks ordered by external gates and dependencies:
+The verified release is [0.17.0](#release-evidence-for-0170). The following
+checks use current source. Keep fixture results separate from field evidence.
 
-1. **Open GitHub issues (3 remaining, external or human-gated):**
-   - [#245](https://github.com/blisspixel/quotabot/issues/245) (*activity
-     breakdown beside the recommended route*): UI/CLI trials and keyboard checks
-     passed, and closing this gate requires first-time human participant
-     comprehension timings before adding a permanent desktop panel.
-   - [#243](https://github.com/blisspixel/quotabot/issues/243) (*portable
-     activity producer independent of Omarchy*): Linux Codex buckets and schema
-     parity landed; closure requires a signed-in native macOS Codex observation
-     across a provider day-rollover boundary plus an independent dated
-     comparison.
-   - [#238](https://github.com/blisspixel/quotabot/issues/238) (*optional fitr
-     evidence when naming a local model*): quotabot's fail-closed reader wiring
-     is complete across CLI, MCP, HTTP, and desktop; closure waits on the
-     upstream `fitr export --quotabot` producer in `blisspixel/fitr`.
-2. **Remaining pre-1.0 evidence and trust gates (why 1.0 stays held):**
+| Open issue | Available on current source | Evidence still needed |
+|---|---|---|
+| [#245 Activity beside routing](https://github.com/blisspixel/quotabot/issues/245) | The [fixture trial](docs/ACTIVITY-TRIAL.md) allows a route-only first question and records whether the optional table was opened. | Compare first-time participants' correctness, elapsed time and focus by group. Decide on integration only after reviewing source coverage. |
+| [#243 Portable activity](https://github.com/blisspixel/quotabot/issues/243) | Linux and Windows have signed-in observations. The [offline comparison](docs/ACTIVITY-VERIFICATION.md) checks two reports and an optional independent dated reading. | Observe native macOS, compare an exact figure at matching scope and time, and establish the provider day boundary. |
+| [#238 Measured local advice](https://github.com/blisspixel/quotabot/issues/238) | The [reader](docs/SCHEMA.md#local-measurement-evidence) requires a live artifact digest, device class, validity interval and matching task coverage. | Check an opt-in upstream `fitr export <model> --quotabot` artifact end to end. Confirm class naming with the producer. |
+
+1. **Remaining pre-1.0 evidence and trust gates**
    - **Code signing activation:** exact Windows PE and macOS Mach-O
      inventories and isolated signer workflows exist because unsigned downloads
      are the main install trust gap, but owner identity provisioning and
@@ -129,15 +113,20 @@ items fall into three tracks ordered by external gates and dependencies:
      macOS Keychain discovery, upstream local `on_device` producer proof, and
      installed `2026-07-28` MCP client tests prevent shipping unverified runtime
      or privacy claims.
-3. **Post-1.0 roadmap sequencing (why dependencies go in this order):**
-   - Build weighted plans (GLM, Copilot) and explicit credit-backed fallback
-     visibility directly on the shipped typed shared-pool ADR and
-     `CreditBalance` contract so multi-product percentages and paid spend
-     limits cannot be conflated with linear quota.
-   - Follow with rolling-origin routing evaluation on the replay corpus, formal
-     lease state verification, expanded boundary mutation testing,
-     oversized-module decomposition behind stable ports, and admission-gated
-     new providers.
+2. **Engineering work that can proceed offline**
+   - Extend the [rolling evaluation](docs/ROUTING-MATH.md#rolling-evaluation)
+     from burn forecasts to paired routing policies. Measure stalls, fallback
+     use and stranded quota without changing default scores.
+   - Expand [bounded lease traces](docs/ARCHITECTURE.md#lease-state-and-recovery)
+     to longer concurrent schedules and injected crashes around replacement.
+     Extend mutation coverage through authentication and recovery boundaries.
+   - Balance slow process suites across shards while preserving native asset
+     mappings, coverage aggregation and all platform checks.
+3. **After stabilization**
+   - Require the [typed pool contract](docs/adr/0001-typed-shared-pools.md),
+     verified binding limits and spend controls before admitting GLM or
+     Copilot. Require field evidence before displaying credit-backed fallback.
+     Keep paid capacity excluded from default routing.
 
 ### December release waves
 
@@ -1586,20 +1575,20 @@ whenever dependencies or supported harness versions change.
 
 ### P1. Model quota as a typed shared pool
 
-Before adding weighted coding plans, record pool scope, meter type, consumption
-predictability, paid-continuation behavior, source authority, and policy
-effective date. Cross-product and compute-weighted percentages must not be
-presented as a linear number of future prompts. Write an ADR before changing the
-windowing spine.
+The [typed shared-pool ADR](docs/adr/0001-typed-shared-pools.md) and
+`CreditBalance` contract landed in 0.17.0. Before adding weighted plans,
+verify pool scope, meter type, consumption predictability, continuation,
+source authority and policy effective date per provider. Cross-product and
+compute-weighted percentages cannot predict a linear number of prompts.
 
 ### P1. Harden multi-agent reservation behavior
 
 Stress atomic cross-process reserve/release, idempotency, bounded TTL expiry,
 crash cleanup, corrupt-ledger recovery, and decision visibility. Any reservation
 weight is an explicit bounded caller policy because quotabot does not read the
-task. Write an explicit state model for lease ownership, expiry, file replacement,
-and recovery, then model-check its safety and liveness invariants before adding
-more concurrency. High-level state specifications are useful here because they
+task. The bounded ownership model covers four-step sequences and expiry.
+Extend it to concurrent file replacement and recovery schedules before
+adding more concurrency. High-level state specifications are useful here because they
 test behaviors across implementations rather than restating one code path. See
 [Specifying and Verifying Systems with TLA+](https://lamport.org/pubs/spec-and-verifying.pdf)
 for the method, not as a claim that the current implementation has been verified.
@@ -1618,10 +1607,8 @@ mutation testing exposes test-suite holes that ordinary coverage misses; see
 
 ### P1. Make local verification reproducible and bounded
 
-The Windows gate now rejects mismatched Flutter, Dart, and Python versions and
-runs the scoped strict Python baseline. Extend that reproducibility to POSIX,
-grow type coverage from the maintained boundary helpers into the router, and
-emit a concise evidence summary. Split slow platform and
+Both contributor gates check toolchain versions, run strict Python analysis
+including the router, and summarize coverage. Split slow platform and
 process-level tests into balanced shards with declared time budgets while keeping
 the full three-OS matrix authoritative.
 

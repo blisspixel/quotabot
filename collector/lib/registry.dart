@@ -492,6 +492,8 @@ ModelBudgetPolicy? modelBudgetPolicyFromName(String? name) {
 /// never derived from the task itself, because quotabot does not read prompts; the
 /// caller, which legitimately knows the task, supplies it.
 class ModelRequirements {
+  /// Caller-selected profile for matching evidence. Never derived from content.
+  final String? task;
   final int? minContextTokens;
   final bool requireTools;
   final bool requireVision;
@@ -501,6 +503,7 @@ class ModelRequirements {
   final ModelBudgetPolicy budgetPolicy;
 
   const ModelRequirements({
+    this.task,
     this.minContextTokens,
     this.requireTools = false,
     this.requireVision = false,
@@ -522,6 +525,7 @@ class ModelRequirements {
   /// Overlays [o] onto this: [o]'s set fields win, booleans OR together. Used to
   /// layer explicit flags on top of a coarse task profile.
   ModelRequirements merge(ModelRequirements o) => ModelRequirements(
+        task: o.task ?? task,
         minContextTokens: o.minContextTokens ?? minContextTokens,
         requireTools: requireTools || o.requireTools,
         requireVision: requireVision || o.requireVision,
@@ -555,7 +559,7 @@ Map<String, LocalRouteModelAdvice> localRouteModelAdvice(
     fitContextTokens: needs.minContextTokens,
     fitrEvidence: fitrEvidence,
     expectedDeviceClass: expectedDeviceClass,
-    requestedTask: requestedTask,
+    requestedTask: requestedTask ?? needs.task,
   );
   final result = <String, LocalRouteModelAdvice>{};
   for (final quota in snapshot.where((q) => q.isLocal)) {
@@ -609,16 +613,16 @@ Map<String, LocalRouteModelAdvice> localRouteModelAdvice(
 ModelRequirements taskProfile(String? task) {
   switch (task?.toLowerCase()) {
     case 'simple':
-      return const ModelRequirements(tierCeiling: 'standard');
+      return const ModelRequirements(task: 'simple', tierCeiling: 'standard');
     case 'standard':
       return const ModelRequirements(
-          tierFloor: 'standard', tierCeiling: 'standard');
+          task: 'standard', tierFloor: 'standard', tierCeiling: 'standard');
     case 'hard':
     case 'complex':
       return const ModelRequirements(
-          requireReasoning: true, tierFloor: 'standard');
+          task: 'hard', requireReasoning: true, tierFloor: 'standard');
     case 'reasoning':
-      return const ModelRequirements(requireReasoning: true);
+      return const ModelRequirements(task: 'reasoning', requireReasoning: true);
     default:
       return const ModelRequirements();
   }
@@ -887,16 +891,21 @@ List<ModelEntry> buildModelRegistry(
           _modelPlanIsIncludedQuota(q, m, now) &&
           (!requiresLiveScopedQuota ||
               (sparseScopedQuota != null && isTrustedQuotaEvidenceAt(q, now)));
-      final fitrEval = q.isLocal &&
-              !m.hasLocalExecutionVeto &&
-              fitrEvidence.isNotEmpty
+      final fitrEval = fitrEvidence.isNotEmpty &&
+              isLocalRuntimeAvailableAt(q, now) &&
+              q.driftReason == null &&
+              q.suspect == null &&
+              !admission.blocksRequests &&
+              !m.hasLocalGenerationVeto
           ? matchFitrEvidenceForModel(
               fitrEvidence,
               runtime: q.provider,
               model: m.id,
-              modelDigest: modelDigestsByKey[fitrEvidenceKey(q.provider, m.id)],
-              expectedDeviceClass: expectedDeviceClass,
-              requestedTask: requestedTask,
+              modelDigest: m.artifactDigest ??
+                  modelDigestsByKey[fitrEvidenceKey(q.provider, m.id)],
+              expectedDeviceClass:
+                  expectedDeviceClass ?? fitrDeviceClass(q.localHardware, now),
+              requestedTask: requestedTask ?? requirements.task,
               now: now,
             )
           : null;

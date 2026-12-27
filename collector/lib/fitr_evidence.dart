@@ -16,7 +16,27 @@ import 'util.dart';
 const fitrEvidenceSchema = 'fitr.quotabot.evidence.v1';
 const int _fitrMaxFileBytes = 64 * 1024;
 const int _fitrMaxFilesScanned = 64;
-const int _fitrMaxFutureSkewSeconds = 300;
+const _fitrTasks = {'simple', 'standard', 'hard', 'reasoning'};
+final _artifactId = RegExp(r'^[0-9a-f]{64}$');
+final _deviceClass = RegExp(r'^[a-z0-9][a-z0-9._-]{0,79}$');
+
+/// A coarse class, never a machine identifier. Multiple GPUs leave the
+/// measured device ambiguous. Use only the existing passive hardware sample.
+String? fitrDeviceClass(LocalHardwareInfo? hardware, int now) {
+  if (hardware == null ||
+      hardware.gpuCount != 1 ||
+      hardware.asOf <= 0 ||
+      hardware.asOf > now ||
+      now - hardware.asOf > 60) {
+    return null;
+  }
+  final name = hardware.gpuName?.trim().toLowerCase();
+  final bytes = hardware.gpuMemoryTotalBytes;
+  if (name == null || bytes == null || bytes < 1024 * 1024) return null;
+  final slug = name.replaceAll(RegExp(r'\s+'), '-');
+  final value = '$slug-${bytes ~/ (1024 * 1024)}mib';
+  return _deviceClass.hasMatch(value) ? value : null;
+}
 
 Directory? _fitrDirOverride;
 
@@ -184,7 +204,7 @@ FitrEvidenceEvaluation parseFitrEvidence(
   if (schema != fitrEvidenceSchema) {
     return FitrEvidenceEvaluation._(
       status: FitrEvidenceStatus.unknownSchema,
-      reason: 'unsupported fitr evidence schema "$schema"',
+      reason: 'unsupported fitr evidence schema',
     );
   }
 
@@ -220,10 +240,10 @@ FitrEvidenceEvaluation parseFitrEvidence(
       reason: 'fitr evidence is missing required fields or validity bounds',
     );
   }
-  if (measuredAt > now + _fitrMaxFutureSkewSeconds) {
+  if (measuredAt > now) {
     return const FitrEvidenceEvaluation._(
       status: FitrEvidenceStatus.stale,
-      reason: 'fitr evidence timestamp is unreasonably in the future',
+      reason: 'fitr evidence timestamp is in the future',
     );
   }
   if (validUntil <= now) {
@@ -288,7 +308,14 @@ FitrEvidenceEvaluation parseFitrEvidence(
           reason: 'fitr evidence contains invalid task name',
         );
       }
-      tasks.add(_normalizeTaskToken(token));
+      final task = _normalizeTaskToken(token);
+      if (!_fitrTasks.contains(task) || tasks.contains(task)) {
+        return const FitrEvidenceEvaluation._(
+          status: FitrEvidenceStatus.malformed,
+          reason: 'fitr evidence contains an unknown or duplicate task',
+        );
+      }
+      tasks.add(task);
     }
   }
 
@@ -386,10 +413,10 @@ FitrEvidenceEvaluation _evaluateEvidenceConstraints(
       reason: 'fitr evidence is missing required fields or validity bounds',
     );
   }
-  if (item.measuredAt > now + _fitrMaxFutureSkewSeconds) {
+  if (item.measuredAt > now) {
     return const FitrEvidenceEvaluation._(
       status: FitrEvidenceStatus.stale,
-      reason: 'fitr evidence timestamp is unreasonably in the future',
+      reason: 'fitr evidence timestamp is in the future',
     );
   }
   if (item.validUntil <= now) {
@@ -470,15 +497,25 @@ Map<String, FitrModelEvidence> loadFitrEvidenceMap({
         FileSystemEntityType.directory) {
       return const <String, FitrModelEvidence>{};
     }
+    if (dir == null &&
+        _fitrDirOverride == null &&
+        FileSystemEntity.typeSync(target.parent.path, followLinks: false) !=
+            FileSystemEntityType.directory) {
+      return const <String, FitrModelEvidence>{};
+    }
     final files = target
         .listSync(followLinks: false)
         .whereType<File>()
         .where((f) => f.path.toLowerCase().endsWith('.quotabot.json'))
-        .toList()
-      ..sort((a, b) => a.path.compareTo(b.path));
-    if (files.isEmpty) return const <String, FitrModelEvidence>{};
+        .take(_fitrMaxFilesScanned + 1)
+        .toList();
+    // A partial scan could select an old pass while hiding a newer failure.
+    if (files.isEmpty || files.length > _fitrMaxFilesScanned) {
+      return const <String, FitrModelEvidence>{};
+    }
     final out = <String, FitrModelEvidence>{};
-    for (final file in files.take(_fitrMaxFilesScanned)) {
+    final ambiguous = <String>{};
+    for (final file in files) {
       if (FileSystemEntity.typeSync(file.path, followLinks: false) !=
           FileSystemEntityType.file) {
         continue;
@@ -496,11 +533,15 @@ Map<String, FitrModelEvidence> loadFitrEvidenceMap({
       if (eval.status == FitrEvidenceStatus.valid && evidence != null) {
         final key = fitrEvidenceKey(evidence.runtime, evidence.model);
         final existing = out[key];
-        if (existing == null || evidence.measuredAt >= existing.measuredAt) {
+        if (existing == null || evidence.measuredAt > existing.measuredAt) {
           out[key] = evidence;
+          ambiguous.remove(key);
+        } else if (evidence.measuredAt == existing.measuredAt) {
+          ambiguous.add(key);
         }
       }
     }
+    out.removeWhere((key, _) => ambiguous.contains(key));
     return Map<String, FitrModelEvidence>.unmodifiable(out);
   } on OSError {
     return const <String, FitrModelEvidence>{};
@@ -523,6 +564,28 @@ FitrEvidenceEvaluation matchFitrEvidenceForModel(
     return const FitrEvidenceEvaluation._(
       status: FitrEvidenceStatus.malformed,
       reason: 'no fitr evidence present',
+    );
+  }
+  // A matching tag alone says nothing about a re-pulled artifact or a
+  // measurement copied from another device. Both sides must supply identity.
+  if (modelDigest == null ||
+      !_artifactId.hasMatch(_normalizeDigest(modelDigest))) {
+    return const FitrEvidenceEvaluation._(
+      status: FitrEvidenceStatus.digestMismatch,
+      reason: 'no verified local artifact digest',
+    );
+  }
+  if (expectedDeviceClass == null ||
+      !_deviceClass.hasMatch(expectedDeviceClass.toLowerCase())) {
+    return const FitrEvidenceEvaluation._(
+      status: FitrEvidenceStatus.deviceMismatch,
+      reason: 'no verified local device class',
+    );
+  }
+  if (item.tasks.isEmpty || item.unresolvedGaps.isNotEmpty) {
+    return const FitrEvidenceEvaluation._(
+      status: FitrEvidenceStatus.taskUnmapped,
+      reason: 'fitr evidence lacks task coverage or has unresolved gaps',
     );
   }
   return _evaluateEvidenceConstraints(

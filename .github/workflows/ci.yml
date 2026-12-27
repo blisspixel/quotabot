@@ -29,6 +29,8 @@ jobs:
           python-version: '3.15.3'
       - name: Release notes and publication guardrails
         run: python -m unittest tools.test_release_handoff
+      - name: Offline activity comparison
+        run: python -m unittest tools.test_check_activity_evidence
       - name: Strict Python boundary helpers
         run: |
           python -m pip install --require-hashes -r tools/requirements-dev.txt
@@ -167,11 +169,18 @@ jobs:
             --module-floor lib/models.dart=92 \
             --module-floor lib/analysis.dart=92 \
             --module-floor lib/calibration.dart=92 \
+            --module-floor lib/src/calibration/=92 \
+            --module-floor lib/fitr_evidence.dart=80 \
             --module-floor lib/leases.dart=90 \
             --module-floor lib/drift.dart=85 \
             --module-floor lib/src/parsing/=90 \
             --module-floor lib/adapters/=80 \
             --summary
+
+      - name: Verify curated semantic mutations
+        if: runner.os == 'Linux'
+        timeout-minutes: 12
+        run: python tools/mutation_check.py --baseline-timeout 300
 
       - name: Verify Windows CLI package build
         if: runner.os == 'Windows'

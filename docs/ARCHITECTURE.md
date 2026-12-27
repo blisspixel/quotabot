@@ -553,6 +553,34 @@ same claim-backed native guard, while tests use an in-memory store. Lease
 generations are flushed through unique exclusive temporary files before rename.
 Leases are advisory local metadata with TTLs and idempotency keys; they never
 contact providers and never sit in the prompt or inference data path.
+
+### Lease state and recovery
+
+At time `t`, an owner is a unique lease id with `expires_at > t`. Each
+active retry key names at most one owner. Repeating the same request returns
+that owner without extending its lifetime. A conflicting target fails.
+Renewal preserves identity and changes only expiry. Release removes one
+matching owner. An expired handle cannot renew or release a replacement.
+With advancing time and no renewals, every reservation expires.
+
+Readers observe only the published array. A writer holds the guard while
+reading, pruning expired rows, applying one operation, checking the new
+generation against the same reader limits and replacing the file. A crash
+before replacement leaves the old generation authoritative. After replacement
+the new generation owns any retry, even if the caller missed its reply.
+Temporary files never participate in recovery. A malformed row, duplicate id
+or repeated valid retry key makes the store unavailable. Mutations leave the
+evidence intact until a valid generation is restored.
+
+The [bounded state test](../collector/test/lease_state_test.dart) compares
+4,096 four-operation histories against an independent two-key ownership model
+and advances time after each trace to check expiry. File tests separately
+exercise interrupted publication, ambiguity, collisions, size limits and
+recovery. These bounds leave longer schedules and arbitrary filesystem
+failures outside the proof.
+
+### Routing policies
+
 `suggestRoute` accepts two explicit alternatives to the default balanced policy,
 where a comfortable metered subscription wins and local runtimes are fallbacks.
 Local-first mode recommends an available local runtime before subscription quota
@@ -584,12 +612,12 @@ deliberately different: it reads the in-memory or disk last-known snapshot only,
 returns `source`, `snapshot_as_of`, age, and whole-snapshot staleness with
 explicit `snapshot` scope, and never forces a live collect. Envelope age or an
 unsafe provider can set that flag. Winner and alternative
-records retain their own provider-level stale flags. It can still compact expired records while reading the local lease
-ledger, so it is not annotated read-only or idempotent. `suggest_provider` and
+records retain their own provider-level stale flags. File ledger reads
+filter expired records in memory. Writers compact them. `suggest_provider` and
 `decide_now` both accept `local_first` for always-local dispatch or
 `quota_stretch` with an optional bounded `quota_stretch_threshold_percent` for a
 low included-quota reserve, plus explicit `cost_penalties` for caller-owned cost
-policy. `reserve_provider` and
+policy. `reserve_provider`, `renew_lease` and
 `release_provider` explicitly mutate the local lease ledger; release is local
 and idempotent, while reserve also collects live metadata.
 `quotas://current` remains the unfiltered live snapshot resource.

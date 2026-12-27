@@ -6,14 +6,21 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quotabot_collector/activity.dart';
 
-void runActivityStudy(List<String> args) {
+({bool routeOnly, double? scale}) studyOptions(List<String> args) {
   const scales = {'--text-scale=1.5': 1.5, '--text-scale=2': 2.0};
-  final scale = args.isEmpty
-      ? null
-      : scales[args.length == 1 ? args.first : null];
-  if (args.isNotEmpty && scale == null) {
-    throw ArgumentError('Use --text-scale=1.5 or --text-scale=2.');
+  final options = [...args];
+  final routeOnly = options.remove('--route-only');
+  if (options.length > 1 ||
+      (options.isNotEmpty && !scales.containsKey(options.single))) {
+    throw ArgumentError(
+      'Use --route-only and at most one of --text-scale=1.5 or --text-scale=2.',
+    );
   }
+  return (routeOnly: routeOnly, scale: scales[options.firstOrNull]);
+}
+
+void runActivityStudy(List<String> args) {
+  final (:routeOnly, :scale) = studyOptions(args);
   runApp(
     MaterialApp(
       builder: (context, child) => scale == null
@@ -23,7 +30,7 @@ void runActivityStudy(List<String> args) {
                   .copyWith(textScaler: TextScaler.linear(scale)),
               child: child!,
             ),
-      home: const ActivityStudy(),
+      home: ActivityStudy(routeOnly: routeOnly),
     ),
   );
 }
@@ -71,9 +78,16 @@ ActivityReport studyReport() {
 }
 
 class ActivityStudy extends StatefulWidget {
-  const ActivityStudy({super.key, this.read = studyReport});
+  const ActivityStudy({
+    super.key,
+    this.read = studyReport,
+    this.routeOnly = false,
+  });
 
   final ActivityReport Function() read;
+
+  /// Withhold disclosure only during the timed route question.
+  final bool routeOnly;
 
   @override
   State<ActivityStudy> createState() => _ActivityStudyState();
@@ -83,8 +97,11 @@ class _ActivityStudyState extends State<ActivityStudy> {
   final _answer = TextEditingController();
   final _clock = Stopwatch();
   final _toggle = FocusNode();
+  final _input = FocusNode();
   int _step = 0;
   bool _open = false;
+  bool _openedDuringRoute = false;
+  bool get _showToggle => _step != 1 || !widget.routeOnly;
   ActivityReport? _report;
   int? _routeMs, _activityMs;
   bool _routeCorrect = false, _activityCorrect = false;
@@ -93,6 +110,7 @@ class _ActivityStudyState extends State<ActivityStudy> {
   void dispose() {
     _answer.dispose();
     _toggle.dispose();
+    _input.dispose();
     super.dispose();
   }
 
@@ -116,7 +134,7 @@ class _ActivityStudyState extends State<ActivityStudy> {
     if (_step <= 2) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
-          _toggle.requestFocus();
+          (_showToggle ? _toggle : _input).requestFocus();
           _clock
             ..reset()
             ..start();
@@ -126,6 +144,7 @@ class _ActivityStudyState extends State<ActivityStudy> {
   }
 
   void _disclose(bool open) {
+    if (open && _step == 1) _openedDuringRoute = true;
     if (open) _report ??= widget.read();
     setState(() => _open = open);
     if (!open) _toggle.requestFocus();
@@ -187,16 +206,17 @@ class _ActivityStudyState extends State<ActivityStudy> {
                         'Binding weekly window resets December 3 at 16:00 local time.',
                       ),
                       const SizedBox(height: 8),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: OutlinedButton(
-                          focusNode: _toggle,
-                          onPressed: () => _disclose(!_open),
-                          child: Text(
-                            _open ? 'Hide activity' : 'Show activity',
+                      if (_showToggle)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: OutlinedButton(
+                            focusNode: _toggle,
+                            onPressed: () => _disclose(!_open),
+                            child: Text(
+                              _open ? 'Hide activity' : 'Show activity',
+                            ),
                           ),
                         ),
-                      ),
                       if (_open)
                         _StudyTable(
                           report: _report!,
@@ -204,6 +224,7 @@ class _ActivityStudyState extends State<ActivityStudy> {
                         ),
                       TextField(
                         key: ValueKey(_step),
+                        focusNode: _input,
                         controller: _answer,
                         maxLength: 32,
                         onSubmitted: (_) => _next(),
@@ -221,6 +242,8 @@ class _ActivityStudyState extends State<ActivityStudy> {
                     ] else ...[
                       Text('Study result', style: theme.titleLarge),
                       SelectableText(
+                        'First question: ${widget.routeOnly ? "route only" : "optional activity"}\n'
+                        'Activity opened during first question: ${_openedDuringRoute ? "yes" : "no"}\n'
                         'Route: ${_routeCorrect ? "correct" : "incorrect"}, $_routeMs ms\n'
                         'Activity: ${_activityCorrect ? "correct" : "incorrect"}, $_activityMs ms',
                       ),

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:quotabot_collector/adapters/ollama.dart';
 import 'package:quotabot_collector/fitr_evidence.dart';
 import 'package:quotabot_collector/models.dart';
 import 'package:quotabot_collector/registry.dart';
@@ -9,6 +10,14 @@ import 'package:test/test.dart';
 
 void main() {
   const now = 1782000000;
+  const digest =
+      '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+  const hardware = LocalHardwareInfo(
+    asOf: now,
+    gpuCount: 1,
+    gpuName: 'Test GPU',
+    gpuMemoryTotalBytes: 24 * 1024 * 1024 * 1024,
+  );
 
   Map<String, dynamic> validDoc({
     String schema = fitrEvidenceSchema,
@@ -17,8 +26,9 @@ void main() {
     String verdict = 'pass',
     int measuredAt = now - 600,
     int validUntil = now + 3600,
-    String digest = 'sha256:abc123',
-    String deviceClass = 'rtx-4090-24gb',
+    String digest =
+        'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+    String deviceClass = 'test-gpu-24576mib',
     List<String> tasks = const ['simple', 'standard'],
     double tps = 48.4,
   }) =>
@@ -44,8 +54,8 @@ void main() {
         now: now,
         expectedModel: 'qwen2.5-coder:7b',
         expectedRuntime: 'ollama',
-        expectedDigest: 'abc123',
-        expectedDeviceClass: 'rtx-4090-24gb',
+        expectedDigest: digest,
+        expectedDeviceClass: 'test-gpu-24576mib',
         requestedTask: 'standard',
       );
       expect(eval.status, FitrEvidenceStatus.valid);
@@ -88,7 +98,7 @@ void main() {
     final deviceMismatch = parseFitrEvidence(
       validDoc(deviceClass: 'm2-16gb'),
       now: now,
-      expectedDeviceClass: 'rtx-4090-24gb',
+      expectedDeviceClass: 'test-gpu-24576mib',
     );
     expect(deviceMismatch.status, FitrEvidenceStatus.deviceMismatch);
 
@@ -98,6 +108,120 @@ void main() {
       requestedTask: 'hard',
     );
     expect(unmappedTask.status, FitrEvidenceStatus.taskUnmapped);
+  });
+
+  test('live tags, device and task must independently support the pass', () {
+    const model = 'qwen2.5-coder:7b';
+    final loaded = loadFitrEvidenceMapForDoc(validDoc(tasks: ['simple']), now);
+    final row = {'name': model, 'digest': digest, 'context_length': 32768};
+    ProviderQuota runtime({
+      String? runningDigest = digest,
+      bool duplicate = false,
+      bool complete = true,
+    }) =>
+        sanitizeProviderQuota(localRuntimeQuota(
+          id: 'ollama',
+          name: 'Ollama',
+          asOf: now,
+          installed: ollamaModelsFromJson({
+            'models': [row, if (duplicate) row]
+          }),
+          loaded: ollamaModelsFromJson({
+            'models': [
+              {...row, 'digest': runningDigest}
+            ]
+          }),
+          loadedInventoryComplete: complete,
+        ).withLocalHardware(hardware));
+    final live = runtime();
+    expect(live.models.single.artifactDigest, digest);
+    expect(jsonEncode(live.toJson()), isNot(contains(digest)));
+    expect(fitrDeviceClass(hardware, now), 'test-gpu-24576mib');
+    expect(fitrDeviceClass(hardware, now + 61), isNull);
+    expect(fitrDeviceClass(hardware, now - 1), isNull);
+    expect(fitrDeviceClass(null, now), isNull);
+    expect(
+        fitrDeviceClass(
+            const LocalHardwareInfo(
+              asOf: now,
+              gpuName: 'Test GPU',
+              gpuCount: 2,
+              gpuMemoryTotalBytes: 24 * 1024 * 1024 * 1024,
+            ),
+            now),
+        isNull);
+
+    for (final q in [
+      runtime(runningDigest: 'f' * 64),
+      runtime(runningDigest: null),
+      runtime(duplicate: true),
+      runtime(complete: false),
+      ProviderQuota.fromJson(live.toJson()),
+    ]) {
+      final entries = buildModelRegistry([q], now, fitrEvidence: loaded);
+      expect(entries, isNotEmpty);
+      expect(entries.every((e) => e.measuredEvidence == null), isTrue);
+    }
+    final simple = taskProfile('simple').merge(const ModelRequirements());
+    expect(
+        suggestModel([live], now, requirements: simple, fitrEvidence: loaded)
+            .recommended!
+            .measuredEvidence,
+        isNotNull);
+    expect(taskProfile('complex').task, 'hard');
+    final otherTask =
+        loadFitrEvidenceMapForDoc(validDoc(tasks: ['reasoning']), now);
+    final advice = providerRouteDecisionContext([live], now,
+            routeRequirements: simple, fitrEvidence: otherTask)
+        .localModelAdviceByQuotaKey
+        .values
+        .single;
+    expect(advice.modelId, model);
+    expect(advice.reason, isNot(contains('measured')));
+    expect(
+        suggestModel([live], now, requirements: simple, fitrEvidence: otherTask)
+            .recommended!
+            .measuredEvidence,
+        isNull);
+
+    for (final doc in [
+      validDoc()..remove('digest'),
+      validDoc()..remove('device_class'),
+      validDoc(tasks: []),
+      validDoc(deviceClass: 'test-gpu-12288mib'),
+      validDoc(digest: 'f' * 64),
+      validDoc()..['unresolved_gaps'] = ['unknown'],
+      validDoc(measuredAt: now + 1),
+      validDoc(tasks: ['path/to/file']),
+      validDoc(tasks: ['hard', 'complex']),
+    ]) {
+      final evidence = parseFitrEvidence(doc, now: now).evidence;
+      final advice = suggestModel([live], now,
+          fitrEvidence: {
+            if (evidence != null) fitrEvidenceKey('ollama', model): evidence,
+          });
+      expect(advice.recommended!.model.id, model);
+      expect(advice.recommended!.measuredEvidence, isNull);
+    }
+  });
+
+  test('an ambiguous latest measurement or incomplete scan cannot prove a pass',
+      () {
+    final temp = Directory.systemTemp.createTempSync('quotabot-fitr-conflict-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    void write(int index, Map<String, dynamic> doc) =>
+        File('${temp.path}/$index.quotabot.json')
+            .writeAsStringSync(jsonEncode(doc));
+    write(0, validDoc(verdict: 'fail'));
+    write(1, validDoc());
+    expect(loadFitrEvidenceMap(now: now, dir: temp), isEmpty);
+    write(2, validDoc(measuredAt: now - 1));
+    expect(
+        loadFitrEvidenceMap(now: now, dir: temp).values.single.isPass, isTrue);
+    for (var i = 3; i <= 64; i++) {
+      write(i, validDoc(model: 'other-$i'));
+    }
+    expect(loadFitrEvidenceMap(now: now, dir: temp), isEmpty);
   });
 
   test(
@@ -153,14 +277,23 @@ void main() {
       loaded,
       runtime: 'ollama',
       model: 'qwen2.5-coder:7b',
-      modelDigest: 'abc123',
-      expectedDeviceClass: 'rtx-4090-24gb',
+      modelDigest: digest,
+      expectedDeviceClass: 'test-gpu-24576mib',
       requestedTask: 'standard',
       now: now,
     );
     expect(matched.status, FitrEvidenceStatus.valid);
     expect(matched.isUsablePass, isTrue);
     expect(matched.evidence!.measuredTokensPerSecond, 52.0);
+    final atExpiry = matchFitrEvidenceForModel(
+      loaded,
+      runtime: 'ollama',
+      model: 'qwen2.5-coder:7b',
+      modelDigest: digest,
+      expectedDeviceClass: 'test-gpu-24576mib',
+      now: now + 3600,
+    );
+    expect(atExpiry.status, FitrEvidenceStatus.stale);
   });
 
   test(
@@ -180,9 +313,11 @@ void main() {
         asOf: now,
         ok: true,
         sourceClass: ProviderSourceClass.localRuntime,
+        localHardware: hardware,
         models: const [
           ModelInfo(
             id: 'qwen2.5-coder:7b',
+            artifactDigest: digest,
             loaded: true,
             loadedStateKnown: true,
             contextTokens: 32768,
@@ -197,9 +332,9 @@ void main() {
       now,
       fitrEvidence: loaded,
       modelDigestsByKey: {
-        fitrEvidenceKey('ollama', 'qwen2.5-coder:7b'): 'abc123',
+        fitrEvidenceKey('ollama', 'qwen2.5-coder:7b'): digest,
       },
-      expectedDeviceClass: 'rtx-4090-24gb',
+      expectedDeviceClass: 'test-gpu-24576mib',
       requestedTask: 'standard',
     );
     expect(passEntries.single.measuredEvidence, isNotNull);
@@ -212,7 +347,7 @@ void main() {
       snapshot,
       now,
       fitrEvidence: loaded,
-      expectedDeviceClass: 'rtx-4090-24gb',
+      expectedDeviceClass: 'test-gpu-24576mib',
       requestedTask: 'standard',
     );
     expect(
@@ -225,9 +360,9 @@ void main() {
       now,
       fitrEvidence: marginal,
       modelDigestsByKey: {
-        fitrEvidenceKey('ollama', 'qwen2.5-coder:7b'): 'abc123',
+        fitrEvidenceKey('ollama', 'qwen2.5-coder:7b'): digest,
       },
-      expectedDeviceClass: 'rtx-4090-24gb',
+      expectedDeviceClass: 'test-gpu-24576mib',
       requestedTask: 'standard',
     );
     expect(marginalEntries.single.measuredEvidence, isNull);
@@ -240,9 +375,9 @@ void main() {
         now,
       ),
       modelDigestsByKey: {
-        fitrEvidenceKey('ollama', 'qwen2.5-coder:7b'): 'abc123',
+        fitrEvidenceKey('ollama', 'qwen2.5-coder:7b'): digest,
       },
-      expectedDeviceClass: 'rtx-4090-24gb',
+      expectedDeviceClass: 'test-gpu-24576mib',
       requestedTask: 'standard',
     );
     expect(wrongDigestEntries.single.measuredEvidence, isNull);
@@ -256,7 +391,7 @@ void main() {
       setFitrDirOverrideForTesting(null);
       if (tmp.existsSync()) tmp.deleteSync(recursive: true);
     });
-    final doc = validDoc()..remove('digest');
+    final doc = validDoc();
     File('${tmp.path}/qwen.quotabot.json').writeAsStringSync(jsonEncode(doc));
     setFitrDirOverrideForTesting(tmp);
     final loaded = loadFitrEvidenceMap(now: now);
@@ -267,9 +402,11 @@ void main() {
         account: 'local',
         kind: ProviderQuotaKind.local,
         asOf: now,
+        localHardware: hardware,
         models: const [
           ModelInfo(
             id: 'qwen2.5-coder:7b',
+            artifactDigest: digest,
             local: true,
             loaded: true,
             loadedStateKnown: true,

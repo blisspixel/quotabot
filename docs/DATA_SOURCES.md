@@ -861,7 +861,11 @@ format overhead can differ from the estimate.
   live CLI, MCP, HTTP, and desktop local-model surfaces (skipping demo and
   simulation modes), refuses symlinks, caps file size at 64 KiB and scan count
   at 64 files, and fails closed on stale, future, or runtime/digest/device/task
-  mismatches without invoking `fitr` or mutating `~/.fitr`.
+  mismatches without invoking `fitr` or mutating `~/.fitr`. More than 64
+  candidate files or a tie at the newest measurement for a model withhold
+  evidence. The [consumer contract](SCHEMA.md#local-measurement-evidence)
+  is exercised with fixtures. Upstream export and a real-artifact comparison
+  are still pending in [#238](https://github.com/blisspixel/quotabot/issues/238).
 
 All four runtime adapters disable redirects and cap each metadata response at
 4 MiB during streaming. The shared HTTP client aborts headers and response-body

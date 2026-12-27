@@ -1,0 +1,10 @@
+{
+  "schema": "quotabot.burn_histories.v1",
+  "description": "Synthetic hourly headroom on consecutive UTC days. Fast late consumption, steady drawdown, pauses and missing hours.",
+  "profiles": {
+    "accelerating": [100,99,98,96,95,94,94,93,92,91,88,81,71,58,42,24,0,0,0,0,0,0,0,0],
+    "steady": [100,95,90,85,80,75,70,65,60,55,50,45,40,35,30,25,20,15,10,5,0,0,0,0],
+    "pause": [100,95,90,85,80,75,70,65,60,55,50,45,40,35,30,30,30,30,30,30,30,30,30,30],
+    "gap": [100,95,90,85,80,75,70,65,60,55,50,45,40,35,30,25,20,15,10,5,0,null,0,0]
+  }
+}

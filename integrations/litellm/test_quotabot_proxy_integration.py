@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import ctypes
+import ctypes.wintypes
 import hashlib
 import hmac
 import ipaddress
@@ -30,7 +31,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Iterator
-from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, ClassVar, Self
@@ -43,13 +43,13 @@ class _JobBasicLimits(ctypes.Structure):
     _fields_ = [
         ("PerProcessUserTimeLimit", ctypes.c_int64),
         ("PerJobUserTimeLimit", ctypes.c_int64),
-        ("LimitFlags", wintypes.DWORD),
+        ("LimitFlags", ctypes.wintypes.DWORD),
         ("MinimumWorkingSetSize", ctypes.c_size_t),
         ("MaximumWorkingSetSize", ctypes.c_size_t),
-        ("ActiveProcessLimit", wintypes.DWORD),
+        ("ActiveProcessLimit", ctypes.wintypes.DWORD),
         ("Affinity", ctypes.c_size_t),
-        ("PriorityClass", wintypes.DWORD),
-        ("SchedulingClass", wintypes.DWORD),
+        ("PriorityClass", ctypes.wintypes.DWORD),
+        ("SchedulingClass", ctypes.wintypes.DWORD),
     ]
 
 
@@ -84,10 +84,10 @@ class _JobAccounting(ctypes.Structure):
         ("TotalKernelTime", ctypes.c_int64),
         ("ThisPeriodTotalUserTime", ctypes.c_int64),
         ("ThisPeriodTotalKernelTime", ctypes.c_int64),
-        ("TotalPageFaultCount", wintypes.DWORD),
-        ("TotalProcesses", wintypes.DWORD),
-        ("ActiveProcesses", wintypes.DWORD),
-        ("TotalTerminatedProcesses", wintypes.DWORD),
+        ("TotalPageFaultCount", ctypes.wintypes.DWORD),
+        ("TotalProcesses", ctypes.wintypes.DWORD),
+        ("ActiveProcesses", ctypes.wintypes.DWORD),
+        ("TotalTerminatedProcesses", ctypes.wintypes.DWORD),
     ]
 
 
@@ -97,46 +97,61 @@ class _WindowsJob:
     def __init__(self) -> None:
         self._kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         signatures = {
-            "CreateJobObjectW": ([ctypes.c_void_p, wintypes.LPCWSTR], wintypes.HANDLE),
+            "CreateJobObjectW": (
+                [ctypes.c_void_p, ctypes.wintypes.LPCWSTR],
+                ctypes.wintypes.HANDLE,
+            ),
             "SetInformationJobObject": (
-                [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD],
-                wintypes.BOOL,
+                [
+                    ctypes.wintypes.HANDLE,
+                    ctypes.c_int,
+                    ctypes.c_void_p,
+                    ctypes.wintypes.DWORD,
+                ],
+                ctypes.wintypes.BOOL,
             ),
             "QueryInformationJobObject": (
                 [
-                    wintypes.HANDLE,
+                    ctypes.wintypes.HANDLE,
                     ctypes.c_int,
                     ctypes.c_void_p,
-                    wintypes.DWORD,
+                    ctypes.wintypes.DWORD,
                     ctypes.c_void_p,
                 ],
-                wintypes.BOOL,
+                ctypes.wintypes.BOOL,
             ),
             "AssignProcessToJobObject": (
-                [wintypes.HANDLE, wintypes.HANDLE],
-                wintypes.BOOL,
+                [ctypes.wintypes.HANDLE, ctypes.wintypes.HANDLE],
+                ctypes.wintypes.BOOL,
             ),
             "IsProcessInJob": (
-                [wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL)],
-                wintypes.BOOL,
+                [
+                    ctypes.wintypes.HANDLE,
+                    ctypes.wintypes.HANDLE,
+                    ctypes.POINTER(ctypes.wintypes.BOOL),
+                ],
+                ctypes.wintypes.BOOL,
             ),
             "OpenProcess": (
-                [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD],
-                wintypes.HANDLE,
+                [ctypes.wintypes.DWORD, ctypes.wintypes.BOOL, ctypes.wintypes.DWORD],
+                ctypes.wintypes.HANDLE,
             ),
-            "TerminateJobObject": ([wintypes.HANDLE, wintypes.UINT], wintypes.BOOL),
-            "CloseHandle": ([wintypes.HANDLE], wintypes.BOOL),
+            "TerminateJobObject": (
+                [ctypes.wintypes.HANDLE, ctypes.wintypes.UINT],
+                ctypes.wintypes.BOOL,
+            ),
+            "CloseHandle": ([ctypes.wintypes.HANDLE], ctypes.wintypes.BOOL),
             "CreateFileW": (
                 [
-                    wintypes.LPCWSTR,
-                    wintypes.DWORD,
-                    wintypes.DWORD,
+                    ctypes.wintypes.LPCWSTR,
+                    ctypes.wintypes.DWORD,
+                    ctypes.wintypes.DWORD,
                     ctypes.c_void_p,
-                    wintypes.DWORD,
-                    wintypes.DWORD,
-                    wintypes.HANDLE,
+                    ctypes.wintypes.DWORD,
+                    ctypes.wintypes.DWORD,
+                    ctypes.wintypes.HANDLE,
                 ],
-                wintypes.HANDLE,
+                ctypes.wintypes.HANDLE,
             ),
         }
         for name, (arguments, result) in signatures.items():
@@ -163,7 +178,7 @@ class _WindowsJob:
         if not process:
             raise ctypes.WinError(ctypes.get_last_error())
         try:
-            member = wintypes.BOOL()
+            member = ctypes.wintypes.BOOL()
             if not self._kernel32.IsProcessInJob(
                 process, self._handle, ctypes.byref(member)
             ):

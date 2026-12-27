@@ -15,6 +15,7 @@ const defaultLeaseWeightPercent = 15.0;
 const minLeaseWeightPercent = 1.0;
 const maxLeaseWeightPercent = 50.0;
 const maxActiveLeases = 256;
+const _maxLedgerBytes = 1024 * 1024;
 const leaseStoreAcquisitionTimeout = Duration(seconds: 5);
 
 typedef LeaseIdFactory = String Function();
@@ -174,25 +175,43 @@ class RouteLease {
       };
 
   factory RouteLease.fromJson(Map<String, dynamic> json) {
-    final id = normalizeLeaseText(json['id'], maxLength: 96);
+    final id = json['id'];
+    final provider = json['provider'];
+    final account = json['account'];
+    final weight = parseLeaseWeight(json['weight_percent']);
+    final client = parseLeaseClient(json['client']);
     final rawIdempotencyKey = json['idempotency_key'];
     final idempotencyKey = parseIdempotencyKey(rawIdempotencyKey);
-    final createdAt = (json['created_at'] as num?)?.toInt();
-    final expiresAt = (json['expires_at'] as num?)?.toInt();
-    if (id == null ||
+    final createdAt = _exactLeaseInteger(json['created_at']);
+    final expiresAt = _exactLeaseInteger(json['expires_at']);
+    // Older ledgers can have short ids. Preserve those without ever
+    // truncating two different stored identities to the same value.
+    if (id is! String ||
+        !RegExp(r'^[A-Za-z0-9_-]{1,96}$').hasMatch(id) ||
+        provider is! String ||
+        provider.trim().isEmpty ||
+        _leaseTextHasControlCharacters(provider) ||
+        account is! String ||
+        account.trim().isEmpty ||
+        _leaseTextHasControlCharacters(account) ||
+        json['weight_percent'] == null ||
+        weight.error != null ||
+        client.error != null ||
         createdAt == null ||
+        createdAt < 0 ||
         expiresAt == null ||
+        expiresAt <= createdAt ||
         (rawIdempotencyKey != null && rawIdempotencyKey is! String)) {
       throw const FormatException('invalid lease');
     }
     return RouteLease(
       id: id,
-      provider: normalizeLeaseProvider(json['provider'] as String? ?? ''),
-      account: normalizeLeaseAccount(json['account'] as String?),
+      provider: normalizeLeaseProvider(provider),
+      account: normalizeLeaseAccount(account),
       createdAt: createdAt,
       expiresAt: expiresAt,
-      weightPercent: normalizeLeaseWeight(json['weight_percent']),
-      client: normalizeLeaseText(json['client']),
+      weightPercent: weight.value!,
+      client: client.value,
       // Older releases accepted shorter retry keys. Preserve their active
       // headroom discount while dropping the unusable retry identity.
       idempotencyKey:
@@ -549,14 +568,9 @@ class InMemoryRouteLeaseStore implements RouteLeaseStore {
         activeLeases: List.unmodifiable(_leases),
       );
     }
-    _leases = [..._leases, request];
-    return RouteLeaseReservation(
-      reserved: true,
-      reused: false,
-      reason: 'lease reserved',
-      lease: request,
-      activeLeases: List.unmodifiable(_leases),
-    );
+    final reservation = _appendReservation(_leases, request);
+    _leases = List.of(reservation.activeLeases);
+    return reservation;
   }
 
   @override
@@ -749,15 +763,9 @@ class FileRouteLeaseStore implements RouteLeaseStore {
             activeLeases: List.unmodifiable(active),
           );
         }
-        final next = [...active, request];
-        _writeUnlocked(file, next);
-        return RouteLeaseReservation(
-          reserved: true,
-          reused: false,
-          reason: 'lease reserved',
-          lease: request,
-          activeLeases: List.unmodifiable(next),
-        );
+        final reservation = _appendReservation(active, request);
+        _writeUnlocked(file, reservation.activeLeases);
+        return reservation;
       });
     } catch (_) {
       return RouteLeaseReservation(
@@ -878,36 +886,45 @@ List<RouteLease> _readLeaseLedger(File file) {
   if (type != FileSystemEntityType.file) {
     throw FileSystemException('invalid lease ledger', file.path);
   }
-  final raw = readBoundedLocalFile(file, maxBytes: 1024 * 1024);
+  final raw = readBoundedLocalFile(file, maxBytes: _maxLedgerBytes);
   if (raw == null) {
     throw FileSystemException('oversized lease ledger', file.path);
   }
   final decoded = jsonDecode(raw);
-  if (decoded is! List<Object?>) {
-    throw const FormatException('lease ledger is not a JSON array');
+  if (decoded is! List<Object?> || decoded.length > maxActiveLeases) {
+    throw const FormatException('invalid lease ledger size or shape');
   }
   final leases = <RouteLease>[];
+  final ids = <String>{};
+  final keys = <String>{};
   for (final entry in decoded) {
-    if (entry is! Map<Object?, Object?>) {
-      continue;
+    if (entry is! Map<String, dynamic>) {
+      throw const FormatException('invalid lease ledger row');
     }
-    try {
-      leases.add(RouteLease.fromJson(entry.cast<String, dynamic>()));
-    } catch (_) {
-      continue;
+    final lease = RouteLease.fromJson(entry);
+    final key = lease.idempotencyKey;
+    if (!ids.add(lease.id) || (key != null && !keys.add(key))) {
+      throw const FormatException('ambiguous lease ownership');
     }
+    leases.add(lease);
   }
   return leases;
 }
 
 void _writeUnlocked(File file, List<RouteLease> leases) {
+  final rows = leases.map((lease) => lease.toJson()).toList();
+  // A successful transaction must always publish a readable next state.
+  for (final row in rows) {
+    RouteLease.fromJson(row);
+  }
+  final bytes = utf8.encode(jsonEncode(rows));
+  if (bytes.length > _maxLedgerBytes) {
+    throw const FormatException('oversized lease ledger');
+  }
   final tmp = _createLeaseTemporaryFile(file);
   try {
     restrictOwnerOnlyFile(tmp);
-    tmp.writeAsStringSync(
-      jsonEncode(leases.map((lease) => lease.toJson()).toList()),
-      flush: true,
-    );
+    tmp.writeAsBytesSync(bytes, flush: true);
     tmp.renameSync(file.path);
   } finally {
     try {
@@ -1051,13 +1068,26 @@ RouteLeaseReservation _selectAndReserve({
     idempotencyKey: normalizedKey,
     idFactory: idFactory,
   );
-  final next = [...active, request];
+  return _appendReservation(active, request);
+}
+
+RouteLeaseReservation _appendReservation(
+    List<RouteLease> active, RouteLease request) {
+  if (active.any((lease) => lease.id == request.id)) {
+    return RouteLeaseReservation(
+      reserved: false,
+      reused: false,
+      reason: 'lease id already in use',
+      lease: null,
+      activeLeases: List.unmodifiable(active),
+    );
+  }
   return RouteLeaseReservation(
     reserved: true,
     reused: false,
     reason: 'lease reserved',
     lease: request,
-    activeLeases: List.unmodifiable(next),
+    activeLeases: List.unmodifiable([...active, request]),
   );
 }
 

@@ -14,7 +14,7 @@ Version 0.13.0 extends `doctor --json` provider rows with `failure_category`
 `clock_invalid`, `network_unavailable`, `unverified`, `quota_exhausted`, or
 `configuration_error`) and optional `pipe_penalty_percent` when harness or
 LiteLLM pipe penalties are active, while local model entries may attach a
-verified `measured_evidence` object from optional `fitr.quotabot.evidence.v1`
+matching `measured_evidence` object from optional `fitr.quotabot.evidence.v1`
 files.
 
 Version 0.11.14 adds presentation fields `read_state` and optional `next_step`
@@ -258,6 +258,31 @@ source-code data:
 A failed update emits only `schema`, `ok: false`, and a bounded plain `error`.
 Malformed arguments fail earlier with usage exit 64; GitHub discovery,
 installer, timeout, and installed-version failures use exit 74.
+
+## Local measurement evidence
+
+The optional `fitr.quotabot.evidence.v1` reader supports a narrow first case.
+The upstream exporter and real-artifact test are pending in
+[#238](https://github.com/blisspixel/quotabot/issues/238). These checks bind a
+local file to an observation. They do not authenticate its author.
+
+- `runtime` and `model` must match a usable live inventory entry. Ollama
+  supplies a full 64-hex `digest` with an optional `sha256:` prefix. Duplicate
+  installed names, incomplete inventory or conflicting loaded identities
+  withhold the match. Snapshot JSON cannot restore a live artifact identity.
+- `device_class` matches one GPU observed in the last 60 seconds. Lowercase
+  the trimmed GPU name, replace whitespace runs with hyphens and append
+  the whole MiB of reported memory, as in `test-gpu-8192mib`. The result uses
+  ASCII letters, digits, periods, underscores and hyphens, up to 80 characters.
+  Unknown and multiple devices stay unmeasured.
+- Epoch seconds must satisfy `0 < measured_at <= now < valid_until`.
+  Only a `pass` with no `unresolved_gaps` and a nonempty `tasks` list can be
+  displayed. Tasks are `simple`, `standard`, `hard` (alias `complex`) or
+  `reasoning`. A requested task must be covered. Optional `context_tokens`
+  and `measured_tokens_per_second` describe the benchmark.
+
+The annotation never changes eligibility, ordering, or execution scope.
+Omit hostnames, paths, device fingerprints and benchmark content from exports.
 
 ## Routing outputs
 
@@ -653,6 +678,16 @@ user's earlier history and validating it on a later temporal holdout:
 `samples`, `fit_samples`, `validation_samples`, `temporal_validation`, and, when
 gradable, `brier_at_default`, `brier_tuned`, and `brier_improvement`. Advisory
 only - the fitted value is not applied to routing by default.
+
+`rolling_origin` compares the shipped six-hour burn lookback with a choice
+frozen at the start of each completed UTC day. Each `folds` entry reports
+`origin` (epoch seconds), `fit_samples`, evaluated `samples`, `lookback_hours`,
+`default_fallbacks`, `brier_at_default` and `brier_selected`. The summary
+includes `horizon_hours`, total `samples` and the two pooled scores with
+`brier_improvement` (default minus selected, possibly negative) when at least
+one day qualifies. With two or more days, `improvement_block_se` estimates
+the paired improvement's standard error clustered by day. Empty input has
+no scores. See [rolling evaluation](ROUTING-MATH.md#rolling-evaluation).
 
 `horizon_grading` reports uncapped reset-horizon grading and shadow comparisons:
 `total_samples`, `total_events`, `open_tail_censored` (unresolved samples with

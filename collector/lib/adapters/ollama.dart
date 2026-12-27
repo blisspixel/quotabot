@@ -40,7 +40,7 @@ typedef LocalModel = ({
   bool? embedding,
   bool? textGeneration,
   // The runtime's content identity for the model blob, when it reports one.
-  // Used only as a capability-cache key, never shown or stored.
+  // Kept in memory for capability caching and local measurement matching.
   String? digest,
   // Estimated F16 KV-cache bytes per token from runtime architecture metadata,
   // when reported (e.g. Ollama `/api/show` `model_info`).
@@ -675,6 +675,11 @@ ProviderQuota localRuntimeQuota({
   // monotonically; a name match cannot attach a different digest's residency.
   final models = <ModelInfo>[];
   final coherentLoaded = <String, LocalModel>{};
+  final seenNames = <String>{};
+  final ambiguousNames = {
+    for (final model in installed)
+      if (!seenNames.add(model.name)) model.name,
+  };
   for (final model in installed) {
     final matches = loadedByName[model.name] ?? const <LocalModel>[];
     var upstream = model.upstreamRouting;
@@ -707,6 +712,12 @@ ProviderQuota localRuntimeQuota({
     if (running != null) coherentLoaded[model.name] = running;
     models.add(ModelInfo(
       id: model.name,
+      artifactDigest: observationComplete &&
+              !ambiguousNames.contains(model.name) &&
+              matches.every((m) => m.digest != null) &&
+              !veto
+          ? model.digest
+          : null,
       local: true,
       cloudOffloaded: cloud,
       upstreamRouting: upstream,
