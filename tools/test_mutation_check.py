@@ -34,7 +34,7 @@ class MutationCheckTest(unittest.TestCase):
                 mc.test_verdict(code, output)
 
     def test_catalog_mutants_match_live_collector_sources_uniquely(self) -> None:
-        self.assertGreaterEqual(len(mc.MUTANTS), 12)
+        self.assertGreaterEqual(len(mc.MUTANTS), 30)
         seen_ids: set[str] = set()
         for mutant in mc.MUTANTS:
             self.assertNotIn(mutant.id, seen_ids)

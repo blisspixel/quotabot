@@ -19,6 +19,24 @@ const _maxLedgerBytes = 1024 * 1024;
 const leaseStoreAcquisitionTimeout = Duration(seconds: 5);
 
 typedef LeaseIdFactory = String Function();
+typedef LeaseWritePhaseObserver = void Function(String phase, File file);
+
+LeaseWritePhaseObserver? _leaseWriteObserverForTesting;
+
+/// Observes lease ledger write phases in tests to inject deterministic crashes
+/// around temporary-file creation, flush, and atomic replacement. Release
+/// builds reject the override so production callers cannot intercept writes.
+void setLeaseWriteObserverForTesting(LeaseWritePhaseObserver? observer) {
+  var assertsEnabled = false;
+  assert(() {
+    assertsEnabled = true;
+    return true;
+  }());
+  if (!assertsEnabled) {
+    throw UnsupportedError('lease write observer is unavailable in release');
+  }
+  _leaseWriteObserverForTesting = observer;
+}
 
 Directory leaseDir() => quotabotDir('leases');
 
@@ -924,8 +942,11 @@ void _writeUnlocked(File file, List<RouteLease> leases) {
   final tmp = _createLeaseTemporaryFile(file);
   try {
     restrictOwnerOnlyFile(tmp);
+    _leaseWriteObserverForTesting?.call('before_write', tmp);
     tmp.writeAsBytesSync(bytes, flush: true);
+    _leaseWriteObserverForTesting?.call('before_replace', tmp);
     tmp.renameSync(file.path);
+    _leaseWriteObserverForTesting?.call('after_replace', file);
   } finally {
     try {
       if (tmp.existsSync()) tmp.deleteSync();

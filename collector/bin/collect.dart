@@ -6018,6 +6018,7 @@ Future<void> _runCalibration(
       'overall': overall.toJson(),
       'tuning': tuning.toJson(),
       'rolling_origin': rollingOriginBurnEvaluation(byProvider, now),
+      'rolling_origin_policies': rollingOriginPolicyEvaluation(byProvider, now),
       'horizon_grading': horizonGrading.toJson(),
       'by_provider': {
         for (final e in byProvider.entries)

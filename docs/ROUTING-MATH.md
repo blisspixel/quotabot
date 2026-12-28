@@ -495,7 +495,7 @@ shipped**).
 |---|---|---|---|
 | S3 burn + uncertainty | `insights.dart` `burnRateWithError` -> `BurnStat` | Unweighted OLS over current draw-down run (6 h lookback, 40-point refill cut) with OLS slope `se` and hourly increment `s_d` (#264) | EWMA mean/variance and median/MAD robust switch |
 | S4 `h_risk`, `p_strand` | `analysis.dart` `riskAdjustedHeadroom`, `strandProbability` | Gaussian spread `sqrt((se * T)^2 + s_d^2 * T)` (#264) | Robust `sigma_rob^2 / n` parameter-variance term |
-| S4/S15 calibration ledger | `calibration.dart` `calibrationFromHistory`, `calibrationAcross`, `horizonCalibrationAcross`, `tuneBurnLookback` | Refill-aligned deadline, `min`/`exhausted` outcomes, `events`, `base_rate`, `brier_skill`, headline gated on samples + events + positive skill (#263); plus un-capped horizon grading across `under_1h`, `1h_to_6h`, `6h_to_48h`, `over_48h` with distinct exhausted-episode gating, open-tail censoring count, shadow `WeekHourConsumptionProfile`, and 24h seasonal-naive benchmark (#297) | Alternative ECE estimators, multi-policy replay corpus, and promoting long-horizon profile models into live routing only once `over_48h` skill turns reliably positive |
+| S4/S15 calibration ledger | `calibration.dart` `calibrationFromHistory`, `calibrationAcross`, `horizonCalibrationAcross`, `tuneBurnLookback`, `rollingOriginBurnEvaluation`, `rollingOriginPolicyEvaluation` | Refill-aligned deadline, `min`/`exhausted` outcomes, `events`, `base_rate`, `brier_skill`, headline gated on samples + events + positive skill (#263); un-capped horizon grading across `under_1h`, `1h_to_6h`, `6h_to_48h`, `over_48h` with distinct exhausted-episode gating, open-tail censoring count, shadow `WeekHourConsumptionProfile`, and 24h seasonal-naive benchmark (#297); daily rolling-origin burn forecast evaluation and paired routing policy evaluation measuring stalls, fallback use, and stranded quota without changing default scores | Promoting long-horizon profile models or tuned parameters into live routing only once field and held-out skill turn reliably positive |
 | S11/S12 confidence + provenance | `analysis.dart` `_confidence`, `RouteCandidate.confidence`, `as_of`/`risk_z` | `freshness * adequacy * provenance` with `n / (n + 4)` for fitted burns (#266) | Credible-interval width tags and reliability multiplier in route score |
 | S4 `p_strand` surfaced in `top` | `top.dart` `_forecast` | Strand % or time-to-empty | - |
 | S4 `--risk` opt-in | `analysis.dart` `suggestRoute` `riskZ` | `z * sd(L)` risk discount | - |
@@ -541,6 +541,32 @@ loss and `n` the paired count. With `N = sum(n)` the improvement is
 within each day and preserves sample weighting. Shared training history and
 cross-day dependence can still affect uncertainty. These scores describe
 forecast errors, without changing the routing policy.
+
+Paired routing policy evaluation (`rolling_origin_policies`,
+`rollingOriginPolicyEvaluation`) applies the same UTC-day embargo and strict
+causality to routing decisions through `suggestRoute` without modifying live
+default routing scores. By default it compares `balanced` (the shipped baseline)
+against `balanced_risk_z128` (`riskZ = 1.28`), `quota_stretch` (25 percent
+reserve), and `local_first` over identical embargoed decision hours on each
+completed UTC day with at least ten paired samples. Optional policies may also
+use a rolling burn lookback frozen from strictly earlier completed days once 20
+training forecasts exist. At every decision hour each policy records three
+deterministic outcomes:
+
+- **Stall (`stalls`, `stall_rate`):** the chosen subscription exhausted within
+  the five-hour horizon before any observed refill, or no usable route existed.
+- **Fallback use (`fallbacks`, `fallback_rate`):** the policy routed to local
+  fallback, dropped to a low-headroom fallback, or had no comfortable
+  subscription route.
+- **Stranded quota (`mean_stranded_quota_percent`):** pre-refill unspent
+  headroom above `kSpentHeadroomFloor` on available subscriptions that reset
+  within the five-hour horizon and were not selected by the policy at that hour.
+
+For every non-baseline policy, paired differences against the baseline
+(`stall_rate_reduction`, `fallback_rate_delta`, and `stranded_quota_delta`) use
+the same sample-weighted day-clustered standard error when two or more days
+qualify. Empty, open-day, duplicate, or thin histories report zero samples and
+no fabricated policy scores.
 
 ## 15. Design principles
 
