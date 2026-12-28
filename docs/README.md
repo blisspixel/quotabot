@@ -4,25 +4,23 @@ Start with the shortest path for what you need.
 
 ## Project status
 
-The current verified stable release is 0.17.0.
+The current verified stable release is 0.18.0.
 
-Version 0.17.0 delivers the typed shared-pool ADR
-([docs/adr/0001-typed-shared-pools.md](adr/0001-typed-shared-pools.md)) and
-additive fail-closed `CreditBalance` (`credit_balance`) contract across
-`ProviderQuota`, JSON Schema (`quotabot.v1`), MCP, and live Higgsfield reads;
-upgraded calibration evaluation (`equal_mass_ece`, `debiased_ece`,
-`brier_block_se`, `distinct_blocks`) backed by a versioned sanitized replay
-corpus; eight per-module LCOV floors plus a curated pure-core mutation runner;
-and the POSIX `tools/check.sh` contributor gate alongside expanded strict `mypy`.
-[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.17.0)
+Version 0.18.0 checks local measurements against the installed model,
+preserves ambiguous reservation files and adds a daily forecast comparison.
+Use [calibration](USAGE.md#models-calibration-and-risk) to interpret the
+results. The [activity study](ACTIVITY-TRIAL.md) and
+[offline account check](ACTIVITY-VERIFICATION.md) explain how to collect
+the field evidence still needed.
+[Release notes](https://github.com/blisspixel/quotabot/releases/tag/v0.18.0)
 
-The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/52100613811),
-[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/52114091139), and
-[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/52127883596).
+The release passed [three-OS main CI](https://github.com/blisspixel/quotabot/actions/runs/52172080255),
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/52182271004), and
+[published Install smoke](https://github.com/blisspixel/quotabot/actions/runs/52192965393).
 The immutable fourteen-asset set contains four CLI and three desktop
 archive/checksum pairs. Publication verified exact workflow provenance and
 fresh downloads. Unpinned Latest smoke covers clean install, upgrade from
-0.16.0, persistent state, source setup, and stable-channel resolution on
+0.17.0, persistent state, source setup, and stable-channel resolution on
 Windows, macOS, and Linux. Desktop checks verify Windows/Linux startup and
 the installed macOS bundle.
 

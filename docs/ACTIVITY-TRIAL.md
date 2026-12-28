@@ -13,12 +13,12 @@ exits with status 127 before opening a window. See
 [Desktop release bundles](DESKTOP-DISTRIBUTION.md#linux) for distribution notes.
 
 Choose a new directory and run the following commands there. They download
-the exact 0.11.22 desktop bundle and verify its checksum before extraction.
+the exact 0.18.0 desktop bundle and verify its checksum before extraction.
 A provider login, installed quotabot CLI and Flutter SDK are unnecessary.
 
 ```bash
 set -e
-release=https://github.com/blisspixel/quotabot/releases/download/v0.11.22
+release=https://github.com/blisspixel/quotabot/releases/download/v0.18.0
 asset=quotabot-linux-x64-desktop.tar.gz
 curl -fLO "$release/$asset"
 curl -fLO "$release/$asset.sha256"
@@ -42,9 +42,9 @@ separate. After finishing, return the observations to the organizer or
 
 ## Organizer comparison on current source
 
-Use one [source build](BUILDING.md) for both groups. The older pinned
-download above only supports the original trial. Assign each first-time
-participant to one command before they see the window. Balance the groups
+Use the verified download above or the same [source build](BUILDING.md)
+for both groups. Assign each first-time participant to one command
+before they see the window. Balance the groups
 by input method and scale. Keep the build, window size and scale fixed
 within each comparison.
 

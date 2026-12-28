@@ -8,7 +8,7 @@ prompts or code) to report remaining quota and recommend a route. See
 the active execution queue, and [docs/AGENT-GUIDE.md](docs/AGENT-GUIDE.md) for
 the MCP, CLI, HTTP, and schema usage contract for agents calling quotabot.
 
-The current verified stable release is 0.17.0.
+The current verified stable release is 0.18.0.
 
 ## Layout and seams
 
@@ -81,7 +81,9 @@ gates, and keep pub and pip resolution locked (`--enforce-lockfile`,
 - **Portable contributor gates:** `pwsh tools/check.ps1` (Windows) and
   `bash tools/check.sh` (macOS / Linux) wrap space-safe Dart and Flutter paths,
   run native-asset commands serially within a package, and enforce overall plus
-  per-module LCOV floors. `python tools/mutation_check.py` runs curated
+  per-module LCOV floors. On Windows, `tools/windows_collector_coverage.py`
+  runs isolated groups and combines fresh coverage for every suite.
+  `python tools/mutation_check.py` runs curated
   pure-core semantic mutants in an isolated copy of `collector/`.
 - **Source setup:** `pwsh tools/setup.ps1` (Windows) or `bash tools/setup.sh`
   (macOS / Linux). Missing desktop OS build tools on Windows, macOS, or Linux

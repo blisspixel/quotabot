@@ -3,52 +3,84 @@
 [![CI](https://github.com/blisspixel/quotabot/actions/workflows/ci.yml/badge.svg)](https://github.com/blisspixel/quotabot/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-**The local AI quota control plane.**
+**See which AI coding account can take your next request.**
 
-Check remaining quota across your AI coding subscriptions, inspect ready models
-on local runtimes (`Ollama`, `LM Studio`, `Lemonade`, `llama.cpp`), and route the
-next agent turn or CLI command cleanly. Zero proxy hops, zero prompts or source
-code read, zero usage tokens spent.
+quotabot checks subscription limits and local runtimes, then recommends
+a provider or explains why none is available. You send the request directly.
+Quota checks use metadata only. They never read prompts or source code,
+call a model, or spend usage tokens.
 
 ```text
 $ quotabot suggest
-next  Claude   81% free   weekly resets Thu 3:00 PM   [authoritative, quota plan]
-alt   Codex    64% free   weekly resets Sat 11:00 AM  [authoritative, quota plan]
-safe  llama.cpp  qwen2.5-coder-14b-q4_k_m loaded (16K running context)
+  next  Antigravity (you@example.com)  79% free, resets Sat 2:11 AM
+  best risk-adjusted runway (79% free).
 
 $ quotabot connect claude --verify
-MCP self-check passed: 11 tools listed in 18ms
+MCP self-check passed: 11 tools listed in 5ms
 ```
 
-*Illustrative example; run `quotabot connect` to print copy-only snippets for
-your installed harnesses.*
+*Excerpt from the 0.18.0 Windows CLI in demo mode. Your providers, reset
+times and timings will vary.*
+
+> **Current stable:** 0.18.0.
+
+## Quick start
+
+Install the latest checksum-verified CLI release. For the desktop app, see
+[desktop downloads and verification](docs/DESKTOP-DISTRIBUTION.md).
+The current Windows and macOS binaries are unsigned. Do not bypass
+SmartScreen or Gatekeeper.
+
+**macOS / Linux**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/blisspixel/quotabot/main/install.sh | bash
+```
+
+**Windows PowerShell**
+
+```powershell
+irm https://raw.githubusercontent.com/blisspixel/quotabot/main/install.ps1 | iex
+```
+
+Restart the terminal and check which sources are ready. The last command
+prints setup instructions for your agent.
+
+```bash
+quotabot doctor
+quotabot suggest
+quotabot connect
+```
+
+- `doctor` explains missing or stale readings and shows how to fix them.
+- `suggest` ranks usable accounts. If no safe route is available, check
+  the reported limits and reset times before retrying.
+- `connect` detects installed agent tools and prints configuration you can
+  copy. It leaves their settings alone.
+
+Run `quotabot update` to update an existing install. The
+[setup guide](docs/SETUP.md) covers inspecting the installer before running
+it, signing in, using several machines, rolling back and uninstalling.
 
 ## Why quotabot
 
-| Tool category | Knows subscription reset & spend windows | Coordinates multi-agent leases & MCP | Zero inference proxy / zero prompt access |
-|---|---|---|---|
-| **Menu-bar quota widgets** | Usually read-only | No routing, leases, or MCP server | Local UI only |
-| **API / router proxies** | Focused on API keys & tokens | Requests pass through the proxy | Sits inline with prompts & responses |
-| **quotabot** | **Yes**, fail-closed across windows | **Yes**, MCP, HTTP leases, outcome feedback, `wait` | **Yes**, metadata-only advisor, never a proxy |
+- **Check every limit.** A healthy five-hour window cannot override a spent
+  weekly allowance. A failed refresh leaves the previous reading marked stale.
+- **See where work would run.** Inspect loaded models, context and memory fit.
+  A local daemon can still send work upstream.
+- **Coordinate agents.** Short-lived local reservations let other agents
+  account for work in progress. The provider decides actual availability.
 
 ## How agent routing works
 
 ```mermaid
 flowchart LR
-  Agent["Coding Agent or Harness"] -->|"decide_now / suggest_provider"| Core["quotabot MCP or HTTP Advisor"]
-  Core -->|"reserve_provider / renew_lease"| Leases["Local File Lease Store"]
-  Agent -->|"runs work directly with provider"| Provider["Claude / Codex / Antigravity / Local Runtime"]
-  Provider -->|"if throttled or saturated"| Wait["quotabot wait / report-outcome"]
-  Wait -->|"capacity_restored / pipe penalty"| Core
-  Agent -->|"release_provider"| Leases
+  Agent["Coding agent"] -->|"Ask for a route"| Core["quotabot"]
+  Core -->|"Check active reservations"| Leases["Local lease file"]
+  Core -->|"Return advice"| Agent
+  Agent -->|"Send the request directly"| Provider["Provider or local runtime"]
+  Agent -->|"Optionally report the outcome without content"| Core
 ```
-
-Quota reads make no generation calls and never modify host credentials or
-application configs. Failed or drifted reads fail closed on availability and hold
-the last trusted reading visibly stale until verified recovery.
-
-> **Current stable:** 0.17.0.
-> **Pending publication:** 0.18.0.
 
 ## What it looks like
 
@@ -83,40 +115,6 @@ Synthetic demo data rendered with the real app widgets and terminal renderer.
 Click any image for full size, or see the [gallery](docs/gallery/README.md) for
 the compact mini strip and reproduction steps.
 
-## Quick start
-
-Install the latest checksum-verified CLI release.
-
-**macOS / Linux**
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/blisspixel/quotabot/main/install.sh | bash
-```
-
-**Windows PowerShell**
-
-```powershell
-irm https://raw.githubusercontent.com/blisspixel/quotabot/main/install.ps1 | iex
-```
-
-Restart the terminal, then inspect your setup and connect your agent harness:
-
-```bash
-quotabot doctor
-quotabot suggest
-quotabot connect
-```
-
-`doctor` explains missing, stale, drifted, or sign-in-needed sources with
-typed `failure_category` classifications and exact repair commands. `suggest`
-ranks usable accounts and supplies an on-device fallback when available.
-`quotabot connect` detects installed harnesses (`claude`, `codex`, `opencode-1`,
-`opencode-2`, `openclaw`, `hermes`, `antigravity`, `litellm`) and prints
-copy-only MCP and content-free outcome hook configs without touching host files.
-Run `quotabot update` to stay current. See the [setup guide](docs/SETUP.md) for
-inspect-before-run installation, login, multi-machine setup, rollback, and
-uninstall.
-
 ## Core commands
 
 ### Everyday use
@@ -129,6 +127,7 @@ uninstall.
 | Prefer local capacity / preserve a reserve | `quotabot suggest --local-first` / `--quota-stretch` |
 | Pick a concrete model for a task | `quotabot suggest --task=hard` |
 | Inspect model availability and budget | `quotabot models` |
+| Compare forecasts with later outcomes | [`quotabot calibration --json`](docs/ROUTING-MATH.md#rolling-evaluation) |
 | Watch live changes in the terminal | `quotabot top` |
 | Check one provider or hide cancelled plans | `quotabot check claude` / `quotabot hide kiro` |
 | Inspect reported token activity | `quotabot activity` / `quotabot activity --codex-account` |
@@ -243,10 +242,10 @@ quota integration, and native publisher signing remain 1.0 release gates (see
 [roadmap Next](ROADMAP.md#next), [documentation index](docs/README.md), and
 [signing readiness](docs/RELEASE-SIGNING.md)).
 
-Current verified stable release: [v0.17.0](https://github.com/blisspixel/quotabot/releases/tag/v0.17.0)
-([main CI](https://github.com/blisspixel/quotabot/actions/runs/52100613811),
-[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/52114091139),
-[Install smoke](https://github.com/blisspixel/quotabot/actions/runs/52127883596)).
+Current verified stable release: [v0.18.0](https://github.com/blisspixel/quotabot/releases/tag/v0.18.0)
+([main CI](https://github.com/blisspixel/quotabot/actions/runs/52172080255),
+[Release workflow](https://github.com/blisspixel/quotabot/actions/runs/52182271004),
+[Install smoke](https://github.com/blisspixel/quotabot/actions/runs/52192965393)).
 Full release history is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Disclaimer
