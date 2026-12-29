@@ -1141,6 +1141,9 @@ To check how well the lookback choice held up over time, run
 A positive `brier_improvement` means lower average error than the default
 on those same forecasts. A negative value means the default did better.
 An empty `folds` list means there is too little eligible history to compare.
+The sibling `rolling_origin_policies` section compares paired routing policies
+(`balanced`, `balanced_risk_z128`, `quota_stretch`, and `local_first`) across
+the same embargoed UTC days on stalls, fallback use, and stranded quota.
 This [offline comparison](ROUTING-MATH.md#rolling-evaluation) changes no
 settings or routes.
 

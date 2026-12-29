@@ -242,6 +242,127 @@ MUTANTS: tuple[Mutant, ...] = (
         ),
         test_files=("test/higgsfield_adapter_test.dart",),
     ),
+    Mutant(
+        id="calibration.policy_crosses_daily_origin",
+        rel_path="lib/src/calibration/rolling_origin.dart",
+        invariant="Paired routing policy evaluation embargoes decisions crossing a UTC day boundary.",
+        target="if (day + _day > now || t + _horizon + _hour > day + _day) continue;",
+        replacement="if (day + _day > now) continue;",
+        test_files=("test/rolling_origin_test.dart",),
+    ),
+    Mutant(
+        id="calibration.policy_charges_picked_as_stranded",
+        rel_path="lib/src/calibration/rolling_origin.dart",
+        invariant="Stranded quota excludes the provider actively selected by the policy.",
+        target="          if (item.quotaKey == pickedKey) continue;\n",
+        replacement="",
+        test_files=("test/rolling_origin_test.dart",),
+    ),
+    Mutant(
+        id="auth.tokens.ignores_expiry_margin",
+        rel_path="lib/auth/tokens.dart",
+        invariant="Tokens.isFresh enforces the 60-second expiry safety margin.",
+        target="      expiresAt! > nowEpoch() + 60;",
+        replacement="      expiresAt! > nowEpoch();",
+        test_files=("test/auth_test.dart",),
+    ),
+    Mutant(
+        id="auth.tokens.cas_ignores_revision_mismatch",
+        rel_path="lib/auth/tokens.dart",
+        invariant="TokenStore.replaceIfCurrent refuses to overwrite a newer generation on revision mismatch.",
+        target="      if (latest == null || latest._revision != current._revision) {",
+        replacement="      if (latest == null) {",
+        test_files=("test/auth_test.dart",),
+    ),
+    Mutant(
+        id="auth.tokens.overwrites_prior_refresh_with_blank",
+        rel_path="lib/auth/tokens.dart",
+        invariant="Tokens.fromOAuth preserves the prior refresh token when the response omits or blanks refresh_token.",
+        target="        rotated is String && rotated.trim().isNotEmpty ? rotated : null;",
+        replacement="        rotated is String ? rotated : null;",
+        test_files=("test/auth_test.dart",),
+    ),
+    Mutant(
+        id="auth.disconnect.fails_open_on_non_regular_marker",
+        rel_path="lib/auth/provider_disconnect.dart",
+        invariant="ProviderDisconnectStore.isDisconnected fails closed on non-regular entries at the marker path.",
+        target=(
+            "      return FileSystemEntity.typeSync(marker.path, followLinks: false) !=\n"
+            "          FileSystemEntityType.notFound;"
+        ),
+        replacement=(
+            "      return FileSystemEntity.typeSync(marker.path, followLinks: false) ==\n"
+            "          FileSystemEntityType.file;"
+        ),
+        test_files=("test/provider_disconnect_test.dart",),
+    ),
+    Mutant(
+        id="auth.oauth.skips_state_verification",
+        rel_path="lib/auth/oauth_util.dart",
+        invariant="OAuth loopback callback rejects authorization codes with a mismatched state parameter.",
+        target="    final ok = code != null && _constantTimeEquals(state, expectedState);",
+        replacement="    final ok = code != null;",
+        test_files=("test/oauth_util_test.dart",),
+    ),
+    Mutant(
+        id="auth.oauth.accepts_non_https_browser_url",
+        rel_path="lib/auth/oauth_util.dart",
+        invariant="isSafeBrowserUrl rejects non-HTTPS schemes before invoking the OS browser launcher.",
+        target="      uri.isScheme('https') &&",
+        replacement="      (uri.isScheme('https') || uri.isScheme('http')) &&",
+        test_files=("test/oauth_util_test.dart",),
+    ),
+    Mutant(
+        id="recovery.file_guard.retries_invalid_claim_entity",
+        rel_path="lib/src/exclusive_create_collision.dart",
+        invariant="Non-regular lock claim entities never degrade into retryable lock contention.",
+        target=(
+            "  if (observedType != FileSystemEntityType.file &&\n"
+            "      observedType != FileSystemEntityType.notFound) {\n"
+            "    return false;\n"
+            "  }"
+        ),
+        replacement=(
+            "  if (observedType == FileSystemEntityType.unixDomainSock) {\n"
+            "    return false;\n"
+            "  }"
+        ),
+        test_files=("test/file_guard_collision_test.dart",),
+    ),
+    Mutant(
+        id="recovery.file_guard.deletes_unowned_claim",
+        rel_path="lib/file_guard.dart",
+        invariant="Lock claim cleanup never deletes a claim after ownership changed.",
+        target="    if (snapshot?.owner != owner) return;",
+        replacement="    if (snapshot == null) return;",
+        test_files=("test/file_guard_collision_test.dart",),
+    ),
+    Mutant(
+        id="recovery.leases.reuses_conflicting_scope_key",
+        rel_path="lib/leases.dart",
+        invariant="selectAndReserve rejects an active idempotency key that violates the caller scope predicate.",
+        target=(
+            "        if (reuseWhere != null && !reuseWhere(lease)) {\n"
+            "          conflictsWithScope = true;\n"
+            "          continue;\n"
+            "        }"
+        ),
+        replacement=(
+            "        if (false && reuseWhere != null && !reuseWhere(lease)) {\n"
+            "          conflictsWithScope = true;\n"
+            "          continue;\n"
+            "        }"
+        ),
+        test_files=("test/lease_state_test.dart",),
+    ),
+    Mutant(
+        id="recovery.leases.replaces_existing_id_on_collision",
+        rel_path="lib/leases.dart",
+        invariant="Lease reservation fails closed when a generated lease id collides with an active owner.",
+        target="  if (active.any((lease) => lease.id == request.id)) {",
+        replacement="  if (false && active.any((lease) => lease.id == request.id)) {",
+        test_files=("test/lease_state_test.dart",),
+    ),
 )
 
 

@@ -4,6 +4,23 @@ Notable changes to quotabot. Newest first.
 
 ## Unreleased
 
+- Extend shadow rolling-origin evaluation (`rollingOriginPolicyEvaluation` and
+  additive `rolling_origin_policies` in `quotabot calibration --json`) from
+  burn forecasts to paired routing policies (`balanced`, `balanced_risk_z128`,
+  `quota_stretch`, and `local_first`), measuring stalls, fallback use, and
+  stranded quota with day-clustered standard errors without changing default
+  routing scores.
+- Expand bounded lease verification (`collector/test/lease_state_test.dart`,
+  `setLeaseWriteObserverForTesting` in `collector/lib/leases.dart`) to 256
+  seeded 32-step three-caller schedules (8,192 transitions), concurrent
+  isolate waves, and deterministic injected crashes before write, before
+  atomic replacement, and after atomic replacement.
+- Expand `tools/mutation_check.py` from 18 to 30 curated semantic mutants
+  covering authentication (`tokens.dart`, `provider_disconnect.dart`,
+  `oauth_util.dart`), recovery (`file_guard.dart`,
+  `exclusive_create_collision.dart`, `leases.dart`), and paired rolling policy
+  evaluation boundaries with a 100% kill rate.
+
 ## 0.18.0 - 2026-12-27
 
 - Compare quota forecasts against later, unseen days with

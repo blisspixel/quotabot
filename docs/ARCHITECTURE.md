@@ -573,11 +573,17 @@ or repeated valid retry key makes the store unavailable. Mutations leave the
 evidence intact until a valid generation is restored.
 
 The [bounded state test](../collector/test/lease_state_test.dart) compares
-4,096 four-operation histories against an independent two-key ownership model
-and advances time after each trace to check expiry. File tests separately
-exercise interrupted publication, ambiguity, collisions, size limits and
-recovery. These bounds leave longer schedules and arbitrary filesystem
-failures outside the proof.
+4,096 exhaustive four-operation histories against an independent two-key
+ownership model, exercises 256 seeded 32-step three-caller schedules (8,192
+transitions covering `reserve`, `selectAndReserve` scope conflicts, `renew`,
+`release`, stale-handle rejection, and clock expiry), and runs concurrent
+isolate waves (`selectAndReserve`, idempotent retry, `renew`, and `release`)
+against one shared `FileRouteLeaseStore`. File replacement tests inject
+deterministic crashes before write, before atomic rename, and after atomic
+rename (including an 18-step crash-and-retry schedule verified against the
+reference model), alongside orphaned temporary files, ambiguous ledgers, id
+collisions, size limits, and recovery. Arbitrary host power-loss and storage
+controller failures remain outside this local proof.
 
 ### Routing policies
 

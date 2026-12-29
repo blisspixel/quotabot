@@ -661,7 +661,8 @@ Schedule hints include `scheduled_at`, `wait_seconds`, `resets_at`, `label`,
 ## `quotabot.calibration.v1`
 
 `quotabot calibration --json` emits `schema`, `generated_at`, `overall`,
-`tuning`, `horizon_grading`, and `by_provider`. Each calibration report carries `samples`,
+`tuning`, `rolling_origin`, `rolling_origin_policies`, `horizon_grading`, and
+`by_provider`. Each calibration report carries `samples`,
 `events`, optional `base_rate`, `brier_score`, optional `brier_skill` (against
 the base rate), `expected_calibration_error`, optional `equal_mass_ece` (adaptive
 quantile-binned ECE), optional `debiased_ece` (bias-corrected L2 ECE), optional
@@ -688,6 +689,19 @@ includes `horizon_hours`, total `samples` and the two pooled scores with
 one day qualifies. With two or more days, `improvement_block_se` estimates
 the paired improvement's standard error clustered by day. Empty input has
 no scores. See [rolling evaluation](ROUTING-MATH.md#rolling-evaluation).
+
+`rolling_origin_policies` extends that shadow evaluation to paired routing
+policies (`balanced` baseline against `balanced_risk_z128`, `quota_stretch`,
+and `local_first` by default) over identical embargoed UTC-day decision frames
+without altering live default routing scores. It reports `horizon_hours`,
+`baseline_policy`, `include_local_fallback`, total `samples`, per-day `folds`
+(`origin`, `samples`, optional `rolling_lookback_hours`, and per-policy
+`stalls`, `stall_rate`, `fallbacks`, `fallback_rate`, and
+`mean_stranded_quota_percent`), and pooled `policies` summaries when at least
+one day qualifies. Non-baseline policies include paired deltas against the
+baseline (`stall_rate_reduction`, `fallback_rate_delta`, and
+`stranded_quota_delta`) plus day-clustered `*_block_se` fields when two or more
+days qualify. Empty or thin history omits `policies`.
 
 `horizon_grading` reports uncapped reset-horizon grading and shadow comparisons:
 `total_samples`, `total_events`, `open_tail_censored` (unresolved samples with

@@ -114,12 +114,19 @@ issues need independent observations beyond the automated checks.
      installed `2026-07-28` MCP client tests prevent shipping unverified runtime
      or privacy claims.
 2. **Engineering work that can proceed offline**
-   - Extend the [rolling evaluation](docs/ROUTING-MATH.md#rolling-evaluation)
-     from burn forecasts to paired routing policies. Measure stalls, fallback
-     use and stranded quota without changing default scores.
-   - Expand [bounded lease traces](docs/ARCHITECTURE.md#lease-state-and-recovery)
-     to longer concurrent schedules and injected crashes around replacement.
-     Extend mutation coverage through authentication and recovery boundaries.
+   - Paired routing policy [rolling evaluation](docs/ROUTING-MATH.md#rolling-evaluation)
+     (`rollingOriginPolicyEvaluation` / `rolling_origin_policies`) now extends
+     daily rolling-origin evaluation from burn forecasts to paired policies,
+     measuring stalls, fallback use, and stranded quota with day-clustered SEs
+     without changing default scores. Keep default routing scores unchanged
+     until real-history evidence justifies any promotion.
+   - [Bounded lease traces](docs/ARCHITECTURE.md#lease-state-and-recovery) now
+     cover 4,096 exhaustive four-step histories, 256 seeded 32-step
+     three-caller schedules (8,192 transitions), concurrent isolate waves,
+     and deterministic injected crashes before and after atomic
+     replacement, while curated mutation coverage (`tools/mutation_check.py`)
+     extends to 30 semantic mutants across core, authentication, and recovery
+     boundaries.
    - Track Windows coverage group durations and VM service reliability
      after [isolating process suites](docs/BUILDING.md#contributor-checks).
      Extend grouping to other platforms only with measured benefit.
